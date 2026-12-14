@@ -222,18 +222,20 @@
           role="dialog"
           aria-label="选择写作类型"
         >
-          <div class="writing-types-head">
-            <span>选择写作类型</span>
-            <button
-              type="button"
-              class="writing-types-close"
-              aria-label="关闭写作类型选择"
-              @click="writingTypePanelOpen = false"
-            >
-              ×
-            </button>
-          </div>
-          <div class="writing-types-list">
+          <button
+            type="button"
+            class="writing-types-arrow left"
+            aria-label="向左查看更多写作类型"
+            :disabled="!writingScroll.left"
+            @click="scrollWritingTypes(-1)"
+          >
+            ‹
+          </button>
+          <div
+            ref="writingTypesListRef"
+            class="writing-types-list"
+            @scroll="updateWritingScroll"
+          >
             <button
               v-for="type in writingTypes"
               :key="type.id"
@@ -243,13 +245,24 @@
               :aria-pressed="writingType === type.id"
               @click="pickWritingType(type)"
             >
-              <span class="writing-type-icon" aria-hidden="true">{{
-                writingTypeIcon(type.id)
-              }}</span>
-              <strong>{{ type.label }}</strong>
+              <span class="writing-type-head">
+                <span class="writing-type-icon" aria-hidden="true">{{
+                  writingTypeIcon(type.id)
+                }}</span>
+                <strong>{{ type.label }}</strong>
+              </span>
               <small>{{ type.description }}</small>
             </button>
           </div>
+          <button
+            type="button"
+            class="writing-types-arrow right"
+            aria-label="向右查看更多写作类型"
+            :disabled="!writingScroll.right"
+            @click="scrollWritingTypes(1)"
+          >
+            ›
+          </button>
         </div>
         <form
           class="composer"
@@ -367,7 +380,7 @@
                   type="button"
                   class="writing-chip-label"
                   aria-label="选择写作类型"
-                  @click="writingTypePanelOpen = !writingTypePanelOpen"
+                  @click="toggleWritingTypePanel"
                 >
                   <span aria-hidden="true">✎</span> 写作
                   <span v-if="writingTypeLabel" class="writing-chip-type"
@@ -626,7 +639,7 @@ const selectedMode = ref('qa')
 const modeMenuOpen = ref(false)
 const modePickerRef = ref(null)
 const currentMode = computed(() =>
-  [...chatModes, writingMode].find((mode) => mode.value === selectedMode.value) || chatModes[0]
+  chatModes.find((mode) => mode.value === selectedMode.value) || chatModes[0]
 )
 const fallbackWritingTypes = [
   { id: 'general', label: '通用公文', description: '自动判断文种并起草' },
@@ -640,6 +653,8 @@ const fallbackWritingTypes = [
 const writingTypes = ref(fallbackWritingTypes)
 const writingType = ref('')
 const writingTypePanelOpen = ref(false)
+const writingTypesListRef = ref(null)
+const writingScroll = ref({ left: false, right: true })
 const modeBeforeWriting = ref('qa')
 const writingTypeLabel = computed(() => {
   const found = writingTypes.value.find((item) => item.id === writingType.value)
@@ -852,6 +867,10 @@ function openWriting() {
   modelSubmenuOpen.value = false
   writingTypePanelOpen.value = true
   sidebarOpen.value = false
+  nextTick(() => {
+    if (writingTypesListRef.value) writingTypesListRef.value.scrollLeft = 0
+    updateWritingScroll()
+  })
 }
 
 function pickWritingType(type) {
@@ -859,6 +878,32 @@ function pickWritingType(type) {
   selectedMode.value = 'writing'
   writingTypePanelOpen.value = false
   nextTick(() => textareaRef.value?.focus())
+}
+
+function updateWritingScroll() {
+  const el = writingTypesListRef.value
+  if (!el) return
+  const max = Math.max(0, el.scrollWidth - el.clientWidth)
+  writingScroll.value = {
+    left: el.scrollLeft > 2,
+    right: el.scrollLeft < max - 2
+  }
+}
+
+function scrollWritingTypes(direction) {
+  const el = writingTypesListRef.value
+  if (!el) return
+  el.scrollBy({ left: direction * 380, behavior: 'smooth' })
+}
+
+function toggleWritingTypePanel() {
+  writingTypePanelOpen.value = !writingTypePanelOpen.value
+  if (writingTypePanelOpen.value) {
+    nextTick(() => {
+      if (writingTypesListRef.value) writingTypesListRef.value.scrollLeft = 0
+      updateWritingScroll()
+    })
+  }
 }
 
 function clearWriting() {
@@ -1523,69 +1568,102 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 .writing-types-panel {
+  position: relative;
   width: 100%;
   margin-bottom: 12px;
-  padding: 14px;
-  border: 1px solid #e5e9f1;
-  border-radius: 16px;
+  padding: 14px 18px;
+  border: 1px solid #e8ecf3;
+  border-radius: 20px;
   background: #fff;
-  box-shadow: 0 8px 24px #0f172a0d;
-}
-.writing-types-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  font-size: 12px;
-  color: #64748b;
-}
-.writing-types-close {
-  background: transparent;
-  color: #94a3b8;
-  font-size: 18px;
-  line-height: 1;
-  padding: 0 4px;
-}
-.writing-types-close:hover {
-  color: #1e293b;
+  box-shadow: 0 6px 24px #0f172a0a;
 }
 .writing-types-list {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.writing-types-list::-webkit-scrollbar {
+  display: none;
 }
 .writing-type-card {
-  flex: 0 0 178px;
+  flex: 0 0 180px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 13px;
+  gap: 7px;
+  padding: 15px 16px;
   border-radius: 12px;
   border: 1px solid #e5e9f1 !important;
   background: #fff;
   text-align: left;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 .writing-type-card:hover,
 .writing-type-card.active {
-  border-color: #2563eb !important;
-  background: #f5f8ff;
+  border-color: #cbd5e1 !important;
+  background: #f5f6f8;
+}
+.writing-type-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .writing-type-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
   color: #2563eb;
-  font-size: 16px;
-  line-height: 1.2;
+  font-size: 15px;
+  line-height: 1;
 }
 .writing-type-card strong {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #1e293b;
 }
 .writing-type-card small {
-  font-size: 11px;
+  font-size: 12px;
   color: #64748b;
   line-height: 1.5;
+}
+.writing-types-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #e5e9f1 !important;
+  background: #fff;
+  color: #475569;
+  font-size: 20px;
+  line-height: 1;
+  box-shadow: 0 2px 8px #0f172a14;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.writing-types-arrow.left {
+  left: -10px;
+}
+.writing-types-arrow.right {
+  right: -10px;
+}
+.writing-types-arrow:hover:not(:disabled) {
+  color: #2563eb;
+  border-color: #93b4f5 !important;
+}
+.writing-types-arrow:disabled {
+  opacity: 0;
+  pointer-events: none;
 }
 .writing-chip {
   display: flex;
@@ -1639,11 +1717,17 @@ onBeforeUnmount(() => {
     max-height: 42vh;
   }
   .writing-types-panel {
-    padding: 12px;
-    border-radius: 12px;
+    padding: 12px 14px;
+    border-radius: 16px;
   }
   .writing-type-card {
-    flex-basis: 150px;
+    flex-basis: 160px;
+  }
+  .writing-types-arrow.left {
+    left: -6px;
+  }
+  .writing-types-arrow.right {
+    right: -6px;
   }
 }
 
