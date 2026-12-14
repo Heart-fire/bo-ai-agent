@@ -3,7 +3,7 @@
     <header class="site-header">
       <div class="header-inner">
         <router-link to="/" class="brand">
-          <img class="brand-logo" src="/logo.png" alt="政策通" />
+          <img class="brand-logo" src="/logo.svg" alt="政策通" />
           <span class="brand-name">政策通</span>
         </router-link>
         <nav class="site-nav">
