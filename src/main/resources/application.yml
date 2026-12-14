@@ -5,6 +5,11 @@ spring:
     # 默认使用 local 配置，使用者复制项目后只需要配置 application-local.yml 或环境变量。
     active: local
   ai:
+    dashscope:
+      embedding:
+        options:
+          model: ${POLICY_EMBEDDING_MODEL:text-embedding-v4}
+          dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
     vectorstore:
       pgvector:
         initialize-schema: true
@@ -12,6 +17,20 @@ spring:
         dimensions: 1536
         distance-type: COSINE_DISTANCE
         max-document-batch-size: 10000
+
+# 问答统一使用 PostgreSQL + pgvector 资料库，不再默认落回旧内存向量库。
+policy:
+  retrieval:
+    store: ${POLICY_RETRIEVAL_STORE:pgvector}
+  corpus:
+    embedding:
+      profile-id: ${POLICY_EMBEDDING_PROFILE:dashscope-v4-1024-title-v1}
+      provider: dashscope
+      model: ${POLICY_EMBEDDING_MODEL:text-embedding-v4}
+      revision: ${POLICY_EMBEDDING_REVISION:provider-default-v1}
+      dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
+    import:
+      enabled: false
 
 server:
   port: 8123

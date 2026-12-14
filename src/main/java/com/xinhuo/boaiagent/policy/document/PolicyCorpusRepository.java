@@ -89,6 +89,12 @@ public final class PolicyCorpusRepository {
 
     public UUID save(Path root, JsonNode entry, HtmlPolicyParser.Parsed parsed, Profile profile,
                      List<float[]> vectors, String state, String error) throws SQLException, IOException {
+        return save(root.toRealPath().toString(), entry, parsed, profile, vectors, state, error);
+    }
+
+    /** datasetRoot 为存储位置标识（本地绝对路径或 minio://bucket/prefix）。 */
+    public UUID save(String datasetRoot, JsonNode entry, HtmlPolicyParser.Parsed parsed, Profile profile,
+                     List<float[]> vectors, String state, String error) throws SQLException, IOException {
         String source = entry.path("source_id").asText();
         String url = entry.path("url").asText();
         String batch = entry.path("batch_id").asText();
@@ -109,7 +115,7 @@ public final class PolicyCorpusRepository {
                 try (var statement = connection.prepareStatement("SELECT entry_hash,dataset_root FROM policy_corpus.t_source_capture WHERE id=?")) {
                     statement.setObject(1, captureId);
                     try (var result = statement.executeQuery()) {
-                        if (result.next() && (!hash.equals(result.getString(1)) || !root.toRealPath().toString().equals(result.getString(2))))
+                        if (result.next() && (!hash.equals(result.getString(1)) || !datasetRoot.equals(result.getString(2))))
                             throw new IllegalArgumentException("同一抓取观察的清单内容已变化，请使用新批次");
                     }
                 }
@@ -152,7 +158,7 @@ public final class PolicyCorpusRepository {
                         status=CASE WHEN policy_corpus.t_source_capture.status='INDEXED' THEN 'INDEXED' ELSE EXCLUDED.status END,
                         version_id=COALESCE(EXCLUDED.version_id,policy_corpus.t_source_capture.version_id),
                         error_message=EXCLUDED.error_message
-                        """, captureId, source, batch, url, observed, root.toRealPath().toString(), payload, hash, state, versionId, error);
+                        """, captureId, source, batch, url, observed, datasetRoot, payload, hash, state, versionId, error);
                 if (indexed) {
                     execute(connection, """
                             INSERT INTO policy_corpus.t_document_index(document_id,profile_id,version_id,capture_id,observed_at)

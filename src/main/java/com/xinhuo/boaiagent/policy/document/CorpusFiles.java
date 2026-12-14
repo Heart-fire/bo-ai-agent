@@ -39,8 +39,27 @@ public final class CorpusFiles {
         return result;
     }
 
+    public static String rawKey(byte[] bytes, boolean html) {
+        return "raw/" + (html ? "html/" : "files/") + hash(bytes) + (html ? ".html" : ".bin");
+    }
+
+    public static String manifestKey(String batchId) {
+        if (batchId == null || !batchId.matches("[a-zA-Z0-9_-]{1,100}"))
+            throw new IllegalArgumentException("批次号不符合要求");
+        return "batches/" + batchId + "/manifest.jsonl";
+    }
+
+    public static String normalizeKey(String key) {
+        if (key == null || key.isBlank() || key.startsWith("/") || key.contains("\\") || key.contains("\0"))
+            throw new IllegalArgumentException("对象键无效");
+        for (String part : key.split("/"))
+            if (part.isEmpty() || ".".equals(part) || "..".equals(part))
+                throw new IllegalArgumentException("对象键无效");
+        return key;
+    }
+
     public static String saveRaw(Path root, byte[] bytes, boolean html) throws IOException {
-        String key = "raw/" + (html ? "html/" : "files/") + hash(bytes) + (html ? ".html" : ".bin");
+        String key = rawKey(bytes, html);
         Path base = root.toRealPath();
         Path target = base.resolve(key);
         Files.createDirectories(target.getParent());

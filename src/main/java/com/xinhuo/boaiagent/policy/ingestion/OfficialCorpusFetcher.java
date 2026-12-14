@@ -2,6 +2,8 @@ package com.xinhuo.boaiagent.policy.ingestion;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xinhuo.boaiagent.policy.document.CorpusFiles;
+import com.xinhuo.boaiagent.policy.document.LocalObjectStore;
+import com.xinhuo.boaiagent.policy.document.ObjectStore;
 import com.xinhuo.boaiagent.tools.GovernmentWebReaderTool;
 import org.jsoup.Jsoup;
 
@@ -56,6 +58,9 @@ public final class OfficialCorpusFetcher {
         }, 1_000);
     }
 
+    @FunctionalInterface
+    private interface LineSink { void write(String line) throws IOException; }
+
     public Path fetch(Plan plan, Path datasetRoot) throws Exception {
         validatePlan(plan);
         Files.createDirectories(datasetRoot);
@@ -64,8 +69,27 @@ public final class OfficialCorpusFetcher {
         Files.createDirectories(batch);
         if (!batch.toRealPath().startsWith(root)) throw new IOException("批次目录越界");
         Path manifest = batch.resolve("manifest.jsonl");
+        var store = new LocalObjectStore(root);
         // 不覆盖已有批次，失败时保留已经写下的记录。
         try (var writer = Files.newBufferedWriter(manifest, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW)) {
+            fetchInto(plan, store, line -> { writer.write(line); writer.newLine(); writer.flush(); });
+        }
+        return manifest;
+    }
+
+    /** 将原件与清单直接写入对象存储（MinIO 或本地 ObjectStore），返回清单对象键。 */
+    public String fetch(Plan plan, ObjectStore store) throws Exception {
+        validatePlan(plan);
+        var buffer = new ByteArrayOutputStream();
+        try (var writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(buffer, StandardCharsets.UTF_8))) {
+            fetchInto(plan, store, line -> { writer.write(line); writer.newLine(); writer.flush(); });
+        }
+        String key = CorpusFiles.manifestKey(plan.batchId());
+        store.putNew(key, buffer.toByteArray());
+        return key;
+    }
+
+    private void fetchInto(Plan plan, ObjectStore store, LineSink sink) throws Exception {
             for (Target target : plan.targets()) {
                 ObjectNode entry = CorpusFiles.JSON.createObjectNode();
                 entry.put("schema_version", "1.0").put("source_id", plan.sourceId()).put("batch_id", plan.batchId())
@@ -81,7 +105,7 @@ public final class OfficialCorpusFetcher {
                     if (response.status() < 200 || response.status() >= 300) {
                         entry.put("fetch_error", "HTTP_" + response.status());
                     } else {
-                        save(entry, root, response);
+                        save(entry, store, response);
                         if (response.contentType().toLowerCase(Locale.ROOT).contains("html")) {
                             var html = Jsoup.parse(new java.io.ByteArrayInputStream(response.bytes()), null, fetched.uri().toString());
                             entry.put("title_raw", html.title());
@@ -136,7 +160,7 @@ public final class OfficialCorpusFetcher {
                                         throw new IOException("附件HTTP状态：" + attachment.response().status());
                                     if (image && !attachment.response().contentType().toLowerCase(Locale.ROOT).startsWith("image/"))
                                         throw new IOException("图片响应类型不正确");
-                                    save(link, root, attachment.response());
+                                    save(link, store, attachment.response());
                                     link.put("content_type", attachment.response().contentType()).put("download_status", "success")
                                             .put("final_url", attachment.uri().toString()).put("downloaded_at", OffsetDateTime.now().toString());
                                 } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw e; }
@@ -146,10 +170,8 @@ public final class OfficialCorpusFetcher {
                     }
                 } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw e; }
                 catch (Exception e) { entry.put("fetch_error", "采集未完成：" + e.getClass().getSimpleName()); }
-                writer.write(CorpusFiles.JSON.writeValueAsString(entry)); writer.newLine(); writer.flush();
+                sink.write(CorpusFiles.JSON.writeValueAsString(entry));
             }
-        }
-        return manifest;
     }
 
     private record Fetched(URI uri, Response response) { }
@@ -169,10 +191,10 @@ public final class OfficialCorpusFetcher {
         throw new IOException("重定向次数过多");
     }
 
-    private static void save(ObjectNode node, Path root, Response response) throws IOException {
+    private static void save(ObjectNode node, ObjectStore store, Response response) throws IOException {
         if (response.bytes().length == 0) throw new IOException("成功响应不能是空文件");
         boolean html = response.contentType().toLowerCase(Locale.ROOT).contains("html");
-        node.put("raw_path", CorpusFiles.saveRaw(root, response.bytes(), html))
+        node.put("raw_path", store.putRaw(response.bytes(), html))
                 .put("raw_sha256", CorpusFiles.hash(response.bytes())).put("raw_bytes", response.bytes().length);
     }
 

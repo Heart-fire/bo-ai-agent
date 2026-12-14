@@ -12,7 +12,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import java.util.List;
 
 @Configuration
-@ConditionalOnProperty(name = "policy.retrieval.store", havingValue = "memory", matchIfMissing = true)
+@ConditionalOnProperty(name = "policy.retrieval.store", havingValue = "memory")
+/** 旧内存向量库仅保留给显式 memory 模式的离线调试，问答默认走 policy-corpus 的 pgvector。 */
 public class PolicyVectorStoreConfig {
     @Resource
     private PolicyDocumentLoader policyDocumentLoader;

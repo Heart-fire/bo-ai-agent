@@ -1,6 +1,9 @@
 package com.xinhuo.boaiagent.policy.ingestion;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xinhuo.boaiagent.policy.document.CorpusFiles;
+import com.xinhuo.boaiagent.policy.document.ObjectStore;
+import com.xinhuo.boaiagent.policy.document.ObjectStores;
 import com.xinhuo.boaiagent.policy.document.PolicyCorpusRepository;
 
 import java.net.URI;
@@ -14,7 +17,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录>；import-html <数据集目录> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；status <任务编号>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -51,13 +54,26 @@ public final class PolicyIngestionCli {
             case "fetch" -> {
                 requireArgs(args, 3);
                 var plan = mapper.readValue(Path.of(args[1]).toFile(), OfficialCorpusFetcher.Plan.class);
-                Path manifest = OfficialCorpusFetcher.live().fetch(plan, Path.of(args[2]));
-                output = java.util.Map.of("manifest", manifest.toString(), "validation",
-                        new CorpusManifestValidator().validate(Path.of(args[2]), manifest));
+                var fetcher = OfficialCorpusFetcher.live();
+                if (args[2].startsWith("minio://")) {
+                    var store = com.xinhuo.boaiagent.policy.document.ObjectStores.fromLocation(args[2]);
+                    String key = fetcher.fetch(plan, store);
+                    output = java.util.Map.of("manifest", store.location() + "/" + key, "validation",
+                            new CorpusManifestValidator().validate(store, key));
+                } else {
+                    Path manifest = fetcher.fetch(plan, Path.of(args[2]));
+                    output = java.util.Map.of("manifest", manifest.toString(), "validation",
+                            new CorpusManifestValidator().validate(Path.of(args[2]), manifest));
+                }
             }
             case "import-html" -> {
                 requireArgs(args, 3);
-                output = new HtmlCorpusImporter(corpus).importManifest(Path.of(args[1]), Path.of(args[2]), null, null);
+                if (args[1].startsWith("minio://")) {
+                    var store = com.xinhuo.boaiagent.policy.document.ObjectStores.fromLocation(args[1]);
+                    output = new HtmlCorpusImporter(corpus).importManifest(store, args[2], null, null);
+                } else {
+                    output = new HtmlCorpusImporter(corpus).importManifest(Path.of(args[1]), Path.of(args[2]), null, null);
+                }
             }
             case "submit" -> {
                 requireArgs(args, 4);
@@ -71,6 +87,40 @@ public final class PolicyIngestionCli {
                 int limit = args.length > 1 ? Integer.parseInt(args[1]) : 100;
                 int concurrency = args.length > 2 ? Integer.parseInt(args[2]) : 1;
                 output = new ManifestValidationWorker(repository).runAvailable(limit, concurrency);
+            }
+            case "migrate-objects" -> {
+                requireArgs(args, 4);
+                Path localRoot = Path.of(args[1]);
+                Path localManifest = Path.of(args[2]);
+                ObjectStore target = ObjectStores.fromLocation(args[3]);
+                byte[] manifestBytes = java.nio.file.Files.readAllBytes(localManifest);
+                String batchId = null;
+                int uploaded = 0;
+                for (String line : new String(manifestBytes, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                    if (line.isBlank()) continue;
+                    var entry = mapper.readTree(line);
+                    if (batchId == null) batchId = entry.path("batch_id").asText();
+                    var keys = new java.util.ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+                    if (entry.hasNonNull("raw_path")) keys.add(entry);
+                    for (var link : entry.path("links")) if (link.hasNonNull("raw_path")) keys.add(link);
+                    for (var item : keys) {
+                        String rawPath = item.path("raw_path").asText();
+                        byte[] bytes = java.nio.file.Files.readAllBytes(localRoot.resolve(rawPath).normalize());
+                        String key = target.putRaw(bytes, rawPath.endsWith(".html"));
+                        if (!key.equals(rawPath)) throw new IllegalArgumentException("迁移对象键与清单不一致：" + rawPath);
+                        uploaded++;
+                    }
+                }
+                if (batchId == null || batchId.isBlank()) throw new IllegalArgumentException("清单缺少 batch_id");
+                String manifestKey = CorpusFiles.manifestKey(batchId);
+                if (target.exists(manifestKey)) {
+                    if (!java.util.Arrays.equals(target.get(manifestKey), manifestBytes))
+                        throw new IllegalArgumentException("目标清单已存在且内容不同");
+                } else {
+                    target.putNew(manifestKey, manifestBytes);
+                }
+                output = java.util.Map.of("location", target.location(), "manifest", manifestKey,
+                        "objects", uploaded, "validation", new CorpusManifestValidator().validate(target, manifestKey));
             }
             case "status" -> {
                 requireArgs(args, 2);
