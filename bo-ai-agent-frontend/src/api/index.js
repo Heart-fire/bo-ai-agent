@@ -112,9 +112,23 @@ export const generatePreparation = (input, model) => {
   })
 }
 
+// 账号登录（HttpOnly 会话 Cookie，由浏览器自动携带）
+export const getCurrentUser = () =>
+  request.get('/ai/auth/me').then((r) => r.data)
+export const loginAccount = (username, password) =>
+  request.post('/ai/auth/login', { username, password }).then((r) => r.data)
+export const registerAccount = (username, password) =>
+  request.post('/ai/auth/register', { username, password }).then((r) => r.data)
+export const logoutAccount = () =>
+  request.post('/ai/auth/logout').then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
   chatWithManus,
-  getPersistentChatId
+  getPersistentChatId,
+  getCurrentUser,
+  loginAccount,
+  registerAccount,
+  logoutAccount
 }

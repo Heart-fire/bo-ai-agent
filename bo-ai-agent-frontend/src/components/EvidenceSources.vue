@@ -86,14 +86,14 @@ const traceFields = [
 .source-card {
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  background: #fefbf7;
+  background: #ffffff;
   padding: 14px;
   margin-top: 9px;
   scroll-margin-block: 20px;
   overflow-wrap: anywhere;
 }
 .source-card:focus {
-  outline: 2px solid #d9986a;
+  outline: 2px solid #60a5fa;
   outline-offset: 3px;
 }
 .source-heading {
@@ -105,22 +105,22 @@ const traceFields = [
   line-height: 1.6;
 }
 .source-number {
-  background: #fdf0e4;
-  color: #b65b37;
+  background: #eef2f8;
+  color: #2563eb;
   border-radius: 4px;
   padding: 0 6px;
   flex-shrink: 0;
   font-size: 11px;
 }
 a {
-  color: #b65b37;
+  color: #2563eb;
 }
 a:hover {
   text-decoration: underline;
 }
 a:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #d9986a;
+  outline: 2px solid #60a5fa;
   outline-offset: 3px;
 }
 .source-meta {
@@ -131,7 +131,7 @@ summary:focus-visible {
 }
 .source-excerpt {
   white-space: pre-wrap;
-  border-left: 2px solid #e6c5aa;
+  border-left: 2px solid #dbe2ea;
   padding-left: 10px;
   margin: 10px 0;
   line-height: 1.8;
@@ -139,7 +139,7 @@ summary:focus-visible {
   overflow-y: auto;
 }
 .source-trace {
-  border-top: 1px solid #eee2d6;
+  border-top: 1px solid #e5e9f1;
   margin-top: 10px;
   padding-top: 8px;
   font-size: 11px;

@@ -1,0 +1,12 @@
+package com.xinhuo.boaiagent.policy.auth;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface AuthStore {
+    Optional<AuthUser> findByUsername(String usernameNorm);
+
+    Optional<AuthUser> findById(UUID id);
+
+    void insert(AuthUser user);
+}

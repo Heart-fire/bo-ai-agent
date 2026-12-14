@@ -68,7 +68,7 @@
         </p>
       </nav>
       <footer class="sidebar-footer">
-        <button class="research-shortcut" @click="enableResearch">
+        <button class="research-shortcut" @click="chooseResearchMode">
           <span aria-hidden="true">◎</span> 深度分析</button
         ><RouterLink to="/docs"
           ><span aria-hidden="true">▤</span> 使用说明</RouterLink
@@ -105,7 +105,12 @@
         </div>
         <div class="header-actions">
           <RouterLink class="home-link" to="/docs">使用说明</RouterLink
-          ><button class="login-button" @click="requireLogin('账号登录')">
+          ><template v-if="authUser"
+            ><span class="account-name" :title="authUser.username">{{
+              authUser.username
+            }}</span
+            ><button class="logout-button" @click="logout">退出</button></template
+          ><button v-else class="login-button" @click="requireLogin('账号登录')">
             登录
           </button>
         </div>
@@ -269,7 +274,7 @@
                 type="button"
                 :aria-pressed="selectedMode === 'research'"
                 :disabled="connectionStatus === 'connecting'"
-                @click="requireLogin('深度分析')"
+                @click="chooseResearchMode"
               >
                 ◎ 深度分析
               </button>
@@ -343,19 +348,83 @@
           >
             ×</button
           ><span class="dialog-symbol" aria-hidden="true">政</span>
-          <h2 id="login-title">
-            {{
-              loginFeature === '账号登录'
-                ? '账号登录即将开放'
-                : `${loginFeature}需要登录`
-            }}
-          </h2>
-          <p id="login-description">
-            登录功能正在建设中。现在可以直接咨询政策，本次对话仅在当前页面临时保留。
-          </p>
-          <button class="dialog-primary" @click="closeLogin">
-            继续体验政策问答
-          </button>
+          <template v-if="showLoginForm">
+            <h2 id="login-title">
+              {{
+                loginMode === 'register'
+                  ? '注册账号'
+                  : loginFeature === '账号登录'
+                    ? '登录账号'
+                    : `${loginFeature}需要登录`
+              }}
+            </h2>
+            <p id="login-description">
+              登录后可使用深度分析。游客问答仍可直接使用，临时对话刷新后清空。
+            </p>
+            <form class="login-form" @submit.prevent="submitAuth">
+              <label class="login-field"
+                ><span>用户名</span
+                ><input
+                  ref="loginUsernameInput"
+                  v-model.trim="loginForm.username"
+                  name="username"
+                  autocomplete="username"
+                  maxlength="32"
+                  placeholder="3-32 位字母、数字或下划线"
+                  required
+              /></label>
+              <label class="login-field"
+                ><span>密码</span
+                ><input
+                  v-model="loginForm.password"
+                  name="password"
+                  type="password"
+                  :autocomplete="
+                    loginMode === 'register'
+                      ? 'new-password'
+                      : 'current-password'
+                  "
+                  maxlength="128"
+                  placeholder="6-128 位密码"
+                  required
+              /></label>
+              <p v-if="loginError" class="login-error" role="alert">
+                {{ loginError }}
+              </p>
+              <button
+                class="dialog-primary"
+                type="submit"
+                :disabled="loginSubmitting"
+              >
+                {{
+                  loginSubmitting
+                    ? '处理中…'
+                    : loginMode === 'register'
+                      ? '注册并登录'
+                      : '登录'
+                }}
+              </button>
+            </form>
+            <button type="button" class="dialog-switch" @click="toggleLoginMode">
+              {{
+                loginMode === 'register'
+                  ? '已有账号？去登录'
+                  : '没有账号？注册一个'
+              }}
+            </button>
+            <button type="button" class="dialog-secondary" @click="closeLogin">
+              先以游客身份继续
+            </button>
+          </template>
+          <template v-else>
+            <h2 id="login-title">{{ loginFeature }}暂未开放</h2>
+            <p id="login-description">
+              该功能正在建设中。当前登录账号：{{ authUser?.username }}。
+            </p>
+            <button class="dialog-primary" type="button" @click="closeLogin">
+              知道了
+            </button>
+          </template>
         </section>
       </div></Teleport
     >
@@ -373,7 +442,14 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { applyResearchEvent } from '../utils/research-response.js'
 import { useHead } from '@vueuse/head'
-import { chatWithPolicyApp, chatWithResearchAgent } from '../api'
+import {
+  chatWithPolicyApp,
+  chatWithResearchAgent,
+  getCurrentUser,
+  loginAccount,
+  registerAccount,
+  logoutAccount
+} from '../api'
 import EvidencePanel from '../components/EvidencePanel.vue'
 import { renderAnswer } from '../utils/markdown.js'
 import { answerWithSources, citedSources } from '../utils/evidence.js'
@@ -486,21 +562,103 @@ function researchStatus(message, index) {
   return `查证已结束 · ${message.researchSteps?.length || 0} 个步骤`
 }
 
-function enableResearch() {
-  requireLogin('深度分析')
-}
-
+const authUser = ref(null)
 const loginFeature = ref('')
+const loginMode = ref('login')
+const loginForm = ref({ username: '', password: '' })
+const loginError = ref('')
+const loginSubmitting = ref(false)
+const loginUsernameInput = ref(null)
 const loginDialog = ref(null)
 let loginTrigger = null
+const showLoginForm = computed(() => !authUser.value)
+
+async function loadCurrentUser() {
+  try {
+    const data = await getCurrentUser()
+    authUser.value = data?.authenticated
+      ? { id: data.id, username: data.username }
+      : null
+  } catch {
+    authUser.value = null
+  }
+}
+
+function chooseResearchMode() {
+  if (connectionStatus.value === 'connecting') return
+  if (!authUser.value) {
+    requireLogin('深度分析')
+    return
+  }
+  selectedMode.value = 'research'
+  sidebarOpen.value = false
+}
+
 function requireLogin(feature) {
+  if (feature === '深度分析' && authUser.value) {
+    chooseResearchMode()
+    return true
+  }
   loginTrigger = document.activeElement
   loginFeature.value = feature
-  nextTick(() => loginDialog.value?.focus())
+  loginMode.value = 'login'
+  loginError.value = ''
+  loginForm.value = { username: '', password: '' }
+  nextTick(() => {
+    if (showLoginForm.value) loginUsernameInput.value?.focus()
+    else loginDialog.value?.focus()
+  })
+  return false
 }
 function closeLogin() {
   loginFeature.value = ''
+  loginError.value = ''
   loginTrigger?.focus?.()
+}
+function toggleLoginMode() {
+  loginMode.value = loginMode.value === 'register' ? 'login' : 'register'
+  loginError.value = ''
+  nextTick(() => loginUsernameInput.value?.focus())
+}
+async function submitAuth() {
+  if (loginSubmitting.value) return
+  const username = loginForm.value.username.trim()
+  const password = loginForm.value.password
+  if (!username || !password) {
+    loginError.value = '请输入用户名和密码'
+    return
+  }
+  loginError.value = ''
+  loginSubmitting.value = true
+  try {
+    const data =
+      loginMode.value === 'register'
+        ? await registerAccount(username, password)
+        : await loginAccount(username, password)
+    authUser.value = { id: data.id, username: data.username }
+    const pending = loginFeature.value
+    loginFeature.value = ''
+    loginForm.value = { username: '', password: '' }
+    if (pending === '深度分析') {
+      selectedMode.value = 'research'
+      nextTick(() => textareaRef.value?.focus())
+    }
+  } catch (error) {
+    loginError.value =
+      error?.response?.data?.message || '登录未完成，请检查网络后重试。'
+  } finally {
+    loginSubmitting.value = false
+  }
+}
+async function logout() {
+  stopGenerate()
+  try {
+    await logoutAccount()
+  } catch {
+    /* 网络异常也清理本地登录态，游客问答仍可用。 */
+  }
+  authUser.value = null
+  if (selectedMode.value === 'research') selectedMode.value = 'qa'
 }
 function handleLoginKey(event) {
   if (event.key === 'Escape') {
@@ -508,7 +666,7 @@ function handleLoginKey(event) {
     closeLogin()
   }
   if (event.key === 'Tab') {
-    const buttons = [...loginDialog.value.querySelectorAll('button')]
+    const buttons = [...loginDialog.value.querySelectorAll('button, input')]
     const first = buttons[0],
       last = buttons.at(-1)
     if (
@@ -582,7 +740,7 @@ const addMessage = (content, isUser) => {
 const sendMessage = (repeat = false) => {
   if (!inputMessage.value.trim() || connectionStatus.value === 'connecting')
     return
-  if (selectedMode.value !== 'qa') {
+  if (selectedMode.value === 'research' && !authUser.value) {
     requireLogin('深度分析')
     return
   }
@@ -690,6 +848,13 @@ const sendMessage = (repeat = false) => {
     connectionStatus.value = 'error'
     stream.close()
     rememberTemporarySession()
+    if (requestMode === 'research') {
+      loadCurrentUser().then(() => {
+        if (!authUser.value && messages.value[aiMessageIndex])
+          messages.value[aiMessageIndex].error =
+            '登录状态已失效，请重新登录后再试。'
+      })
+    }
   }
 
   nextTick(() => scrollToBottom())
@@ -793,6 +958,7 @@ watch(
 // ── 生命周期 ──────────────────────────────────────────────
 onMounted(() => {
   chatId.value = crypto.randomUUID()
+  loadCurrentUser()
   // 只清理旧版游客记录，其他业务存储保持原样。
   try {
     localStorage.removeItem('policyChatSessions')
@@ -827,7 +993,7 @@ onBeforeUnmount(() => {
 .restore-sidebar {
   padding: 5px;
   background: transparent;
-  color: #a08c7e;
+  color: #64748b;
   font-size: 18px;
 }
 .sidebar-collapsed .sidebar {
@@ -845,17 +1011,17 @@ onBeforeUnmount(() => {
   background: transparent;
   padding: 11px;
   text-align: left;
-  color: #77685c;
+  color: #475569;
   font-size: 13px;
 }
 .feature-nav button:hover {
-  background: #f6ede4;
+  background: #eef2f8;
   border-radius: 8px;
 }
 .login-mark {
   font-size: 9px;
   margin-left: auto;
-  color: #ad9b8c;
+  color: #94a3b8;
 }
 .header-actions {
   display: flex;
@@ -863,11 +1029,28 @@ onBeforeUnmount(() => {
   gap: 22px;
 }
 .login-button {
-  background: #ae4b34;
+  background: #2563eb;
   color: white;
   padding: 8px 22px;
   border-radius: 9px;
   font-size: 12px;
+}
+.account-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #334155;
+}
+.logout-button {
+  background: transparent;
+  color: #64748b;
+  padding: 8px 4px;
+  font-size: 12px;
+}
+.logout-button:hover {
+  color: #2563eb;
 }
 .header-title {
   display: flex;
@@ -876,7 +1059,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .header-title small {
-  color: #aaa094;
+  color: #94a3b8;
   font-size: 10px;
 }
 .welcome h1 {
@@ -884,11 +1067,11 @@ onBeforeUnmount(() => {
   letter-spacing: -0.6px;
 }
 .welcome h1 span {
-  color: #5e4739;
+  color: #2563eb;
 }
 .welcome-symbol {
-  background: linear-gradient(145deg, #faefe0, #ffe8db);
-  color: #bc5536;
+  background: #eaf1ff;
+  color: #2563eb;
 }
 .messages-inner {
   width: min(100%, 1380px);
@@ -896,15 +1079,15 @@ onBeforeUnmount(() => {
 }
 .markdown-body {
   font-size: 15px;
-  color: #34312d;
+  color: #334155;
   line-height: 1.9;
 }
 .markdown-body :deep(h2),
 .markdown-body :deep(h3) {
-  color: #292722;
+  color: #1e293b;
 }
 .markdown-body :deep(strong) {
-  color: #292722;
+  color: #1e293b;
 }
 @media (max-width: 760px) {
   .collapse-sidebar {
@@ -933,26 +1116,26 @@ onBeforeUnmount(() => {
   gap: 3px;
   padding: 3px;
   border-radius: 8px;
-  background: #f7f2ec;
+  background: #f1f5f9;
 }
 .mode-switch button {
   font-size: 11px;
   padding: 6px 9px;
   background: transparent;
-  color: #9b8b7e;
+  color: #64748b;
   border-radius: 6px;
 }
 .mode-switch button[aria-pressed='true'] {
-  color: #b64c32;
+  color: #2563eb;
   background: #fff;
-  box-shadow: 0 1px 4px #73442512;
+  box-shadow: 0 1px 4px #0f172a0f;
 }
 .mode-switch button:disabled {
   cursor: default;
 }
 .mode-hint {
   font-size: 10px;
-  color: #a1846f;
+  color: #94a3b8;
 }
 .research-shortcut {
   display: flex;
@@ -961,24 +1144,24 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 9px 11px;
   background: transparent;
-  color: #806b5c;
+  color: #64748b;
   font-size: 12px;
   text-align: left;
 }
 .answer-mode {
   font-size: 10px;
-  color: #b5704d;
+  color: #2563eb;
   font-weight: 400;
   margin-left: 4px;
 }
 .research-progress {
   margin: 0 0 18px;
   padding: 10px 14px;
-  border: 1px solid #eee4d9;
+  border: 1px solid #e5e9f1;
   border-radius: 8px;
   font-size: 12px;
-  color: #96745c;
-  background: #fdfaf6;
+  color: #64748b;
+  background: #f8fafc;
 }
 .research-progress summary {
   cursor: pointer;
@@ -995,8 +1178,8 @@ onBeforeUnmount(() => {
 }
 
 .chat-shell {
-  --accent: #dc4d37;
-  --ink: #302823;
+  --accent: #2563eb;
+  --ink: #1e293b;
   display: flex;
   width: 100%;
   height: 100dvh;
@@ -1020,8 +1203,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #fcf9f5;
-  border-right: 1px solid #eee7df;
+  background: #f8f9fc;
+  border-right: 1px solid #e5e9f1;
   padding: 26px 16px 16px;
 }
 .brand {
@@ -1041,7 +1224,7 @@ onBeforeUnmount(() => {
   color: #fff;
   font-size: 20px;
   font-weight: 600;
-  box-shadow: 0 5px 12px #dc4d3724;
+  box-shadow: 0 5px 12px #2563eb24;
 }
 .brand strong {
   display: block;
@@ -1050,7 +1233,7 @@ onBeforeUnmount(() => {
 }
 .brand small {
   font-size: 11px;
-  color: #8b94a7;
+  color: #94a3b8;
 }
 .new-chat {
   display: flex;
@@ -1059,13 +1242,13 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 12px 15px;
   border-radius: 9px;
-  background: #fff0e8;
-  color: #bd4d32;
+  background: #eaf1ff;
+  color: #2563eb;
   text-align: left;
   font-size: 14px;
 }
 .new-chat:hover {
-  background: #ffe5d7;
+  background: #dfe9ff;
 }
 .new-chat span {
   font-size: 22px;
@@ -1075,12 +1258,12 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 9px;
   align-items: center;
-  border: 1px solid #eee4dc;
+  border: 1px solid #e5e9f1;
   border-radius: 8px;
   background: #fff;
   margin-top: 18px;
   padding: 9px 11px;
-  color: #97a1b3;
+  color: #94a3b8;
 }
 .history-search input {
   width: 100%;
@@ -1092,14 +1275,14 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .history-search:focus-within {
-  border-color: #e8ae92;
+  border-color: #93b4f5;
 }
 .history-search input::placeholder {
-  color: #9ba4b4;
+  color: #94a3b8;
 }
 .history-heading {
   padding: 24px 11px 10px;
-  color: #929cad;
+  color: #94a3b8;
   font-size: 11px;
 }
 .history-list {
@@ -1117,7 +1300,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   margin-bottom: 4px;
   background: transparent;
-  color: #566176;
+  color: #64748b;
   font-size: 12px;
 }
 .history-item span:last-child {
@@ -1126,28 +1309,28 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 .history-item span:first-child {
-  color: #929dad;
+  color: #94a3b8;
 }
 .history-item:hover {
-  background: #f3ece5;
+  background: #eef2f8;
 }
 .history-item.active {
-  background: #fae9dd;
-  color: #ab4d32;
+  background: #eaf1ff;
+  color: #2563eb;
 }
 .history-empty {
   padding: 12px 10px;
-  color: #9aa3b3;
+  color: #94a3b8;
   font-size: 12px;
   line-height: 1.8;
 }
 .history-error {
   font-size: 11px;
-  color: #a95132;
+  color: #dc2626;
   padding: 8px;
 }
 .sidebar-footer {
-  border-top: 1px solid #eee4db;
+  border-top: 1px solid #e5e9f1;
   padding-top: 12px;
 }
 .sidebar-footer a {
@@ -1156,7 +1339,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 9px 11px;
   font-size: 12px;
-  color: #68768a;
+  color: #64748b;
 }
 .sidebar-footer a:hover {
   color: var(--accent);
@@ -1167,7 +1350,7 @@ onBeforeUnmount(() => {
 .sidebar-footer p {
   padding: 13px 11px 0;
   font-size: 10px;
-  color: #9da6b5;
+  color: #94a3b8;
 }
 .chat-workspace {
   flex: 1;
@@ -1185,7 +1368,7 @@ onBeforeUnmount(() => {
   gap: 20px;
   height: 68px;
   flex-shrink: 0;
-  border-bottom: 1px solid #f0f2f6;
+  border-bottom: 1px solid #e8ecf3;
   padding: 0 32px;
 }
 .header-left {
@@ -1196,7 +1379,7 @@ onBeforeUnmount(() => {
 }
 .session-title {
   font-size: 13px;
-  color: #59657a;
+  color: #475569;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1204,7 +1387,7 @@ onBeforeUnmount(() => {
 .home-link {
   flex-shrink: 0;
   font-size: 11px;
-  color: #8c96a7;
+  color: #94a3b8;
 }
 .home-link:hover {
   color: var(--accent);
@@ -1227,7 +1410,7 @@ onBeforeUnmount(() => {
 }
 .conversation-scroll::-webkit-scrollbar-thumb,
 .history-list::-webkit-scrollbar-thumb {
-  background: #dce2ed;
+  background: #cbd5e1;
   border-radius: 8px;
 }
 .messages-inner {
@@ -1247,8 +1430,8 @@ onBeforeUnmount(() => {
   max-width: 85%;
   padding: 14px 20px;
   border-radius: 16px 16px 4px 16px;
-  background: #f8efe7;
-  color: #26354c;
+  background: #eef4ff;
+  color: #1e293b;
   font-size: 14px;
   line-height: 1.8;
   white-space: pre-wrap;
@@ -1261,20 +1444,20 @@ onBeforeUnmount(() => {
   margin-bottom: 15px;
   font-size: 12px;
   font-weight: 600;
-  color: #65748c;
+  color: #64748b;
 }
 .assistant-symbol {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: #fff0e5;
+  background: #eaf1ff;
   color: var(--accent);
   display: grid;
   place-items: center;
   font-size: 13px;
 }
 .markdown-body {
-  color: #344257;
+  color: #334155;
   font-size: 15px;
   line-height: 1.95;
   overflow-wrap: anywhere;
@@ -1292,7 +1475,7 @@ onBeforeUnmount(() => {
 .markdown-body :deep(h5),
 .markdown-body :deep(h6) {
   margin: 25px 0 13px;
-  color: #1b2b43;
+  color: #1e293b;
   line-height: 1.55;
   font-weight: 650;
 }
@@ -1310,7 +1493,7 @@ onBeforeUnmount(() => {
 }
 .markdown-body :deep(strong) {
   font-weight: 650;
-  color: #20314a;
+  color: #1e293b;
 }
 .markdown-body :deep(ul),
 .markdown-body :deep(ol) {
@@ -1329,7 +1512,7 @@ onBeforeUnmount(() => {
   margin: 5px 0 10px;
 }
 .markdown-body :deep(a) {
-  color: #be4b32;
+  color: #2563eb;
 }
 .markdown-body :deep(a:hover) {
   text-decoration: underline;
@@ -1347,25 +1530,25 @@ onBeforeUnmount(() => {
   line-height: 1;
   vertical-align: 3px;
   font-weight: 500;
-  background: #fbede3;
-  color: #9a694c;
+  background: #eef2f8;
+  color: #64748b;
   text-decoration: none;
 }
 .markdown-body :deep(.evidence-citation:hover) {
-  background: #f8dfcd;
-  color: #be4b32;
+  background: #dbe7ff;
+  color: #2563eb;
   text-decoration: none;
 }
 .markdown-body :deep(blockquote) {
   margin: 17px 0;
   padding: 12px 18px;
-  border-left: 3px solid #e8c3aa;
-  background: #fdf7f1;
+  border-left: 3px solid #dbe2ea;
+  background: #f8fafc;
   color: #63748c;
 }
 .markdown-body :deep(code) {
   font-size: 13px;
-  background: #f5eee8;
+  background: #f1f5f9;
   border-radius: 4px;
   padding: 2px 5px;
   font-family: 'IBM Plex Mono', Consolas, monospace;
@@ -1373,7 +1556,7 @@ onBeforeUnmount(() => {
 .markdown-body :deep(pre) {
   padding: 16px;
   border-radius: 8px;
-  background: #f8f2eb;
+  background: #f8fafc;
   overflow-x: auto;
   margin: 16px 0;
 }
@@ -1395,15 +1578,15 @@ onBeforeUnmount(() => {
 .markdown-body :deep(th),
 .markdown-body :deep(td) {
   padding: 11px 16px;
-  border: 1px solid #eadfd5;
+  border: 1px solid #e5e9f1;
   text-align: left;
 }
 .markdown-body :deep(th) {
-  background: #fcf4ec;
+  background: #f8fafc;
 }
 .markdown-body :deep(hr) {
   border: 0;
-  border-top: 1px solid #eee7df;
+  border-top: 1px solid #e5e9f1;
   margin: 24px 0;
 }
 .answer-actions {
@@ -1417,14 +1600,14 @@ onBeforeUnmount(() => {
   gap: 7px;
   align-items: center;
   padding: 7px 10px;
-  background: #fbf0e7;
-  color: #9b6847;
+  background: #eef2f8;
+  color: #475569;
   border-radius: 7px;
   font-size: 11px;
 }
 .sources-toggle:hover {
-  background: #f8e7d9;
-  color: #be4b32;
+  background: #dbe7ff;
+  color: #2563eb;
 }
 .copy-answer,
 .regenerate {
@@ -1435,13 +1618,13 @@ onBeforeUnmount(() => {
 }
 .copy-answer:hover,
 .regenerate:hover {
-  color: #be4b32;
+  color: #2563eb;
 }
 .loading-answer {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #8b96a9;
+  color: #94a3b8;
   font-size: 13px;
 }
 .loading-dot {
@@ -1457,15 +1640,15 @@ onBeforeUnmount(() => {
   }
 }
 .message-error {
-  color: #b45142;
-  background: #fff6f3;
+  color: #dc2626;
+  background: #fef2f2;
   padding: 12px 16px;
   border-radius: 8px;
   margin-top: 12px;
   font-size: 13px;
 }
 .message-status {
-  color: #8490a1;
+  color: #94a3b8;
   font-size: 12px;
   margin-top: 10px;
 }
@@ -1477,18 +1660,18 @@ onBeforeUnmount(() => {
   background: #fff;
 }
 .composer {
-  border: 1px solid #eadbce;
+  border: 1px solid #dbe2ea;
   border-radius: 16px;
   padding: 17px 19px 12px;
   background: #fff;
-  box-shadow: 0 5px 22px #1e4b8a07;
+  box-shadow: 0 5px 22px #2563eb0a;
   transition:
     border-color 0.2s,
     box-shadow 0.2s;
 }
 .composer.focused {
-  border-color: #e4a781;
-  box-shadow: 0 0 0 3px #dc4d370a;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px #2563eb0a;
 }
 .composer textarea {
   display: block;
@@ -1497,7 +1680,7 @@ onBeforeUnmount(() => {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #26354c;
+  color: #1e293b;
   min-height: 48px;
   max-height: 160px;
   font-size: 14px;
@@ -1505,7 +1688,7 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 .composer textarea::placeholder {
-  color: #a3adbc;
+  color: #94a3b8;
 }
 .composer-toolbar {
   display: flex;
@@ -1519,13 +1702,13 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 5px 9px;
   border-radius: 7px;
-  background: #fff0e5;
-  color: #b65c3a;
+  background: #eaf1ff;
+  color: #2563eb;
   font-size: 11px;
 }
 .keyboard-hint {
   font-size: 10px;
-  color: #a0aabd;
+  color: #94a3b8;
   margin-left: auto;
 }
 .send-button {
@@ -1541,7 +1724,7 @@ onBeforeUnmount(() => {
 }
 .send-button:disabled {
   background: #eff2f6;
-  color: #c0c8d4;
+  color: #cbd5e1;
   cursor: default;
 }
 .stop-button {
@@ -1554,7 +1737,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   margin-top: 11px;
   min-height: 20px;
-  color: #a3adbc;
+  color: #94a3b8;
   font-size: 10px;
 }
 .scroll-down {
@@ -1564,16 +1747,15 @@ onBeforeUnmount(() => {
   bottom: 208px;
   transform: translateX(-50%);
   background: #fff;
-  color: #7f91a9;
+  color: #94a3b8;
   border-radius: 50%;
   width: 34px;
   height: 34px;
   padding: 0;
-  box-shadow: 0 2px 10px #2139581a !important;
+  box-shadow: 0 2px 10px #0f172a1a !important;
 }
 .welcome-mode {
-  background:
-    radial-gradient(ellipse at 85% 30%, #fff0df77, transparent 55%), #fff;
+  background: #fff;
 }
 .welcome-mode .conversation-scroll {
   flex: 1;
@@ -1593,7 +1775,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   color: var(--accent);
-  background: #fff0df;
+  background: #eaf1ff;
   font-size: 22px;
   font-weight: 600;
 }
@@ -1601,7 +1783,7 @@ onBeforeUnmount(() => {
   font-size: clamp(30px, 3vw, 48px);
   font-weight: 600;
   letter-spacing: -1px;
-  color: #192943;
+  color: #1e293b;
   line-height: 1.5;
 }
 .welcome h1 span {
@@ -1609,7 +1791,7 @@ onBeforeUnmount(() => {
 }
 .welcome p {
   margin-top: 13px;
-  color: #8b97aa;
+  color: #94a3b8;
   font-size: 13px;
 }
 .welcome-mode .composer-area {
@@ -1620,8 +1802,8 @@ onBeforeUnmount(() => {
 }
 .welcome-mode .composer {
   padding: 22px 22px 14px;
-  border-color: #edc6ac;
-  box-shadow: 0 8px 35px #dc4d370b;
+  border-color: #c7d7f5;
+  box-shadow: 0 8px 35px #2563eb0b;
 }
 .welcome-mode textarea {
   min-height: 62px;
@@ -1639,11 +1821,11 @@ onBeforeUnmount(() => {
   padding: 18px 15px;
   border-radius: 12px;
   border: 1px solid #edf1f7 !important;
-  color: #43536b;
+  color: #334155;
 }
 .suggestion:hover {
-  border-color: #e7b693 !important;
-  box-shadow: 0 4px 15px #dc4d3708;
+  border-color: #93b4f5 !important;
+  box-shadow: 0 4px 15px #2563eb08;
 }
 .suggestion-icon {
   width: 29px;
@@ -1651,8 +1833,8 @@ onBeforeUnmount(() => {
   display: inline-grid;
   place-items: center;
   border-radius: 9px;
-  background: #fff0e5;
-  color: #c77a50;
+  background: #eaf1ff;
+  color: #2563eb;
   float: left;
   margin-right: 10px;
 }
@@ -1664,7 +1846,7 @@ onBeforeUnmount(() => {
 }
 .suggestion small {
   display: block;
-  color: #9aa6b7;
+  color: #94a3b8;
   font-size: 10px;
   margin-top: 12px;
 }
@@ -1672,12 +1854,12 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 24px;
   right: 12px;
-  color: #c8a18b;
+  color: #94a3b8;
   font-size: 11px;
 }
 .chat-shell button:focus-visible,
 .chat-shell a:focus-visible {
-  outline: 2px solid #d9986a;
+  outline: 2px solid #60a5fa;
   outline-offset: 3px;
 }
 @media (min-width: 1700px) {
@@ -1732,13 +1914,13 @@ onBeforeUnmount(() => {
     z-index: 35;
     border: 0;
     border-radius: 0;
-    background: #30251d40;
+    background: #0f172a40;
   }
   .mobile-menu {
     display: block;
     padding: 3px 0;
     background: transparent;
-    color: #6c7d98;
+    color: #64748b;
     font-size: 18px;
   }
   .workspace-header {
@@ -1837,12 +2019,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .markdown-body :deep(.evidence-citation) {
-  background: #f4f1ed;
-  color: #8d8174;
+  background: #eef2f8;
+  color: #64748b;
   font-weight: 400;
 }
 .markdown-body :deep(.evidence-citation:hover) {
-  background: #fae6d7;
-  color: #a34e2b;
+  background: #dbe7ff;
+  color: #2563eb;
 }
 </style>

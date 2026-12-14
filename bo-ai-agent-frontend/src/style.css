@@ -3,9 +3,9 @@
   line-height: 1.5;
   font-weight: 400;
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
+  color-scheme: light;
+  color: #1e293b;
+  background-color: #f8f9fc;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -15,11 +15,11 @@
 
 a {
   font-weight: 500;
-  color: #646cff;
+  color: #2563eb;
   text-decoration: inherit;
 }
 a:hover {
-  color: #535bf2;
+  color: #1d4ed8;
 }
 
 body {
@@ -43,12 +43,12 @@ button {
   font-size: 1em;
   font-weight: 500;
   font-family: inherit;
-  background-color: #1a1a1a;
+  background-color: transparent;
   cursor: pointer;
   transition: border-color 0.25s;
 }
 button:hover {
-  border-color: #646cff;
+  border-color: #93b4f5;
 }
 button:focus,
 button:focus-visible {
@@ -66,18 +66,7 @@ button:focus-visible {
   text-align: left;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
-}
+
 
 .login-overlay {
   position: fixed;
@@ -86,17 +75,17 @@ button:focus-visible {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: #30251d35;
+  background: #0f172a33;
   backdrop-filter: blur(3px);
 }
 .login-dialog {
   width: min(400px, 100%);
   position: relative;
   border-radius: 20px;
-  background: #fffcf8;
+  background: #ffffff;
   padding: 36px 30px 30px;
-  color: #4e3b2f;
-  box-shadow: 0 20px 90px #33200e22;
+  color: #1e293b;
+  box-shadow: 0 20px 90px #0f172a1a;
   outline: none;
 }
 .login-dialog h2 {
@@ -106,7 +95,7 @@ button:focus-visible {
 .login-dialog p {
   font-size: 13px;
   line-height: 1.9;
-  color: #95806d;
+  color: #64748b;
 }
 .dialog-symbol {
   display: grid;
@@ -114,8 +103,8 @@ button:focus-visible {
   width: 43px;
   height: 43px;
   border-radius: 12px;
-  background: #f8e8d8;
-  color: #b65c36;
+  background: #eaf1ff;
+  color: #2563eb;
   font-weight: 600;
   font-size: 22px;
 }
@@ -125,7 +114,7 @@ button:focus-visible {
   right: 14px;
   border: 0;
   background: transparent;
-  color: #a59180;
+  color: #94a3b8;
   font-size: 23px;
   padding: 0 6px;
 }
@@ -134,8 +123,67 @@ button:focus-visible {
   width: 100%;
   border: 0;
   border-radius: 10px;
-  background: #b34c32;
+  background: #2563eb;
   color: white;
   padding: 12px;
   font-size: 13px;
+}
+
+.login-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+.login-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: #475569;
+}
+.login-field input {
+  width: 100%;
+  border: 1px solid #dbe2ea;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #1e293b;
+  background: #fff;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.login-field input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px #2563eb14;
+}
+.login-error {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #dc2626 !important;
+}
+.dialog-primary {
+  margin-top: 4px;
+}
+.dialog-primary:disabled {
+  background: #93b4f5;
+  cursor: default;
+}
+.dialog-switch,
+.dialog-secondary {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: #2563eb;
+}
+.dialog-secondary {
+  color: #64748b;
+}
+.dialog-switch:hover,
+.dialog-secondary:hover {
+  border-color: transparent;
+  text-decoration: underline;
 }

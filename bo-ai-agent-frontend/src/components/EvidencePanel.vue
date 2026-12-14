@@ -126,12 +126,12 @@ function handleKeydown(event) {
   align-items: center;
   justify-content: space-between;
   padding: 24px;
-  border-bottom: 1px solid #ece1d5;
+  border-bottom: 1px solid #e5e9f1;
 }
 h2 {
   margin: 0;
   font-size: 19px;
-  color: #3a2b22;
+  color: #1e293b;
 }
 p {
   margin: 6px 0 0;
@@ -143,7 +143,7 @@ p {
   place-items: center;
   width: 34px;
   height: 34px;
-  background: #faf3eb;
+  background: #f1f5f9;
   color: #475569;
   border: 0;
   border-radius: 50%;
@@ -159,16 +159,16 @@ p {
 .source-tabs button {
   width: 34px;
   height: 30px;
-  background: #fcf7f1;
-  border: 1px solid #ecded0;
+  background: #f8fafc;
+  border: 1px solid #dbe2ea;
   border-radius: 6px;
-  color: #977355;
+  color: #475569;
   cursor: pointer;
 }
 .source-tabs button[aria-pressed='true'] {
   color: #fff;
-  background: #b65b37;
-  border-color: #b65b37;
+  background: #2563eb;
+  border-color: #2563eb;
 }
 .panel-content {
   flex: 1;
@@ -177,7 +177,7 @@ p {
   padding: 0 24px 24px;
 }
 button:focus-visible {
-  outline: 2px solid #d9986a;
+  outline: 2px solid #60a5fa;
   outline-offset: 3px;
 }
 .panel-content :deep(.source-excerpt) {

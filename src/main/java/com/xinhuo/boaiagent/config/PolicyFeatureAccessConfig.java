@@ -7,7 +7,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** 账号功能暂未开放，游客只访问公开问答。 */
+/** 深度分析等账号功能要求已登录会话，游客只访问公开问答。 */
 @Configuration
 public class PolicyFeatureAccessConfig implements WebMvcConfigurer {
     @Override public void addInterceptors(InterceptorRegistry registry) {
@@ -20,7 +20,7 @@ public class PolicyFeatureAccessConfig implements WebMvcConfigurer {
             if ("OPTIONS".equals(request.getMethod()) || request.getUserPrincipal() != null) return true;
             response.setStatus(401);
             response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"code\":\"LOGIN_REQUIRED\",\"message\":\"此功能需要登录，账号登录尚未开放\"}");
+            response.getWriter().write("{\"code\":\"LOGIN_REQUIRED\",\"message\":\"此功能需要登录，请先登录账号\"}");
             return false;
         }
     }
