@@ -134,6 +134,10 @@ export const registerAccount = (username, password) =>
 export const logoutAccount = () =>
   request.post('/ai/auth/logout').then((r) => r.data)
 
+// 可选模型清单（后端配置驱动）
+export const getAvailableModels = () =>
+  request.get('/ai/models').then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -143,5 +147,6 @@ export default {
   getCurrentUser,
   loginAccount,
   registerAccount,
-  logoutAccount
+  logoutAccount,
+  getAvailableModels
 }

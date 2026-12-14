@@ -1,6 +1,7 @@
 package com.xinhuo.boaiagent.controller;
 
 import com.xinhuo.boaiagent.app.PolicyApp;
+import com.xinhuo.boaiagent.config.ChatModelRegistry;
 import com.xinhuo.boaiagent.policy.conversation.GuestChatMemory;
 import com.xinhuo.boaiagent.policy.conversation.GuestConversationIdentity;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,27 +37,28 @@ import java.util.UUID;
 public class PolicyController {
     private final PolicyApp policyApp;
     private final SseRunCoordinator runs;
-    private final ChatModel defaultModel;
-    private final Map<String, ChatModel> models;
+    private final ChatModelRegistry modelRegistry;
     private final InputGuard guard;
     private final GuestChatMemory guestMemory = new GuestChatMemory();
 
     public PolicyController(PolicyApp policyApp, SseRunCoordinator runs,
-                            @Qualifier("dashScopeChatModel") ChatModel defaultModel,
-                            @Qualifier("modelRoute") Map<String, ChatModel> models,
+                            ChatModelRegistry modelRegistry,
                             @Qualifier("inputGuard") ObjectProvider<InputGuard> guard) {
         this.policyApp = policyApp; this.runs = runs;
-        this.defaultModel = defaultModel; this.models = models; this.guard = guard.getIfAvailable();
+        this.modelRegistry = modelRegistry; this.guard = guard.getIfAvailable();
     }
+
+    @GetMapping("/models")
+    public ChatModelRegistry.View models() { return modelRegistry.view(); }
 
     @GetMapping(value = "/policy_app/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, HttpServletRequest request) {
         validateMessage(message);
-        ChatModel selected = resolveModel(model);
+        var selected = resolveModel(model);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
         return runs.open(conversation, Duration.ofMinutes(3), context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamAnswer(message, conversation, selected, guestMemory)
+            policyApp.streamAnswer(message, conversation, selected.chatModel(), guestMemory, selected.options())
                     .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
             return "COMPLETED";
         });
@@ -65,11 +67,11 @@ public class PolicyController {
     @GetMapping(value = "/research/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithResearchAgent(String message, String model, String chatId, HttpServletRequest request) {
         validateMessage(message);
-        ChatModel selected = resolveModel(model);
+        var selected = resolveModel(model);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
         return runs.open(conversation, Duration.ofMinutes(3), context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamAnalysis(message, conversation, selected, guestMemory)
+            policyApp.streamAnalysis(message, conversation, selected.chatModel(), guestMemory, selected.options())
                     .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
             return "COMPLETED";
         });
@@ -78,11 +80,11 @@ public class PolicyController {
     @GetMapping(value = "/writing/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithWriting(String message, String model, String chatId, HttpServletRequest request) {
         validateMessage(message);
-        ChatModel selected = resolveModel(model);
+        var selected = resolveModel(model);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
         return runs.open(conversation, Duration.ofMinutes(3), context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamWriting(message, conversation, selected, guestMemory)
+            policyApp.streamWriting(message, conversation, selected.chatModel(), guestMemory, selected.options())
                     .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
             return "COMPLETED";
         });
@@ -98,11 +100,11 @@ public class PolicyController {
         return true;
     }
 
-    private ChatModel resolveModel(String name) {
-        if (name == null || name.isBlank()) return defaultModel;
-        ChatModel model = models.get(name.toLowerCase(Locale.ROOT));
-        if (model == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选模型不存在");
-        return model;
+    private ChatModelRegistry.Resolved resolveModel(String name) {
+        try { return modelRegistry.resolve(name); }
+        catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     private static void validateMessage(String message) {

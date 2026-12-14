@@ -242,7 +242,7 @@
                 aria-haspopup="menu"
                 :aria-expanded="modeMenuOpen"
                 :disabled="connectionStatus === 'connecting'"
-                @click="modeMenuOpen = !modeMenuOpen"
+                @click="toggleModeMenu"
               >
                 <span class="mode-icon" aria-hidden="true">{{ currentMode.icon }}</span>
                 <span>{{ currentMode.label }}</span>
@@ -254,49 +254,78 @@
                 role="menu"
                 aria-label="回答模式与模型"
               >
-                <div class="mode-menu-label">回答模式</div>
-                <button
-                  v-for="mode in chatModes"
-                  :key="mode.value"
-                  type="button"
-                  class="mode-option"
-                  role="menuitemradio"
-                  :aria-checked="selectedMode === mode.value"
-                  @click="selectMode(mode.value)"
-                >
-                  <span class="mode-option-main">
-                    <strong>{{ mode.label }}</strong>
-                    <small>{{ mode.description }}</small>
-                  </span>
-                  <span
-                    v-if="selectedMode === mode.value"
-                    class="mode-check"
-                    aria-hidden="true"
-                    >✓</span
+                <div class="mode-panel">
+                  <button
+                    type="button"
+                    class="mode-option model-entry"
+                    :aria-expanded="modelSubmenuOpen"
+                    @click="modelSubmenuOpen = !modelSubmenuOpen"
                   >
-                </button>
-                <div class="mode-menu-divider"></div>
-                <div class="mode-menu-label">模型</div>
-                <button
-                  v-for="item in modelOptions"
-                  :key="item.value"
-                  type="button"
-                  class="mode-option compact"
-                  role="menuitemradio"
-                  :aria-checked="selectedModel === item.value"
-                  @click="selectModel(item.value)"
-                >
-                  <span class="mode-option-main">
-                    <strong>{{ item.label }}</strong>
-                    <small>{{ item.description }}</small>
-                  </span>
-                  <span
-                    v-if="selectedModel === item.value"
-                    class="mode-check"
-                    aria-hidden="true"
-                    >✓</span
+                    <span class="mode-option-main">
+                      <strong>模型</strong>
+                      <small>{{ currentModelLabel }}</small>
+                    </span>
+                    <span class="mode-arrow" aria-hidden="true">›</span>
+                  </button>
+                  <div class="mode-menu-divider"></div>
+                  <div class="mode-menu-label">回答模式</div>
+                  <button
+                    v-for="mode in chatModes"
+                    :key="mode.value"
+                    type="button"
+                    class="mode-option"
+                    role="menuitemradio"
+                    :aria-checked="selectedMode === mode.value"
+                    @click="selectMode(mode.value)"
                   >
-                </button>
+                    <span class="mode-option-main">
+                      <strong>{{ mode.label }}</strong>
+                      <small>{{ mode.description }}</small>
+                    </span>
+                    <span
+                      v-if="selectedMode === mode.value"
+                      class="mode-check"
+                      aria-hidden="true"
+                      >✓</span
+                    >
+                  </button>
+                </div>
+                <div
+                  v-if="modelSubmenuOpen"
+                  class="model-subpanel"
+                  role="menu"
+                  aria-label="选择模型"
+                >
+                  <div class="mode-menu-label">模型</div>
+                  <template
+                    v-for="provider in modelCatalog.providers"
+                    :key="provider.id"
+                  >
+                    <div class="model-provider-label">{{ provider.label }}</div>
+                    <button
+                      v-for="item in provider.models"
+                      :key="item.id"
+                      type="button"
+                      class="mode-option compact"
+                      role="menuitemradio"
+                      :aria-checked="selectedModel === item.id"
+                      @click="selectModel(item.id)"
+                    >
+                      <span class="mode-option-main">
+                        <strong>{{ item.label }}</strong>
+                        <small v-if="item.description">{{
+                          item.description
+                        }}</small>
+                      </span>
+                      <span
+                        v-if="selectedModel === item.id"
+                        class="mode-check"
+                        aria-hidden="true"
+                        >✓</span
+                      >
+                    </button>
+                  </template>
+                </div>
               </div>
               <button
                 type="button"
@@ -469,6 +498,7 @@ import {
   chatWithResearchAgent,
   chatWithWriting,
   getCurrentUser,
+  getAvailableModels,
   loginAccount,
   registerAccount,
   logoutAccount
@@ -502,16 +532,70 @@ const writingMode = {
   description: '起草通知、请示、报告等公文',
   icon: '✎'
 }
-const modelOptions = [
-  { value: '', label: '通义千问', description: '默认模型' },
-  { value: 'deepseek', label: 'DeepSeek', description: '适合深度思考' }
-]
+const fallbackModelCatalog = {
+  defaultModel: 'deepseek-flash',
+  providers: [
+    {
+      id: 'qwen',
+      label: '通义千问',
+      models: [
+        { id: 'qwen3.8-max', label: 'qwen3.8-max', description: '复杂任务与长文本推理' },
+        { id: 'qwen3.8-flash', label: 'qwen3.8-flash', description: '快速响应与日常问答' },
+        { id: 'qwen3.7-flash', label: 'qwen3.7-flash', description: '通用快速回答' },
+        { id: 'qwen3.7-plus', label: 'qwen3.7-plus', description: '均衡性能与成本' },
+        { id: 'qwen3.7-max', label: 'qwen3.7-max', description: '高质量复杂任务' }
+      ]
+    },
+    {
+      id: 'deepseek',
+      label: 'DeepSeek',
+      models: [
+        { id: 'deepseek-flash', label: 'deepseek-flash', description: '适合深度思考' }
+      ]
+    }
+  ]
+}
+const modelCatalog = ref(fallbackModelCatalog)
+const modelSubmenuOpen = ref(false)
+const selectedModel = ref(
+  (() => {
+    try {
+      return localStorage.getItem('policyPreferredModel') || ''
+    } catch {
+      return ''
+    }
+  })() || 'deepseek-flash'
+)
 const selectedMode = ref('qa')
 const modeMenuOpen = ref(false)
 const modePickerRef = ref(null)
 const currentMode = computed(() =>
   [...chatModes, writingMode].find((mode) => mode.value === selectedMode.value) || chatModes[0]
 )
+const currentModelLabel = computed(() => {
+  for (const provider of modelCatalog.value.providers || []) {
+    const found = (provider.models || []).find((item) => item.id === selectedModel.value)
+    if (found) return found.label || found.id
+  }
+  return selectedModel.value
+})
+
+async function loadModels() {
+  try {
+    const data = await getAvailableModels()
+    if (data?.providers?.length) {
+      modelCatalog.value = data
+      const ids = data.providers.flatMap((provider) =>
+        (provider.models || []).map((item) => item.id)
+      )
+      if (!ids.includes(selectedModel.value)) {
+        selectedModel.value = data.defaultModel || ids[0]
+      }
+    }
+  } catch {
+    /* 接口不可用时保留内置模型清单 */
+  }
+}
 const modeHint = computed(() =>
   selectedMode.value === 'research'
     ? '基于已入库政策资料深入分析'
@@ -631,17 +715,41 @@ function selectMode(mode) {
   if (connectionStatus.value === 'connecting') return
   if (mode === 'research' && !authUser.value) {
     modeMenuOpen.value = false
+    modelSubmenuOpen.value = false
     requireLogin('深度分析')
     return
   }
   selectedMode.value = mode
-  modeMenuOpen.value = false
   sidebarOpen.value = false
+  if (mode === 'writing') {
+    modeMenuOpen.value = false
+    modelSubmenuOpen.value = false
+  } else {
+    // 先选模式，再展开模型面板
+    modelSubmenuOpen.value = true
+  }
 }
 
 function selectModel(value) {
   selectedModel.value = value
+  try {
+    localStorage.setItem('policyPreferredModel', value)
+  } catch {
+    /* 存储不可用时仅本次生效 */
+  }
   modeMenuOpen.value = false
+  modelSubmenuOpen.value = false
+}
+
+function toggleModeMenu() {
+  if (connectionStatus.value === 'connecting') return
+  if (modeMenuOpen.value) {
+    modeMenuOpen.value = false
+    modelSubmenuOpen.value = false
+  } else {
+    modeMenuOpen.value = true
+    modelSubmenuOpen.value = false
+  }
 }
 
 function chooseResearchMode() {
@@ -759,7 +867,6 @@ const inputMessage = ref('')
 const isInputFocused = ref(false)
 const copiedIndex = ref(-1)
 const showScrollDown = ref(false)
-const selectedModel = ref('')
 
 const scrollContainer = ref(null)
 const messagesEnd = ref(null)
@@ -991,12 +1098,14 @@ watch(
 function handleDocumentClick(event) {
   if (modeMenuOpen.value && !modePickerRef.value?.contains(event.target)) {
     modeMenuOpen.value = false
+    modelSubmenuOpen.value = false
   }
 }
 
 onMounted(() => {
   chatId.value = crypto.randomUUID()
   loadCurrentUser()
+  loadModels()
   document.addEventListener('click', handleDocumentClick)
   // 只清理旧版游客记录，其他业务存储保持原样。
   try {
@@ -1184,13 +1293,32 @@ onBeforeUnmount(() => {
   left: 0;
   bottom: calc(100% + 8px);
   z-index: 30;
-  width: 280px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
   max-width: calc(100vw - 40px);
+}
+.mode-panel,
+.model-subpanel {
+  width: 244px;
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
   padding: 10px;
   border-radius: 14px;
   border: 1px solid #e5e9f1;
   background: #fff;
   box-shadow: 0 12px 32px #0f172a1a;
+}
+.mode-arrow {
+  color: #94a3b8;
+  font-size: 16px;
+  line-height: 1;
+}
+.model-provider-label {
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
 }
 .mode-menu-label {
   padding: 4px 8px;
@@ -1271,6 +1399,16 @@ onBeforeUnmount(() => {
 @media (max-width: 760px) {
   .mode-hint {
     display: none;
+  }
+  .mode-menu {
+    flex-direction: column;
+    align-items: stretch;
+    width: min(280px, calc(100vw - 40px));
+  }
+  .mode-panel,
+  .model-subpanel {
+    width: 100%;
+    max-height: 42vh;
   }
 }
 
