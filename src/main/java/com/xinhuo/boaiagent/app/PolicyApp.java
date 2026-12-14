@@ -35,9 +35,13 @@ public class PolicyApp {
     }
 
     public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model) {
+        return streamAnswer(question, conversationId, model, chatMemory);
+    }
+
+    public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model, ChatMemory memory) {
         // 重写与检索在工作线程执行。
         return Flux.defer(() -> {
-            var history = chatMemory.get(conversationId).stream()
+            var history = memory.get(conversationId).stream()
                     .filter(message -> message instanceof org.springframework.ai.chat.messages.UserMessage)
                     .map(org.springframework.ai.chat.messages.Message::getText).toList();
             String retrievalInput = question;
@@ -65,7 +69,7 @@ public class PolicyApp {
             }
             ChatClient client = ChatClient.builder(model)
                     .defaultSystem(SYSTEM_PROMPT)
-                    .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
+                    .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
                     .build();
             return sourceEvent.concatWith(client.prompt()
                     .system(SYSTEM_PROMPT + "\n本次请求日期（北京时间）："

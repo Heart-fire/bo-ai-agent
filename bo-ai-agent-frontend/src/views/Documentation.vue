@@ -42,7 +42,7 @@
           <!-- 快速开始 -->
           <section :id="sections[0].id" class="doc-section">
             <h2 class="section-title">{{ sections[0].title }}</h2>
-            <p class="section-desc">先查证、再准备。当前资料库处于建设阶段，建议先用城市更新规划通知的文号测试问答。</p>
+            <p class="section-desc">先查证、再准备。当前资料库处于建设阶段，可先询问海淀区灵活就业补贴的办理材料。</p>
             <div class="feature-grid">
               <div class="feature-card feature-qa">
                 <div class="feature-icon">
@@ -62,7 +62,7 @@
                 </div>
                 <h3>深度分析</h3>
                 <p>AI Agent 自主采集公开信息，多步推理生成结构化研究报告，适合深入分析政策影响。</p>
-                <button class="feature-btn btn-agent" @click="$router.push('/research-agent')">开始使用</button>
+                <button class="feature-btn btn-agent" @click="$router.push('/')">开始使用</button>
               </div>
             </div>
           </section>
@@ -75,7 +75,7 @@
                 <div class="step-number">1</div>
                 <div class="step-body">
                   <h3>输入你的问题</h3>
-                  <p>在首页搜索框或聊天页面中，用自然语言描述你想了解的政策问题。例如："社保缴纳比例是多少？"</p>
+                  <p>在首页问答框中，用自然语言描述你想了解的政策问题。例如："社保缴纳比例是多少？"</p>
                 </div>
               </div>
               <div class="step">

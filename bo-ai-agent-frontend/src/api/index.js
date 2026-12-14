@@ -2,9 +2,11 @@ import axios from 'axios'
 import { openPreparationStream } from './preparation-stream'
 
 // 根据环境变量设置 API 基础 URL
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (process.env.NODE_ENV === 'production'
- ? '/api' // 生产环境使用相对路径
- : `${window.location.protocol}//${window.location.hostname}:8123/api`) // 开发环境使用当前访问IP
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (process.env.NODE_ENV === 'production'
+    ? '/api' // 生产环境使用相对路径
+    : `${window.location.protocol}//${window.location.hostname}:8123/api`) // 开发环境使用当前访问IP
 
 // 创建axios实例
 const request = axios.create({
@@ -17,15 +19,17 @@ const request = axios.create({
 export const connectSSE = (url, params, onMessage, onError) => {
   // 构建带参数的URL
   const queryString = Object.keys(params)
-    .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)
+    .map(
+      (key) => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`
+    )
     .join('&')
 
   const fullUrl = `${API_BASE_URL}${url}?${queryString}`
 
   // 创建EventSource
-  const eventSource = new EventSource(fullUrl)
+  const eventSource = new EventSource(fullUrl, { withCredentials: true })
 
-  eventSource.onmessage = event => {
+  eventSource.onmessage = (event) => {
     let data = event.data
 
     // 检查是否是特殊标记
@@ -37,7 +41,7 @@ export const connectSSE = (url, params, onMessage, onError) => {
     }
   }
 
-  eventSource.onerror = error => {
+  eventSource.onerror = (error) => {
     if (onError) onError(error)
     eventSource.close()
   }
@@ -50,7 +54,9 @@ export const connectSSE = (url, params, onMessage, onError) => {
 export const getPersistentChatId = () => {
   let chatId = sessionStorage.getItem('chatId')
   if (!chatId) {
-    chatId = crypto.randomUUID ? crypto.randomUUID() : 'chat_' + Math.random().toString(36).substring(2, 18)
+    chatId = crypto.randomUUID
+      ? crypto.randomUUID()
+      : 'chat_' + Math.random().toString(36).substring(2, 18)
     sessionStorage.setItem('chatId', chatId)
   }
   return chatId
@@ -64,8 +70,8 @@ export const chatWithPolicyApp = (message, chatId, model) => {
 }
 
 // 信息采集研究员 Agent SSE 流式
-export const chatWithResearchAgent = (message, model) => {
-  let chatId = sessionStorage.getItem('researchChatId')
+export const chatWithResearchAgent = (message, model, conversationId) => {
+  let chatId = conversationId || sessionStorage.getItem('researchChatId')
   if (!chatId) {
     chatId = crypto.randomUUID()
     sessionStorage.setItem('researchChatId', chatId)
@@ -81,15 +87,29 @@ export const chatWithManus = (message) => {
 }
 
 // 准备清单只接受服务端草稿，确认时不重新上传清单内容。
-export const openPreparationWorkspace = () => request.get('/ai/preparation/workspace').then(r => r.data)
-export const listPreparationTasks = () => request.get('/ai/preparation/tasks').then(r => r.data)
-export const getPreparationDraft = id => request.get(`/ai/preparation/drafts/${id}`).then(r => r.data)
-export const confirmPreparation = (id, command) => request.post(`/ai/preparation/drafts/${id}/confirm`, command,
-  { headers: { 'X-Policy-Request': '1' } }).then(r => r.data)
-export const updatePreparationProgress = (id, command) => request.patch(`/ai/preparation/tasks/${id}/progress`, command,
-  { headers: { 'X-Policy-Request': '1' } }).then(r => r.data)
+export const openPreparationWorkspace = () =>
+  request.get('/ai/preparation/workspace').then((r) => r.data)
+export const listPreparationTasks = () =>
+  request.get('/ai/preparation/tasks').then((r) => r.data)
+export const getPreparationDraft = (id) =>
+  request.get(`/ai/preparation/drafts/${id}`).then((r) => r.data)
+export const confirmPreparation = (id, command) =>
+  request
+    .post(`/ai/preparation/drafts/${id}/confirm`, command, {
+      headers: { 'X-Policy-Request': '1' }
+    })
+    .then((r) => r.data)
+export const updatePreparationProgress = (id, command) =>
+  request
+    .patch(`/ai/preparation/tasks/${id}/progress`, command, {
+      headers: { 'X-Policy-Request': '1' }
+    })
+    .then((r) => r.data)
 export const generatePreparation = (input, model) => {
-  return openPreparationStream(`${API_BASE_URL}/ai/preparation/drafts/stream`, { input, model })
+  return openPreparationStream(`${API_BASE_URL}/ai/preparation/drafts/stream`, {
+    input,
+    model
+  })
 }
 
 export default {

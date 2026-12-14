@@ -113,7 +113,8 @@ class RedisRunGateIntegrationTest {
         try {
             var app = org.mockito.Mockito.mock(com.xinhuo.boaiagent.app.PolicyApp.class);
             var model = org.mockito.Mockito.mock(org.springframework.ai.chat.model.ChatModel.class);
-            org.mockito.Mockito.when(app.streamAnswer("question", "mvc-chat", model)).thenReturn(reactor.core.publisher.Flux.just(
+            org.mockito.Mockito.when(app.streamAnswer(org.mockito.ArgumentMatchers.eq("question"), org.mockito.ArgumentMatchers.startsWith("guest:"),
+                    org.mockito.ArgumentMatchers.eq(model), org.mockito.ArgumentMatchers.any(org.springframework.ai.chat.memory.ChatMemory.class))).thenReturn(reactor.core.publisher.Flux.just(
                     new com.xinhuo.boaiagent.app.PolicyApp.StreamEvent("sources", java.util.List.of(java.util.Map.of("id", "E1"))),
                     new com.xinhuo.boaiagent.app.PolicyApp.StreamEvent(null, "answer [E1]")));
             var provider = new org.springframework.beans.factory.support.StaticListableBeanFactory()

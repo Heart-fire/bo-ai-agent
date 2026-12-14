@@ -1,202 +1,379 @@
 <template>
-  <div class="chat-page">
-
-    <!-- 顶部微弱日出光晕（与首页呼应） -->
-    <div class="ambient-bg" aria-hidden="true">
-      <div class="glow-a"></div>
-      <div class="glow-b"></div>
-    </div>
-
-    <!-- 顶部导航栏 -->
-    <header class="top-bar">
-      <div class="top-bar-left">
-        <div class="brand-icon">
-          <img src="/logo.png" width="25" height="25" alt="政策通" />
-        </div>
-        <span class="brand-name">政策通</span>
-        <span class="divider">/</span>
-        <div class="mode-badge">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-          </svg>
-          政策问答
-        </div>
-      </div>
-      <div class="top-bar-right">
-        <button class="nav-btn" @click="handleNewChat">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19"/>
-            <line x1="5" y1="12" x2="19" y2="12"/>
-          </svg>
-          新对话
+  <div class="chat-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
+    <button
+      v-if="sidebarOpen"
+      class="sidebar-scrim"
+      aria-label="关闭会话导航"
+      @click="sidebarOpen = false"
+    ></button>
+    <aside
+      class="sidebar"
+      :class="{ 'is-open': sidebarOpen }"
+      aria-label="会话导航"
+    >
+      <div class="sidebar-brand">
+        <button
+          class="brand"
+          aria-label="政策通，新建对话"
+          @click="handleNewChat"
+        >
+          <span class="brand-symbol">政</span
+          ><span
+            ><strong>政策通</strong><small>北京政策助手</small></span
+          ></button
+        ><button
+          class="collapse-sidebar"
+          aria-label="收起侧边栏"
+          @click="sidebarCollapsed = true"
+        >
+          ◧
         </button>
-        <button class="nav-btn" @click="goBack">首页</button>
       </div>
-    </header>
-
-    <!-- 消息列表区域 -->
-    <div class="messages-scroll" ref="scrollContainer" @scroll="handleScroll">
-      <div class="messages-inner">
-
-        <!-- 空状态 -->
-        <div v-if="messages.length === 0" class="empty-state">
-          <div class="empty-icon">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-            </svg>
+      <button class="new-chat" @click="handleNewChat">
+        <span aria-hidden="true">＋</span> 新建对话
+      </button>
+      <label class="history-search"
+        ><span aria-hidden="true">⌕</span
+        ><input
+          v-model="historyQuery"
+          placeholder="搜索临时对话"
+          aria-label="搜索临时对话"
+      /></label>
+      <nav class="feature-nav" aria-label="个人功能">
+        <button @click="requireLogin('政策匹配')">
+          <span aria-hidden="true">⌘</span> 政策匹配<span class="login-mark"
+            >登录</span
+          ></button
+        ><button @click="requireLogin('收藏夹')">
+          <span aria-hidden="true">☆</span> 收藏夹<span class="login-mark"
+            >登录</span
+          >
+        </button>
+      </nav>
+      <div class="history-heading">临时对话</div>
+      <nav class="history-list" aria-label="临时对话">
+        <button
+          v-for="session in visibleSessions"
+          :key="session.id"
+          class="history-item"
+          :class="{ active: session.id === chatId }"
+          :aria-current="session.id === chatId ? 'page' : undefined"
+          :title="session.title"
+          @click="selectSession(session)"
+        >
+          <span aria-hidden="true">◫</span><span>{{ session.title }}</span>
+        </button>
+        <p v-if="!visibleSessions.length" class="history-empty">
+          {{ historyQuery ? '没有匹配的对话' : '本次访问的对话显示在这里' }}
+        </p>
+      </nav>
+      <footer class="sidebar-footer">
+        <button class="research-shortcut" @click="enableResearch">
+          <span aria-hidden="true">◎</span> 深度分析</button
+        ><RouterLink to="/docs"
+          ><span aria-hidden="true">▤</span> 使用说明</RouterLink
+        >
+        <p>临时对话，刷新页面后清空</p>
+      </footer>
+    </aside>
+    <main class="chat-workspace" :class="{ 'welcome-mode': !hasConversation }">
+      <header class="workspace-header">
+        <div class="header-left">
+          <button
+            class="mobile-menu"
+            aria-label="打开会话导航"
+            :aria-expanded="sidebarOpen"
+            @click="sidebarOpen = !sidebarOpen"
+          >
+            ☰</button
+          ><button
+            v-if="sidebarCollapsed"
+            class="restore-sidebar"
+            aria-label="展开侧边栏"
+            @click="sidebarCollapsed = false"
+          >
+            ◨
+          </button>
+          <div class="header-title">
+            <span class="session-title">{{
+              currentSession?.title || '北京政策，直接问'
+            }}</span
+            ><small v-if="hasConversation"
+              >回答附有原文依据，办理以官方规定为准</small
+            >
           </div>
-          <p class="empty-title">政策问答</p>
-          <p class="empty-subtitle">快速回答你的政策问题</p>
         </div>
-
-        <!-- 消息列表 -->
-        <div v-for="(msg, index) in messages" :key="index" class="message-row">
-
-          <!-- 用户消息 -->
-          <div v-if="msg.isUser" class="row-user">
-            <div class="user-bubble">{{ msg.content }}</div>
-            <div class="user-avatar">
-              <img src="@/assets/chat-user.png" width="15" height="15" alt="用户" />
-            </div>
-          </div>
-
-          <!-- AI 消息 -->
-          <div v-else class="row-ai group">
-            <div class="ai-avatar">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-              </svg>
-            </div>
-            <div class="ai-body">
-              <!-- 有内容：渲染 Markdown -->
-              <div class="ai-bubble" v-if="msg.content">
-                <div class="markdown-body" @click="openCitation($event, msg, index)" v-html="renderAnswer(msg.content, msg.sources, `answer-${index}`)"></div>
-                <span
-                  v-if="connectionStatus === 'connecting' && index === messages.length - 1"
-                  class="typing-cursor"
-                ></span>
+        <div class="header-actions">
+          <RouterLink class="home-link" to="/docs">使用说明</RouterLink
+          ><button class="login-button" @click="requireLogin('账号登录')">
+            登录
+          </button>
+        </div>
+      </header>
+      <div
+        ref="scrollContainer"
+        class="conversation-scroll"
+        @scroll="handleScroll"
+      >
+        <section
+          v-if="!hasConversation"
+          class="welcome"
+          aria-labelledby="welcome-title"
+        >
+          <div class="welcome-symbol" aria-hidden="true">政</div>
+          <h1 id="welcome-title">你好，<span>今天想了解什么政策？</span></h1>
+          <p>就业补贴、社保、企业开办，一起从官方原文找到答案。</p>
+        </section>
+        <div
+          v-else
+          class="messages-inner"
+          aria-label="对话消息"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
+          <article
+            v-for="(msg, index) in messages"
+            :key="index"
+            class="message-row"
+            :class="msg.isUser ? 'row-user' : 'row-assistant'"
+          >
+            <template v-if="msg.isUser"
+              ><div class="user-bubble">{{ msg.content }}</div></template
+            >
+            <template v-else>
+              <div class="assistant-label">
+                <span class="assistant-symbol" aria-hidden="true">政</span
+                >政策通
+                <span v-if="msg.mode === 'research'" class="answer-mode"
+                  >深度分析</span
+                >
               </div>
-              <!-- 无内容+正在生成：三点加载 -->
-              <div class="ai-loading" v-else-if="connectionStatus === 'connecting' && index === messages.length - 1">
-                <div class="dot"></div>
-                <div class="dot" style="animation-delay:0.2s"></div>
-                <div class="dot" style="animation-delay:0.4s"></div>
-              </div>
-              <p v-if="msg.error" class="message-error" role="alert">{{ msg.error }}</p>
-              <p v-if="msg.stopped" class="message-status" role="status">已停止生成，以上为已收到的内容。</p>
-              <button v-if="citedSources(msg.content, msg.sources).length" class="sources-toggle" @click="showSources(msg, index)">
-                查看 {{ citedSources(msg.content, msg.sources).length }} 条引用原文 <span aria-hidden="true">↗</span>
-              </button>
-              <!-- 复制按钮（hover 显示） -->
+              <details v-if="msg.mode === 'research'" class="research-progress">
+                <summary>{{ researchStatus(msg, index) }}</summary>
+                <ol>
+                  <li
+                    v-for="(step, stepIndex) in msg.researchSteps"
+                    :key="stepIndex"
+                  >
+                    {{ step.label }}
+                  </li>
+                </ol>
+              </details>
               <div
-                class="action-bar"
-                v-if="msg.content && !(connectionStatus === 'connecting' && index === messages.length - 1)"
+                v-if="msg.content"
+                class="markdown-body ai-bubble"
+                @click="openCitation($event, msg, index)"
+                v-html="
+                  renderAnswer(
+                    msg.content,
+                    msg.mode === 'research' ? [] : msg.sources,
+                    `answer-${index}`
+                  )
+                "
+              ></div>
+              <div
+                v-else-if="
+                  connectionStatus === 'connecting' &&
+                  index === messages.length - 1
+                "
+                class="loading-answer"
+                role="status"
               >
-                <button class="action-btn" @click="copyMessage(msg, index)">
-                  <svg v-if="copiedIndex !== index" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                  </svg>
-                  <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="icon-green">
-                    <polyline points="20 6 9 17 4 12"/>
-                  </svg>
-                  {{ copiedIndex === index ? '已复制' : '复制' }}
+                <span class="loading-dot"></span>正在查找政策依据…
+              </div>
+              <p v-if="msg.error" class="message-error" role="alert">
+                {{ msg.error }}
+              </p>
+              <p v-if="msg.stopped" class="message-status">
+                已停止生成，已收到的内容已保留。
+              </p>
+              <div class="answer-actions">
+                <button
+                  v-if="answerSources(msg).length"
+                  class="sources-toggle"
+                  @click="showSources(msg, index)"
+                >
+                  <span aria-hidden="true">▤</span>
+                  {{ answerSources(msg).length }} 条引用原文
+                  <span aria-hidden="true">↗</span>
+                </button>
+                <button
+                  v-if="
+                    msg.content &&
+                    !(
+                      connectionStatus === 'connecting' &&
+                      index === messages.length - 1
+                    )
+                  "
+                  class="copy-answer"
+                  @click="copyMessage(msg, index)"
+                >
+                  {{
+                    copiedIndex === index ? '已复制' : '复制回答'
+                  }}</button><button
+                  v-if="msg.content"
+                  class="copy-answer"
+                  @click="requireLogin('收藏回答')"
+                >
+                  ☆ 收藏</button
+                ><button
+                  v-if="msg.content"
+                  class="copy-answer"
+                  @click="requireLogin('回答反馈')"
+                >
+                  反馈
                 </button>
               </div>
-            </div>
-          </div>
-
+            </template>
+          </article>
+          <div ref="messagesEnd"></div>
         </div>
-
-        <div ref="messagesEnd"></div>
       </div>
-    </div>
-
-    <!-- 滚动到底部按钮 -->
-    <button v-if="showScrollDown" class="scroll-down-btn" aria-label="回到最新消息" @click="scrollToBottom">
-      <img src="@/assets/home-send.png" width="18" height="18" alt="发送" />
-    </button>
-
-    <!-- 输入区域 -->
-    <EvidencePanel :sources="panelSources" :prefix="panelPrefix" :active-id="activeSource" :open="sourcesOpen" @close="sourcesOpen = false" />
-    <div class="input-area">
-      <div class="input-container">
-        <div class="input-box" :class="{ focused: isInputFocused }">
+      <button
+        v-if="showScrollDown"
+        class="scroll-down"
+        aria-label="回到最新消息"
+        @click="scrollToBottom"
+      >
+        ↓
+      </button>
+      <div class="composer-area">
+        <form
+          class="composer"
+          :class="{ focused: isInputFocused }"
+          @submit.prevent="sendMessage"
+        >
           <textarea
             ref="textareaRef"
             v-model="inputMessage"
+            aria-label="政策问题"
+            placeholder="想了解什么政策？可以直接问，也可以接着追问…"
+            maxlength="8000"
+            rows="2"
+            :disabled="connectionStatus === 'connecting'"
             @keydown="handleKeydown"
             @input="handleInput"
             @focus="isInputFocused = true"
             @blur="isInputFocused = false"
-            placeholder="输入你的政策问题…"
-            aria-label="政策问题"
-            maxlength="8000"
-            :disabled="connectionStatus === 'connecting'"
-            rows="1"
-            class="input-textarea"
           ></textarea>
-
-          <!-- 底部工具栏 -->
-          <div class="input-footer">
-            <div class="hint-text">
-              <template v-if="connectionStatus === 'connecting'">
-                <span class="generating">
-                  <svg class="spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-                  </svg>
-                  正在生成…
-                </span>
-              </template>
-              <template v-else>Enter 发送 · Shift+Enter 换行</template>
+          <div class="composer-toolbar">
+            <div class="mode-switch" aria-label="回答模式">
+              <button
+                type="button"
+                :aria-pressed="selectedMode === 'qa'"
+                :disabled="connectionStatus === 'connecting'"
+                @click="selectedMode = 'qa'"
+              >
+                政策问答</button
+              ><button
+                type="button"
+                :aria-pressed="selectedMode === 'research'"
+                :disabled="connectionStatus === 'connecting'"
+                @click="requireLogin('深度分析')"
+              >
+                ◎ 深度分析
+              </button>
             </div>
-
-            <!-- 生成中：停止按钮 -->
-            <button
+            <span
+              v-if="!hasConversation && selectedMode === 'research'"
+              class="mode-hint"
+              >联网查证政策，分析过程可展开查看</span
+            ><span class="keyboard-hint">Enter 发送</span
+            ><button
               v-if="connectionStatus === 'connecting'"
-              class="stop-btn"
+              type="button"
+              class="send-button stop-button"
               aria-label="停止生成"
               @click="stopGenerate"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="6" y="6" width="12" height="12" rx="2"/>
-              </svg>
-            </button>
-
-            <!-- 空闲：发送按钮 -->
-            <button
+              ■</button
+            ><button
               v-else
-              class="send-btn"
+              type="submit"
+              class="send-button"
               aria-label="发送问题"
-              :class="{ 'send-active': inputMessage.trim() }"
-              @click="sendMessage"
               :disabled="!inputMessage.trim()"
             >
-              <img src="@/assets/chat-send.png" width="18" height="18" alt="发送" />
+              ↑
             </button>
           </div>
+        </form>
+        <div v-if="hasConversation" class="composer-meta">
+          <button
+            v-if="connectionStatus !== 'connecting'"
+            class="regenerate"
+            @click="regenerate"
+          >
+            ↻ 重新生成</button
+          ><span>临时对话 · 刷新后清空 · 点击引用查看官方原文</span>
         </div>
-
-        <!-- 重新生成 -->
-        <div class="regen-bar" v-if="messages.some(msg => msg.isUser) && connectionStatus !== 'connecting'">
-          <button class="regen-btn" @click="regenerate">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="23 4 23 10 17 10"/>
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-            </svg>
-            重新生成
+        <div v-else class="suggestion-grid">
+          <button
+            v-for="suggestion in suggestions"
+            :key="suggestion.title"
+            class="suggestion"
+            @click="askSuggestion(suggestion.question)"
+          >
+            <span class="suggestion-icon" aria-hidden="true">{{
+              suggestion.icon
+            }}</span
+            ><strong>{{ suggestion.title }}</strong
+            ><small>{{ suggestion.description }}</small
+            ><span class="suggestion-arrow" aria-hidden="true">↗</span>
           </button>
         </div>
       </div>
-    </div>
+    </main>
+    <Teleport to="body"
+      ><div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
+        <section
+          ref="loginDialog"
+          class="login-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-title"
+          aria-describedby="login-description"
+          tabindex="-1"
+          @keydown="handleLoginKey"
+        >
+          <button
+            class="dialog-close"
+            aria-label="关闭登录提示"
+            @click="closeLogin"
+          >
+            ×</button
+          ><span class="dialog-symbol" aria-hidden="true">政</span>
+          <h2 id="login-title">
+            {{
+              loginFeature === '账号登录'
+                ? '账号登录即将开放'
+                : `${loginFeature}需要登录`
+            }}
+          </h2>
+          <p id="login-description">
+            登录功能正在建设中。现在可以直接咨询政策，本次对话仅在当前页面临时保留。
+          </p>
+          <button class="dialog-primary" @click="closeLogin">
+            继续体验政策问答
+          </button>
+        </section>
+      </div></Teleport
+    >
+    <EvidencePanel
+      :sources="panelSources"
+      :prefix="panelPrefix"
+      :active-id="activeSource"
+      :open="sourcesOpen"
+      @close="sourcesOpen = false"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { applyResearchEvent } from '../utils/research-response.js'
 import { useHead } from '@vueuse/head'
-import { chatWithPolicyApp, getPersistentChatId } from '../api'
+import { chatWithPolicyApp, chatWithResearchAgent } from '../api'
 import EvidencePanel from '../components/EvidencePanel.vue'
 import { renderAnswer } from '../utils/markdown.js'
 import { answerWithSources, citedSources } from '../utils/evidence.js'
@@ -204,19 +381,163 @@ import { answerWithSources, citedSources } from '../utils/evidence.js'
 useHead({
   title: '政策问答 - 北京政策智能助手平台',
   meta: [
-    { name: 'description', content: '基于RAG知识库的北京政策问答助手，快速解答社保、交通、积分落户等政策问题' },
-    { name: 'keywords', content: '北京政策,社保查询,进京证,积分落户,政策问答,RAG知识库' }
+    {
+      name: 'description',
+      content:
+        '基于RAG知识库的北京政策问答助手，快速解答社保、交通、积分落户等政策问题'
+    },
+    {
+      name: 'keywords',
+      content: '北京政策,社保查询,进京证,积分落户,政策问答,RAG知识库'
+    }
   ]
 })
 
-const router = useRouter()
+const selectedMode = ref('qa')
 const sourcesOpen = ref(false)
+const sidebarOpen = ref(false)
+const sidebarCollapsed = ref(false)
+const historyQuery = ref('')
+const sessions = ref([])
+const currentSession = computed(() =>
+  sessions.value.find((session) => session.id === chatId.value)
+)
+const visibleSessions = computed(() =>
+  [...sessions.value]
+    .filter((session) => session.title.includes(historyQuery.value.trim()))
+    .sort((left, right) => right.updatedAt - left.updatedAt)
+)
+const hasConversation = computed(() =>
+  messages.value.some((message) => message.isUser)
+)
+const suggestions = [
+  {
+    title: '办事要带什么',
+    description: '查材料、办理地点和流程',
+    question:
+      '海淀区鼓励登记失业人员灵活就业社会保险补贴，线下办理要带什么材料？',
+    icon: '▤'
+  },
+  {
+    title: '我是否符合条件',
+    description: '结合个人情况了解申请要求',
+    question: '我是一名女性，已登记失业，能申请海淀区灵活就业社保补贴吗？',
+    icon: '✓'
+  },
+  {
+    title: '政策有什么变化',
+    description: '查新旧规定与过渡安排',
+    question:
+      '海淀区灵活就业社保补贴旧办法废止后，已经领取补贴的人还能继续领吗？',
+    icon: '↗'
+  }
+]
+
+function rememberTemporarySession() {
+  if (!messages.value.some((message) => message.isUser)) return
+  const firstQuestion = messages.value.find((message) => message.isUser).content
+  const entry = {
+    id: chatId.value,
+    title: firstQuestion.slice(0, 36),
+    messages: messages.value,
+    updatedAt: Date.now()
+  }
+  sessions.value = [
+    entry,
+    ...sessions.value.filter((session) => session.id !== entry.id)
+  ].slice(0, 30)
+}
+
+function selectSession(session) {
+  stopGenerate()
+  rememberTemporarySession()
+  chatId.value = session.id
+  selectedMode.value = session.messages.at(-1)?.mode || 'qa'
+  messages.value = JSON.parse(JSON.stringify(session.messages))
+  sourcesOpen.value = false
+  sidebarOpen.value = false
+  showScrollDown.value = false
+  scrollToBottom()
+}
+
+function askSuggestion(question) {
+  inputMessage.value = question
+  sendMessage()
+}
+
 const panelSources = ref([])
 const panelPrefix = ref('answer')
 const activeSource = ref('')
 
+function answerSources(message) {
+  return message.mode === 'research'
+    ? message.sources || []
+    : citedSources(message.content, message.sources)
+}
+
+function researchStatus(message, index) {
+  if (message.error) return '本次分析未完成，查看查证过程'
+  if (message.stopped) return '已停止分析，查看已执行步骤'
+  if (
+    connectionStatus.value === 'connecting' &&
+    index === messages.value.length - 1
+  )
+    return '正在联网查证…'
+  return `查证已结束 · ${message.researchSteps?.length || 0} 个步骤`
+}
+
+function enableResearch() {
+  requireLogin('深度分析')
+}
+
+const loginFeature = ref('')
+const loginDialog = ref(null)
+let loginTrigger = null
+function requireLogin(feature) {
+  loginTrigger = document.activeElement
+  loginFeature.value = feature
+  nextTick(() => loginDialog.value?.focus())
+}
+function closeLogin() {
+  loginFeature.value = ''
+  loginTrigger?.focus?.()
+}
+function handleLoginKey(event) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeLogin()
+  }
+  if (event.key === 'Tab') {
+    const buttons = [...loginDialog.value.querySelectorAll('button')]
+    const first = buttons[0],
+      last = buttons.at(-1)
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        document.activeElement === loginDialog.value)
+    ) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+}
+
+function researchQuestion(question) {
+  const previous = messages.value
+    .filter((message) => message.isUser)
+    .slice(-4, -1)
+    .map((message) => message.content)
+    .join('；')
+    .slice(-2000)
+  if (!previous || question.length + previous.length > 7600) return question
+  return `此前用户提供的情况（仅用于理解，不是政策依据）：${previous}\n本轮问题：${question}`
+}
+
 function showSources(message, index, id = '') {
-  panelSources.value = citedSources(message.content, message.sources)
+  panelSources.value = answerSources(message)
   panelPrefix.value = `answer-${index}`
   activeSource.value = id || panelSources.value[0]?.id || ''
   sourcesOpen.value = true
@@ -230,29 +551,41 @@ function openCitation(event, message, index) {
 }
 
 // ── 状态 ──────────────────────────────────────────────────
-const messages        = ref([])
-const chatId          = ref('')
+const messages = ref([])
+const chatId = ref(crypto.randomUUID())
 const connectionStatus = ref('disconnected')
-const inputMessage    = ref('')
-const isInputFocused  = ref(false)
-const copiedIndex     = ref(-1)
-const showScrollDown  = ref(false)
-const selectedModel   = ref('') // 从首页传过来的模型选择
+const inputMessage = ref('')
+const isInputFocused = ref(false)
+const copiedIndex = ref(-1)
+const showScrollDown = ref(false)
+const selectedModel = ref('')
 
 const scrollContainer = ref(null)
-const messagesEnd     = ref(null)
-const textareaRef     = ref(null)
+const messagesEnd = ref(null)
+const textareaRef = ref(null)
 
 let eventSource = null
 
 // ── 消息管理 ──────────────────────────────────────────────
 const addMessage = (content, isUser) => {
-  messages.value.push({ content, isUser, time: Date.now() })
+  messages.value.push({
+    content,
+    isUser,
+    mode: selectedMode.value,
+    sources: [],
+    researchSteps: [],
+    time: Date.now()
+  })
 }
 
 // ── 发送消息（SSE 调用，保留原有逻辑）────────────────────
 const sendMessage = (repeat = false) => {
-  if (!inputMessage.value.trim() || connectionStatus.value === 'connecting') return
+  if (!inputMessage.value.trim() || connectionStatus.value === 'connecting')
+    return
+  if (selectedMode.value !== 'qa') {
+    requireLogin('深度分析')
+    return
+  }
 
   const text = inputMessage.value.trim()
   if (repeat !== true) addMessage(text, true)
@@ -264,33 +597,77 @@ const sendMessage = (repeat = false) => {
 
   if (eventSource) eventSource.close()
 
+  const requestChatId = chatId.value
+  const requestMode = selectedMode.value
   const aiMessageIndex = messages.value.length
   addMessage('', false)
 
   connectionStatus.value = 'connecting'
-  eventSource = chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
+  const stream =
+    requestMode === 'research'
+      ? chatWithResearchAgent(
+          researchQuestion(text),
+          selectedModel.value || undefined,
+          chatId.value
+        )
+      : chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
+  eventSource = stream
+  const isCurrent = () =>
+    eventSource === stream && chatId.value === requestChatId
+  rememberTemporarySession()
 
-  eventSource.addEventListener('sources', (event) => {
+  stream.addEventListener('sources', (event) => {
+    if (!isCurrent()) return
     if (aiMessageIndex < messages.value.length) {
       try {
         const sources = JSON.parse(event.data)
-        messages.value[aiMessageIndex].sources = Array.isArray(sources) ? sources : []
-      } catch { messages.value[aiMessageIndex].error = '依据资料未能读取，请重新生成或打开官方来源核对。' }
+        messages.value[aiMessageIndex].sources = Array.isArray(sources)
+          ? sources
+          : []
+      } catch {
+        messages.value[aiMessageIndex].error =
+          '依据资料未能读取，请重新生成或打开官方来源核对。'
+      }
     }
   })
 
-  eventSource.addEventListener('done', () => {
+  stream.addEventListener('done', (event) => {
+    if (!isCurrent()) return
+    const message = messages.value[aiMessageIndex]
+    try {
+      const { status } = JSON.parse(event.data)
+      if (!['COMPLETED', 'FINISHED'].includes(status) && !message.error)
+        message.error =
+          status === 'STEP_LIMIT'
+            ? '本次分析达到步骤上限，可以缩小范围后继续提问。'
+            : '本次回答未完成，请核对已收到的内容后重试。'
+    } catch {
+      message.error ||= '运行状态读取失败，请重试。'
+    }
+    message.elapsedSeconds = Math.round((Date.now() - message.time) / 1000)
+    message.finished = true
     connectionStatus.value = 'disconnected'
-    eventSource?.close()
+    stream.close()
+    rememberTemporarySession()
   })
 
-  eventSource.onmessage = (event) => {
+  stream.onmessage = (event) => {
+    if (!isCurrent()) return
     const data = event.data
+    if (requestMode === 'research' && data !== '[DONE]') {
+      try {
+        applyResearchEvent(messages.value[aiMessageIndex], JSON.parse(data))
+      } catch {
+        messages.value[aiMessageIndex].content += data
+      }
+      return
+    }
     if (data && data !== '[DONE]') {
       if (aiMessageIndex < messages.value.length) {
         try {
           const parsed = JSON.parse(data)
-          if (parsed?.type === 'error') messages.value[aiMessageIndex].error = parsed.message
+          if (parsed?.type === 'error')
+            messages.value[aiMessageIndex].error = parsed.message
           else messages.value[aiMessageIndex].content += data
         } catch {
           messages.value[aiMessageIndex].content += data
@@ -299,15 +676,20 @@ const sendMessage = (repeat = false) => {
     }
     if (data === '[DONE]') {
       connectionStatus.value = 'disconnected'
-      eventSource.close()
+      stream.close()
+      rememberTemporarySession()
     }
   }
 
-  eventSource.onerror = (error) => {
+  stream.onerror = (error) => {
+    if (!isCurrent()) return
     console.error('SSE Error:', error)
-    if (messages.value[aiMessageIndex]) messages.value[aiMessageIndex].error = '连接已中断，请检查服务后重新生成。已收到的内容已保留。'
+    if (messages.value[aiMessageIndex])
+      messages.value[aiMessageIndex].error =
+        '连接已中断，请检查服务后重新生成。已收到的内容已保留。'
     connectionStatus.value = 'error'
-    eventSource.close()
+    stream.close()
+    rememberTemporarySession()
   }
 
   nextTick(() => scrollToBottom())
@@ -316,18 +698,22 @@ const sendMessage = (repeat = false) => {
 // ── 停止生成 ──────────────────────────────────────────────
 const stopGenerate = () => {
   if (eventSource) eventSource.close()
+  eventSource = null
   const last = messages.value.at(-1)
-  if (last && !last.isUser) last.stopped = true
+  if (connectionStatus.value === 'connecting' && last && !last.isUser)
+    last.stopped = true
   connectionStatus.value = 'disconnected'
+  rememberTemporarySession()
 }
 
 // ── 重新生成 ──────────────────────────────────────────────
 const regenerate = () => {
   if (connectionStatus.value === 'connecting') return
-  const lastUserMsg = [...messages.value].reverse().find(m => m.isUser)
+  const lastUserMsg = [...messages.value].reverse().find((m) => m.isUser)
   if (!lastUserMsg) return
   const lastIndex = messages.value.length - 1
   if (!messages.value[lastIndex].isUser) messages.value.splice(lastIndex, 1)
+  selectedMode.value = lastUserMsg.mode || 'qa'
   inputMessage.value = lastUserMsg.content
   sendMessage(true)
 }
@@ -350,498 +736,1113 @@ const handleInput = () => {
 // ── 滚动 ──────────────────────────────────────────────────
 const scrollToBottom = () => {
   nextTick(() => {
-    if (messagesEnd.value) messagesEnd.value.scrollIntoView({ behavior: 'smooth' })
+    scrollContainer.value?.scrollTo({
+      top: scrollContainer.value.scrollHeight,
+      behavior: 'smooth'
+    })
   })
 }
 
 const handleScroll = () => {
   const sc = scrollContainer.value
-  if (sc) showScrollDown.value = sc.scrollHeight - sc.scrollTop - sc.clientHeight > 300
+  if (sc)
+    showScrollDown.value =
+      sc.scrollHeight - sc.scrollTop - sc.clientHeight > 300
 }
 
 // ── 复制 ──────────────────────────────────────────────────
 const copyMessage = async (msg, index) => {
   try {
-    await navigator.clipboard.writeText(answerWithSources(msg.content, msg.sources))
+    await navigator.clipboard.writeText(
+      answerWithSources(msg.content, msg.sources)
+    )
     copiedIndex.value = index
-    setTimeout(() => { copiedIndex.value = -1 }, 2000)
-  } catch { msg.error = '复制未完成，请手动选择回答与依据。' }
+    setTimeout(() => {
+      copiedIndex.value = -1
+    }, 2000)
+  } catch {
+    msg.error = '复制未完成，请手动选择回答与依据。'
+  }
 }
 
 // ── 导航 ──────────────────────────────────────────────────
-const goBack = () => router.push('/')
 
 const handleNewChat = () => {
-  if (eventSource) eventSource.close()
+  stopGenerate()
+  rememberTemporarySession()
   messages.value = []
   connectionStatus.value = 'disconnected'
   sourcesOpen.value = false
-  sessionStorage.removeItem('chatId')
-  chatId.value = getPersistentChatId()
-  addMessage('您好！我会根据已收录的资料回答，并附上可核查的原文依据。请说明要了解的事项和地区。', false)
+  chatId.value = crypto.randomUUID()
+  sidebarOpen.value = false
+  nextTick(() => textareaRef.value?.focus())
 }
 
 // 新内容到达时跟随到底部，向上阅读时不抢滚动。
-watch(() => messages.value.at(-1)?.content, () => {
-  if (!showScrollDown.value)
-    nextTick(() => Array.from(scrollContainer.value?.querySelectorAll('.ai-bubble') || []).at(-1)?.scrollIntoView({ block: 'end' }))
-})
+watch(
+  () => messages.value.at(-1)?.content,
+  () => {
+    if (!showScrollDown.value)
+      nextTick(() => {
+        if (scrollContainer.value)
+          scrollContainer.value.scrollTop = scrollContainer.value.scrollHeight
+      })
+  }
+)
 
 // ── 生命周期 ──────────────────────────────────────────────
 onMounted(() => {
-  chatId.value = getPersistentChatId()
-
-  // 读取首页带过来的模型选择
-  const initModel = sessionStorage.getItem('initModel')
-  if (initModel) {
-    selectedModel.value = initModel
-    sessionStorage.removeItem('initModel')
+  chatId.value = crypto.randomUUID()
+  // 只清理旧版游客记录，其他业务存储保持原样。
+  try {
+    localStorage.removeItem('policyChatSessions')
+    localStorage.removeItem('policyActiveChatId')
+    sessionStorage.removeItem('chatId')
+  } catch {
+    /* 存储不可用不影响临时问答。 */
   }
-
-  // 读取首页带过来的初始问题
-  const initQuestion = sessionStorage.getItem('initQuestion')
+  sessionStorage.removeItem('initMode')
+  sessionStorage.removeItem('initModel')
   sessionStorage.removeItem('initQuestion')
-
-  if (initQuestion && initQuestion.trim()) {
-    // 有初始问题：直接发送，不显示欢迎语
-    inputMessage.value = initQuestion.trim()
-    nextTick(() => sendMessage())
-  } else {
-    addMessage('您好！我会根据已收录的资料回答，并附上可核查的原文依据。请说明要了解的事项和地区。', false)
-  }
 })
 
 onBeforeUnmount(() => {
-  if (eventSource) eventSource.close()
+  stopGenerate()
 })
 </script>
-
 <style scoped>
-.sources-toggle { margin-top: 18px; border: 1px solid #dce5df; border-radius: 8px; padding: 8px 12px; color: #315c42; background: #f7faf8; font-size: 12px; cursor: pointer; }
-.sources-toggle:hover { background: #eaf2ed; }
-.sources-toggle:focus-visible { outline: 2px solid #527c59; outline-offset: 3px; }
-.markdown-body :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 18px 0; }
-/* ── 容器 ── */
-.chat-page {
+.sidebar-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sidebar-brand .brand {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  flex: 1;
+  padding-left: 8px;
+}
+.collapse-sidebar,
+.restore-sidebar {
+  padding: 5px;
+  background: transparent;
+  color: #a08c7e;
+  font-size: 18px;
+}
+.sidebar-collapsed .sidebar {
+  display: none;
+}
+.feature-nav {
+  margin-top: 18px;
+  display: grid;
+  gap: 3px;
+}
+.feature-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  padding: 11px;
+  text-align: left;
+  color: #77685c;
+  font-size: 13px;
+}
+.feature-nav button:hover {
+  background: #f6ede4;
+  border-radius: 8px;
+}
+.login-mark {
+  font-size: 9px;
+  margin-left: auto;
+  color: #ad9b8c;
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.login-button {
+  background: #ae4b34;
+  color: white;
+  padding: 8px 22px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.header-title {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
+  gap: 5px;
+  min-width: 0;
+}
+.header-title small {
+  color: #aaa094;
+  font-size: 10px;
+}
+.welcome h1 {
+  font-size: clamp(28px, 2.6vw, 40px);
+  letter-spacing: -0.6px;
+}
+.welcome h1 span {
+  color: #5e4739;
+}
+.welcome-symbol {
+  background: linear-gradient(145deg, #faefe0, #ffe8db);
+  color: #bc5536;
+}
+.messages-inner {
+  width: min(100%, 1380px);
+  padding: 38px 7% 20px;
+}
+.markdown-body {
+  font-size: 15px;
+  color: #34312d;
+  line-height: 1.9;
+}
+.markdown-body :deep(h2),
+.markdown-body :deep(h3) {
+  color: #292722;
+}
+.markdown-body :deep(strong) {
+  color: #292722;
+}
+@media (max-width: 760px) {
+  .collapse-sidebar {
+    display: none;
+  }
+  .sidebar-collapsed .sidebar.is-open {
+    display: flex;
+  }
+  .header-actions {
+    gap: 12px;
+  }
+  .login-button {
+    padding: 7px 15px;
+  }
+  .welcome h1 {
+    font-size: 26px;
+  }
+  .messages-inner {
+    padding-inline: 20px;
+  }
+}
+
+.mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f7f2ec;
+}
+.mode-switch button {
+  font-size: 11px;
+  padding: 6px 9px;
+  background: transparent;
+  color: #9b8b7e;
+  border-radius: 6px;
+}
+.mode-switch button[aria-pressed='true'] {
+  color: #b64c32;
   background: #fff;
-  color: #0f172a;
-  overflow: hidden;
-  position: relative;
+  box-shadow: 0 1px 4px #73442512;
+}
+.mode-switch button:disabled {
+  cursor: default;
+}
+.mode-hint {
+  font-size: 10px;
+  color: #a1846f;
+}
+.research-shortcut {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding: 9px 11px;
+  background: transparent;
+  color: #806b5c;
+  font-size: 12px;
+  text-align: left;
+}
+.answer-mode {
+  font-size: 10px;
+  color: #b5704d;
+  font-weight: 400;
+  margin-left: 4px;
+}
+.research-progress {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid #eee4d9;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #96745c;
+  background: #fdfaf6;
+}
+.research-progress summary {
+  cursor: pointer;
+}
+.research-progress ol {
+  margin-top: 12px;
+  padding-left: 18px;
+  line-height: 2;
+}
+@media (max-width: 760px) {
+  .mode-hint {
+    display: none;
+  }
 }
 
-/* ── 日出光晕（与首页呼应，极淡） ── */
-.ambient-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
+.chat-shell {
+  --accent: #dc4d37;
+  --ink: #302823;
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
+  color: var(--ink);
+  background: #fff;
+  font-family: 'Geist', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
-.glow-a {
-  position: absolute;
-  top: 0; left: 0;
-  width: 520px; height: 520px;
-  background: radial-gradient(circle at 15% 15%,
-    rgba(220,38,38,0.07) 0%, rgba(249,115,22,0.05) 40%, transparent 70%);
-  filter: blur(40px);
+.chat-shell button,
+.chat-shell input,
+.chat-shell textarea {
+  font-family: inherit;
 }
-.glow-b {
-  position: absolute;
-  top: 0; left: 0;
-  width: 320px; height: 320px;
-  background: radial-gradient(circle at 10% 10%,
-    rgba(251,191,36,0.06) 0%, transparent 65%);
-  filter: blur(30px);
+.chat-shell button {
+  border: 0;
+  box-shadow: none;
 }
-
-/* ── 顶部导航 ── */
-.top-bar {
+.sidebar {
+  flex: 0 0 264px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fcf9f5;
+  border-right: 1px solid #eee7df;
+  padding: 26px 16px 16px;
+}
+.brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 0 10px 26px;
+  color: var(--ink);
+}
+.brand-symbol {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  box-shadow: 0 5px 12px #dc4d3724;
+}
+.brand strong {
+  display: block;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+.brand small {
+  font-size: 11px;
+  color: #8b94a7;
+}
+.new-chat {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 15px;
+  border-radius: 9px;
+  background: #fff0e8;
+  color: #bd4d32;
+  text-align: left;
+  font-size: 14px;
+}
+.new-chat:hover {
+  background: #ffe5d7;
+}
+.new-chat span {
+  font-size: 22px;
+  line-height: 1;
+}
+.history-search {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border: 1px solid #eee4dc;
+  border-radius: 8px;
+  background: #fff;
+  margin-top: 18px;
+  padding: 9px 11px;
+  color: #97a1b3;
+}
+.history-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+}
+.history-search:focus-within {
+  border-color: #e8ae92;
+}
+.history-search input::placeholder {
+  color: #9ba4b4;
+}
+.history-heading {
+  padding: 24px 11px 10px;
+  color: #929cad;
+  font-size: 11px;
+}
+.history-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 10px;
+  border-radius: 7px;
+  margin-bottom: 4px;
+  background: transparent;
+  color: #566176;
+  font-size: 12px;
+}
+.history-item span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.history-item span:first-child {
+  color: #929dad;
+}
+.history-item:hover {
+  background: #f3ece5;
+}
+.history-item.active {
+  background: #fae9dd;
+  color: #ab4d32;
+}
+.history-empty {
+  padding: 12px 10px;
+  color: #9aa3b3;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.history-error {
+  font-size: 11px;
+  color: #a95132;
+  padding: 8px;
+}
+.sidebar-footer {
+  border-top: 1px solid #eee4db;
+  padding-top: 12px;
+}
+.sidebar-footer a {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 11px;
+  font-size: 12px;
+  color: #68768a;
+}
+.sidebar-footer a:hover {
+  color: var(--accent);
+}
+.sidebar-footer a span:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.sidebar-footer p {
+  padding: 13px 11px 0;
+  font-size: 10px;
+  color: #9da6b5;
+}
+.chat-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   position: relative;
-  z-index: 10;
+  background: #fff;
+}
+.workspace-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
-  border-bottom: 1px solid #f1f5f9;
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
+  gap: 20px;
+  height: 68px;
   flex-shrink: 0;
+  border-bottom: 1px solid #f0f2f6;
+  padding: 0 32px;
 }
-
-.top-bar-left { display: flex; align-items: center; gap: 12px; }
-
-.brand-icon {
-  width: 28px; height: 28px;
+.header-left {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.session-title {
+  font-size: 13px;
+  color: #59657a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-link {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #8c96a7;
+}
+.home-link:hover {
+  color: var(--accent);
+}
+.mobile-menu,
+.sidebar-scrim {
+  display: none;
+}
+.conversation-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+.conversation-scroll::-webkit-scrollbar,
+.history-list::-webkit-scrollbar {
+  width: 6px;
+}
+.conversation-scroll::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb {
+  background: #dce2ed;
+  border-radius: 8px;
+}
+.messages-inner {
+  width: min(100%, 1280px);
+  margin: 0 auto;
+  padding: 40px 5% 16px;
+}
+.message-row {
+  margin-bottom: 32px;
+  min-width: 0;
+}
+.row-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.user-bubble {
+  max-width: 85%;
+  padding: 14px 20px;
+  border-radius: 16px 16px 4px 16px;
+  background: #f8efe7;
+  color: #26354c;
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 15px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #65748c;
+}
+.assistant-symbol {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #fff0e5;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+.markdown-body {
+  color: #344257;
+  font-size: 15px;
+  line-height: 1.95;
+  overflow-wrap: anywhere;
+}
+.markdown-body :deep(p) {
+  margin: 0 0 15px;
+}
+.markdown-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3),
+.markdown-body :deep(h4),
+.markdown-body :deep(h5),
+.markdown-body :deep(h6) {
+  margin: 25px 0 13px;
+  color: #1b2b43;
+  line-height: 1.55;
+  font-weight: 650;
+}
+.markdown-body :deep(h1) {
+  font-size: 24px;
+}
+.markdown-body :deep(h2) {
+  font-size: 21px;
+}
+.markdown-body :deep(h3) {
+  font-size: 18px;
+}
+.markdown-body :deep(h4) {
+  font-size: 16px;
+}
+.markdown-body :deep(strong) {
+  font-weight: 650;
+  color: #20314a;
+}
+.markdown-body :deep(ul),
+.markdown-body :deep(ol) {
+  margin: 12px 0 18px;
+  padding-left: 24px;
+}
+.markdown-body :deep(li) {
+  margin: 6px 0;
+  padding-left: 3px;
+}
+.markdown-body :deep(li p) {
+  margin: 6px 0;
+}
+.markdown-body :deep(li ul),
+.markdown-body :deep(li ol) {
+  margin: 5px 0 10px;
+}
+.markdown-body :deep(a) {
+  color: #be4b32;
+}
+.markdown-body :deep(a:hover) {
+  text-decoration: underline;
+}
+.markdown-body :deep(.evidence-citation) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 3px;
+  border-radius: 6px;
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: 3px;
+  font-weight: 500;
+  background: #fbede3;
+  color: #9a694c;
+  text-decoration: none;
+}
+.markdown-body :deep(.evidence-citation:hover) {
+  background: #f8dfcd;
+  color: #be4b32;
+  text-decoration: none;
+}
+.markdown-body :deep(blockquote) {
+  margin: 17px 0;
+  padding: 12px 18px;
+  border-left: 3px solid #e8c3aa;
+  background: #fdf7f1;
+  color: #63748c;
+}
+.markdown-body :deep(code) {
+  font-size: 13px;
+  background: #f5eee8;
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-family: 'IBM Plex Mono', Consolas, monospace;
+}
+.markdown-body :deep(pre) {
+  padding: 16px;
+  border-radius: 8px;
+  background: #f8f2eb;
+  overflow-x: auto;
+  margin: 16px 0;
+}
+.markdown-body :deep(pre code) {
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+}
+.markdown-body :deep(.table-scroll) {
+  width: 100%;
+  overflow-x: auto;
+  margin: 20px 0;
+}
+.markdown-body :deep(table) {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 13px;
+}
+.markdown-body :deep(th),
+.markdown-body :deep(td) {
+  padding: 11px 16px;
+  border: 1px solid #eadfd5;
+  text-align: left;
+}
+.markdown-body :deep(th) {
+  background: #fcf4ec;
+}
+.markdown-body :deep(hr) {
+  border: 0;
+  border-top: 1px solid #eee7df;
+  margin: 24px 0;
+}
+.answer-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 17px;
+}
+.sources-toggle {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 7px 10px;
+  background: #fbf0e7;
+  color: #9b6847;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.sources-toggle:hover {
+  background: #f8e7d9;
+  color: #be4b32;
+}
+.copy-answer,
+.regenerate {
+  background: transparent;
+  color: #929bad;
+  padding: 4px 0;
+  font-size: 11px;
+}
+.copy-answer:hover,
+.regenerate:hover {
+  color: #be4b32;
+}
+.loading-answer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #8b96a9;
+  font-size: 13px;
+}
+.loading-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1s infinite alternate;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+.message-error {
+  color: #b45142;
+  background: #fff6f3;
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.message-status {
+  color: #8490a1;
+  font-size: 12px;
+  margin-top: 10px;
+}
+.composer-area {
+  flex-shrink: 0;
+  width: min(100%, 1280px);
+  padding: 12px 5% 20px;
+  margin: 0 auto;
+  background: #fff;
+}
+.composer {
+  border: 1px solid #eadbce;
+  border-radius: 16px;
+  padding: 17px 19px 12px;
+  background: #fff;
+  box-shadow: 0 5px 22px #1e4b8a07;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.composer.focused {
+  border-color: #e4a781;
+  box-shadow: 0 0 0 3px #dc4d370a;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #26354c;
+  min-height: 48px;
+  max-height: 160px;
+  font-size: 14px;
+  line-height: 1.8;
+  padding: 0;
+}
+.composer textarea::placeholder {
+  color: #a3adbc;
+}
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+.composer-mode {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #fff0e5;
+  color: #b65c3a;
+  font-size: 11px;
+}
+.keyboard-hint {
+  font-size: 10px;
+  color: #a0aabd;
+  margin-left: auto;
+}
+.send-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 9px;
+  font-size: 21px;
+  padding: 0;
+}
+.send-button:disabled {
+  background: #eff2f6;
+  color: #c0c8d4;
+  cursor: default;
+}
+.stop-button {
+  font-size: 12px;
+}
+.composer-meta {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 16px;
+  margin-top: 11px;
+  min-height: 20px;
+  color: #a3adbc;
+  font-size: 10px;
 }
-
-.brand-name { font-size: 14px; font-weight: 500; color: #334155; }
-.divider    { font-size: 14px; color: #cbd5e1; }
-
-.mode-badge {
-  display: flex; align-items: center; gap: 6px;
-  padding: 4px 12px; border-radius: 100px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #b45309; font-size: 12px; font-weight: 500;
-}
-
-.top-bar-right { display: flex; align-items: center; gap: 4px; }
-
-.nav-btn {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 12px; border-radius: 8px;
-  background: transparent; border: none;
-  color: #64748b; font-size: 13px; cursor: pointer;
-  transition: all 0.15s;
-}
-.nav-btn:hover { background: #f1f5f9; color: #0f172a; }
-
-/* ── 消息滚动区 ── */
-.messages-scroll {
-  position: relative;
+.scroll-down {
+  position: absolute;
   z-index: 5;
-  flex: 1; overflow-y: auto; overflow-x: hidden;
-  background: linear-gradient(to bottom, rgba(255,248,246,0.4) 0%, rgba(255,255,255,0) 200px);
-}
-.messages-scroll::-webkit-scrollbar       { width: 4px; }
-.messages-scroll::-webkit-scrollbar-track { background: transparent; }
-.messages-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 2px; }
-
-.messages-inner {
-  max-width: 768px;
-  margin: 0 auto;
-  padding: 32px 20px;
-}
-
-/* ── 空状态 ── */
-.empty-state {
-  display: flex; flex-direction: column; align-items: center;
-  justify-content: center; height: 256px; text-align: center;
-  user-select: none;
-}
-.empty-icon {
-  width: 56px; height: 56px; border-radius: 18px;
-  background: linear-gradient(135deg, #ef4444, #f97316);
-  display: flex; align-items: center; justify-content: center;
-  color: white; margin-bottom: 16px;
-  box-shadow: 0 8px 24px rgba(239, 68, 68, 0.2);
-}
-.empty-title   { font-size: 16px; font-weight: 600; color: #0f172a; margin: 0 0 4px; }
-.empty-subtitle{ font-size: 13px; color: #94a3b8; margin: 0; }
-
-/* ── 消息行 ── */
-.message-row { margin-bottom: 24px; animation: msgIn 0.25s ease-out; }
-
-@keyframes msgIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* 用户消息 */
-.row-user {
-  display: flex; justify-content: flex-end;
-  align-items: flex-end; gap: 10px;
-}
-
-.user-bubble {
-  max-width: 75%;
-  padding: 12px 16px;
-  border-radius: 18px; border-bottom-right-radius: 4px;
-  background: #0f172a; color: #fff;
-  font-size: 0.9rem; line-height: 1.65;
-  word-break: break-word;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-}
-
-.user-avatar {
-  width: 28px; height: 28px; border-radius: 50%;
-  background: #e2e8f0;
-  display: flex; align-items: center; justify-content: center;
-  color: #64748b; flex-shrink: 0;
-}
-
-/* AI 消息 */
-.row-ai {
-  display: flex; justify-content: flex-start;
-  align-items: flex-start; gap: 12px;
-}
-
-.ai-avatar {
-  width: 28px; height: 28px; border-radius: 50%;
-  background: linear-gradient(135deg, #ef4444, #f97316);
-  display: flex; align-items: center; justify-content: center;
-  color: white; flex-shrink: 0; margin-top: 4px;
-  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.2);
-}
-
-.ai-body { flex: 1; min-width: 0; max-width: 86%; }
-
-.ai-bubble {
+  left: 50%;
+  bottom: 208px;
+  transform: translateX(-50%);
   background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px; border-top-left-radius: 4px;
-  padding: 16px 20px;
-  box-shadow: 0 1px 6px rgba(0,0,0,0.05);
-  color: #334155; font-size: 0.87rem; line-height: 1.7;
+  color: #7f91a9;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  box-shadow: 0 2px 10px #2139581a !important;
 }
-
-/* 光标 */
-.typing-cursor {
-  display: inline-block; width: 2px; height: 16px;
-  background: #ef4444; margin-left: 2px;
-  vertical-align: middle; border-radius: 1px;
-  animation: blink 1s step-end infinite;
+.welcome-mode {
+  background:
+    radial-gradient(ellipse at 85% 30%, #fff0df77, transparent 55%), #fff;
 }
-@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
-
-/* 加载三点 */
-.ai-loading {
-  display: flex; align-items: center; gap: 6px;
-  padding: 16px 20px;
-  background: #fff; border: 1px solid #e2e8f0;
-  border-radius: 18px; border-top-left-radius: 4px;
-  box-shadow: 0 1px 6px rgba(0,0,0,0.05);
+.welcome-mode .conversation-scroll {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
 }
-.dot {
-  width: 6px; height: 6px; border-radius: 50%; background: #cbd5e1;
-  animation: dotPulse 1.4s ease-in-out infinite;
+.welcome {
+  width: 100%;
+  text-align: center;
+  padding: 40px 20px 36px;
 }
-@keyframes dotPulse { 0%,100%{opacity:0.4;transform:scale(0.8)} 50%{opacity:1;transform:scale(1)} }
-
-/* 复制操作栏 */
-.action-bar {
-  display: flex; gap: 4px; margin-top: 8px;
-  opacity: 0; transition: opacity 0.15s;
+.welcome-symbol {
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  margin: 0 auto 24px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: #fff0df;
+  font-size: 22px;
+  font-weight: 600;
 }
-.row-ai:hover .action-bar { opacity: 1; }
-
-.action-btn {
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 8px; border-radius: 6px;
-  background: transparent; border: none;
-  color: #94a3b8; font-size: 12px; cursor: pointer;
-  transition: all 0.15s;
+.welcome h1 {
+  font-size: clamp(30px, 3vw, 48px);
+  font-weight: 600;
+  letter-spacing: -1px;
+  color: #192943;
+  line-height: 1.5;
 }
-.action-btn:hover { background: #f1f5f9; color: #475569; }
-.icon-green { color: #16a34a; }
-
-/* ── 滚动到底部 ── */
-.scroll-down-btn {
-  position: fixed; bottom: 112px; right: 24px;
-  width: 36px; height: 36px; border-radius: 50%;
-  background: #fff; border: 1px solid #e2e8f0;
-  color: #64748b; cursor: pointer; z-index: 20;
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-  transition: all 0.15s;
+.welcome h1 span {
+  color: var(--accent);
 }
-.scroll-down-btn:hover { background: #f8fafc; color: #0f172a; box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
-
-/* ── 输入区域 ── */
-.input-area {
+.welcome p {
+  margin-top: 13px;
+  color: #8b97aa;
+  font-size: 13px;
+}
+.welcome-mode .composer-area {
+  flex: 1;
+  width: min(100%, 1040px);
+  background: transparent;
+  padding-top: 0;
+}
+.welcome-mode .composer {
+  padding: 22px 22px 14px;
+  border-color: #edc6ac;
+  box-shadow: 0 8px 35px #dc4d370b;
+}
+.welcome-mode textarea {
+  min-height: 62px;
+}
+.suggestion-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 38px;
+}
+.suggestion {
   position: relative;
-  z-index: 10;
-  flex-shrink: 0;
-  padding: 12px 20px 24px;
+  text-align: left;
   background: #fff;
-  border-top: 1px solid #f1f5f9;
+  padding: 18px 15px;
+  border-radius: 12px;
+  border: 1px solid #edf1f7 !important;
+  color: #43536b;
 }
+.suggestion:hover {
+  border-color: #e7b693 !important;
+  box-shadow: 0 4px 15px #dc4d3708;
+}
+.suggestion-icon {
+  width: 29px;
+  height: 29px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #fff0e5;
+  color: #c77a50;
+  float: left;
+  margin-right: 10px;
+}
+.suggestion strong {
+  display: block;
+  font-size: 12px;
+  line-height: 29px;
+  font-weight: 550;
+}
+.suggestion small {
+  display: block;
+  color: #9aa6b7;
+  font-size: 10px;
+  margin-top: 12px;
+}
+.suggestion-arrow {
+  position: absolute;
+  top: 24px;
+  right: 12px;
+  color: #c8a18b;
+  font-size: 11px;
+}
+.chat-shell button:focus-visible,
+.chat-shell a:focus-visible {
+  outline: 2px solid #d9986a;
+  outline-offset: 3px;
+}
+@media (min-width: 1700px) {
+  .sidebar {
+    flex-basis: 284px;
+  }
+  .messages-inner,
+  .composer-area {
+    width: min(94%, 1540px);
+  }
+}
+@media (max-width: 1000px) {
+  .sidebar {
+    flex-basis: 224px;
+    padding-inline: 12px;
+  }
+  .workspace-header {
+    padding: 0 24px;
+  }
+  .messages-inner {
+    padding-inline: 6%;
+  }
+  .composer-area {
+    padding-inline: 6%;
+  }
+  .suggestion-grid {
+    gap: 8px;
+  }
+  .suggestion {
+    padding: 13px 10px;
+  }
+  .suggestion small {
+    line-height: 1.7;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: 264px;
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+  }
+  .sidebar.is-open {
+    transform: translateX(0);
+  }
+  .sidebar-scrim {
+    display: block;
+    position: fixed;
+    inset: 0 0 0 264px;
+    z-index: 35;
+    border: 0;
+    border-radius: 0;
+    background: #30251d40;
+  }
+  .mobile-menu {
+    display: block;
+    padding: 3px 0;
+    background: transparent;
+    color: #6c7d98;
+    font-size: 18px;
+  }
+  .workspace-header {
+    height: 58px;
+    padding: 0 20px;
+  }
+  .session-title {
+    max-width: 55vw;
+  }
+  .home-link {
+    font-size: 10px;
+  }
+  .messages-inner {
+    padding: 25px 20px 12px;
+  }
+  .markdown-body {
+    font-size: 14px;
+  }
+  .user-bubble {
+    max-width: 94%;
+    font-size: 13px;
+  }
+  .composer-area {
+    padding: 10px 15px max(14px, env(safe-area-inset-bottom));
+  }
+  .composer {
+    padding: 14px 14px 10px;
+    border-radius: 12px;
+  }
+  .composer textarea {
+    font-size: 13px;
+  }
+  .keyboard-hint {
+    display: none;
+  }
+  .send-button {
+    margin-left: auto;
+  }
+  .welcome {
+    padding-bottom: 26px;
+  }
+  .welcome h1 {
+    font-size: 29px;
+  }
+  .welcome p {
+    font-size: 11px;
+  }
+  .welcome-symbol {
+    margin-bottom: 20px;
+  }
+  .welcome-mode .composer-area {
+    padding-inline: 20px;
+  }
+  .suggestion-grid {
+    grid-template-columns: 1fr;
+    margin-top: 22px;
+    gap: 8px;
+  }
+  .suggestion {
+    padding: 10px 13px;
+  }
+  .suggestion small {
+    margin-top: 0;
+    padding-left: 39px;
+  }
+  .suggestion-arrow {
+    top: 23px;
+  }
+  .composer-meta {
+    font-size: 9px;
+    gap: 10px;
+  }
+  .scroll-down {
+    bottom: 190px;
+  }
+}
+@media (max-height: 680px) {
+  .welcome-mode .conversation-scroll {
+    flex: 0 0 auto;
+  }
+  .welcome {
+    padding-top: 18px;
+    padding-bottom: 18px;
+  }
+  .welcome-symbol {
+    display: none;
+  }
+  .suggestion-grid {
+    margin-top: 18px;
+  }
+  .welcome-mode .composer-area {
+    overflow-y: auto;
+  }
+}
+</style>
 
-.input-container { max-width: 768px; margin: 0 auto; }
-
-.input-box {
-  position: relative;
-  border-radius: 20px;
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+<style scoped>
+.markdown-body :deep(.evidence-citation) {
+  background: #f4f1ed;
+  color: #8d8174;
+  font-weight: 400;
 }
-.input-box.focused {
-  border-color: #fca5a5;
-  box-shadow: 0 0 0 3px rgba(239,68,68,0.08), 0 8px 24px rgba(239,68,68,0.1);
-}
-
-.input-textarea {
-  width: 100%; background: transparent;
-  border: none; outline: none; resize: none;
-  color: #0f172a; font-size: 0.9rem; line-height: 1.65;
-  padding: 16px 20px 52px;
-  font-family: inherit; max-height: 160px;
-  overflow-y: auto; box-sizing: border-box;
-}
-.input-textarea::placeholder { color: #94a3b8; }
-.input-textarea:disabled { opacity: 0.5; }
-.input-textarea::-webkit-scrollbar { width: 4px; }
-.input-textarea::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 2px; }
-
-/* 底部工具栏 */
-.input-footer {
-  position: absolute; bottom: 10px; left: 16px; right: 16px;
-  display: flex; align-items: center; justify-content: space-between;
-}
-
-.hint-text { font-size: 12px; color: #94a3b8; }
-
-.generating {
-  display: flex; align-items: center; gap: 6px;
-  color: #ef4444;
-}
-.spin { animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* 停止按钮 */
-.stop-btn {
-  width: 32px; height: 32px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #ef4444; cursor: pointer;
-  transition: all 0.15s;
-}
-.stop-btn:hover { background: #fee2e2; }
-
-/* 发送按钮 */
-.send-btn {
-  width: 32px; height: 32px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  background: #f1f5f9; border: none; color: #cbd5e1;
-  cursor: not-allowed; transition: all 0.15s;
-}
-.send-btn.send-active {
-  background: #F55D2D;
-  color: #fff;
-  cursor: pointer;
-}
-
-/* 有输入时图标变白色（亮色） */
-.send-btn.send-active img {
-  filter: brightness(0) invert(1);
-}
-
-.send-btn.send-active:hover {
-  background: #F55D2D;
-}
-/* 重新生成 */
-.regen-bar { display: flex; justify-content: center; margin-top: 10px; }
-.regen-btn {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 14px; border-radius: 100px;
-  background: transparent; border: none;
-  color: #94a3b8; font-size: 12px; cursor: pointer;
-  transition: all 0.15s;
-}
-.regen-btn:hover { background: #f1f5f9; color: #475569; }
-
-/* ── Markdown 渲染（浅色，基于 marked 标准输出） ── */
-.markdown-body :deep(h1) {
-  font-size: 1.15rem; font-weight: 700; color: #0f172a;
-  margin: 16px 0 8px;
-}
-.markdown-body :deep(h2) {
-  font-size: 1rem; font-weight: 600; color: #1e293b;
-  margin: 20px 0 8px; padding-bottom: 6px;
-  border-bottom: 1px solid #e2e8f0;
-}
-.markdown-body :deep(h3) {
-  font-size: 0.9rem; font-weight: 600; color: #334155;
-  margin: 12px 0 6px;
-}
-.markdown-body :deep(h4) {
-  font-size: 0.87rem; font-weight: 600; color: #475569;
-  margin: 10px 0 4px;
-}
-.markdown-body :deep(p) {
-  margin: 4px 0; color: #475569;
-  font-size: 0.87rem; line-height: 1.7;
-}
-.markdown-body :deep(strong) { color: #0f172a; font-weight: 600; }
-.markdown-body :deep(em) { font-style: italic; color: #475569; }
-.markdown-body :deep(code) {
-  padding: 2px 6px; border-radius: 4px;
-  background: #fef2f2; color: #b91c1c;
-  border: 1px solid #fecaca;
-  font-size: 0.82rem; font-family: 'Fira Code', Consolas, monospace;
-}
-.markdown-body :deep(pre) {
-  margin: 10px 0; padding: 16px; border-radius: 10px;
-  background: #f8fafc; border: 1px solid #e2e8f0;
-  overflow-x: auto; line-height: 1.6;
-  font-size: 0.8rem; font-family: 'Fira Code', Consolas, monospace;
-}
-.markdown-body :deep(pre code) {
-  padding: 0; border: none; background: none; color: #334155;
-  font-size: inherit;
-}
-.markdown-body :deep(blockquote) {
-  margin: 10px 0; padding: 12px 16px;
-  border-left: 3px solid #f59e0b;
-  background: rgba(251,191,36,0.06);
-  border-radius: 0 10px 10px 0;
-  color: #64748b; font-size: 0.85rem;
-}
-.markdown-body :deep(blockquote p) { color: inherit; font-size: inherit; }
-.markdown-body :deep(ul),
-.markdown-body :deep(ol) { margin: 6px 0; padding-left: 20px; }
-.markdown-body :deep(li) { color: #475569; font-size: 0.87rem; line-height: 1.7; margin-bottom: 4px; }
-.markdown-body :deep(li input[type="checkbox"]) { margin-right: 6px; }
-.markdown-body :deep(a) {
-  color: #ef4444; text-decoration: none;
-  border-bottom: 1px solid rgba(239,68,68,0.3);
-  transition: border-color 0.15s, color 0.15s;
-}
-.markdown-body :deep(a:hover) {
-  color: #dc2626; border-bottom-color: #dc2626;
-}
-.markdown-body :deep(hr) {
-  border: none; border-top: 1px solid #e2e8f0; margin: 16px 0;
-}
-.markdown-body :deep(table) {
-  width: 100%; border-collapse: collapse; font-size: 0.82rem;
-  margin: 12px 0; border-radius: 10px; border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
-  overflow: hidden;
-}
-.markdown-body :deep(thead) { background: #f8fafc; }
-.markdown-body :deep(th) {
-  padding: 10px 16px; text-align: left;
-  color: #475569; font-weight: 600;
-  border-bottom: 1px solid #e2e8f0;
-}
-.markdown-body :deep(td) {
-  padding: 9px 16px; color: #64748b;
-  border-bottom: 1px solid #f1f5f9;
-}
-.markdown-body :deep(tr:last-child td) { border-bottom: none; }
-.markdown-body :deep(tbody tr:hover td) { background: rgba(239,68,68,0.025); }
-
-.message-error { color: #b91c1c; background: #fef2f2; padding: 10px 12px; border-radius: 7px; font-size: 13px; line-height: 1.7; }
-.message-status { font-size: 12px; color: #64748b; margin-top: 8px; }
-.ai-body { min-width: 0; overflow-wrap: anywhere; }
-.markdown-body :deep(.evidence-citation) { display: inline-block; color: #315c42; background: #e7f0eb; border: 0; border-radius: 4px; padding: 0 5px; font-size: 12px; }
-.markdown-body :deep(.evidence-citation:focus-visible) { outline: 2px solid #527c59; outline-offset: 2px; }
-button:focus-visible { outline: 2px solid #527c59; outline-offset: 3px; }
-
-/* ── 响应式 ── */
-@media (max-width: 768px) {
-  .top-bar        { padding: 10px 12px; }
-  .messages-inner { padding: 20px 12px; }
-  .input-area     { padding: 10px 12px 20px; }
-  .user-bubble    { max-width: 85%; }
-  .ai-body        { max-width: 90%; }
-  .brand-name, .divider { display: none; }
-}
-
-@media (max-width: 480px) {
-  .top-bar        { padding: 8px 10px; }
-  .messages-inner { padding: 16px 10px; }
-  .input-area     { padding: 8px 10px 16px; }
+.markdown-body :deep(.evidence-citation:hover) {
+  background: #fae6d7;
+  color: #a34e2b;
 }
 </style>

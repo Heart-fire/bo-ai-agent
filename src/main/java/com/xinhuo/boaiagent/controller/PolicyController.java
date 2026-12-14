@@ -2,6 +2,9 @@ package com.xinhuo.boaiagent.controller;
 
 import com.xinhuo.boaiagent.agent.ResearchAgent;
 import com.xinhuo.boaiagent.app.PolicyApp;
+import com.xinhuo.boaiagent.policy.conversation.GuestChatMemory;
+import com.xinhuo.boaiagent.policy.conversation.GuestConversationIdentity;
+import jakarta.servlet.http.HttpServletRequest;
 import com.xinhuo.boaiagent.policy.runtime.SseRunCoordinator;
 import com.xinhuo.boaiagent.security.guard.InputGuard;
 import org.springframework.ai.chat.model.ChatModel;
@@ -39,6 +42,7 @@ public class PolicyController {
     private final ChatModel defaultModel;
     private final Map<String, ChatModel> models;
     private final InputGuard guard;
+    private final GuestChatMemory guestMemory = new GuestChatMemory();
 
     public PolicyController(PolicyApp policyApp, SseRunCoordinator runs,
                             @Qualifier("researchTools") ToolCallback[] researchTools,
@@ -50,23 +54,23 @@ public class PolicyController {
     }
 
     @GetMapping(value = "/policy_app/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model) {
+    public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, HttpServletRequest request) {
         validateMessage(message);
         ChatModel selected = resolveModel(model);
-        String conversation = conversationId(chatId);
+        String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
         return runs.open(conversation, Duration.ofMinutes(3), context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamAnswer(message, conversation, selected)
+            policyApp.streamAnswer(message, conversation, selected, guestMemory)
                     .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
             return "COMPLETED";
         });
     }
 
     @GetMapping(value = "/research/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter doChatWithResearchAgent(String message, String model, String chatId) {
+    public SseEmitter doChatWithResearchAgent(String message, String model, String chatId, HttpServletRequest request) {
         validateMessage(message);
         ChatModel selected = resolveModel(model);
-        return runs.open(conversationId(chatId), Duration.ofMinutes(5), context -> {
+        return runs.open(GuestConversationIdentity.scope(request, conversationId(chatId)), Duration.ofMinutes(5), context -> {
             if (blocked(message, context)) return "REJECTED";
             var agent = new ResearchAgent(researchTools, selected);
             context.onCancel(agent::cancel);
