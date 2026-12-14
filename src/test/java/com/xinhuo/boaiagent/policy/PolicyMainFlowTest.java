@@ -1,7 +1,6 @@
 package com.xinhuo.boaiagent.policy;
 
 import com.xinhuo.boaiagent.agent.BaseAgent;
-import com.xinhuo.boaiagent.agent.ResearchAgent;
 import com.xinhuo.boaiagent.agent.model.AgentState;
 import com.xinhuo.boaiagent.app.PolicyApp;
 import com.xinhuo.boaiagent.policy.retrieval.PolicyEvidenceService;
@@ -15,7 +14,6 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -123,12 +121,41 @@ class PolicyMainFlowTest {
         assertEquals(1, cleanups.get());
     }
 
-    @Test void normalFinalAnswerStopsTheResearchLoopWithoutForcingPdfOrTerminationCalls() {
-        var model = new RecordingModel("需要补充具体事项和申请人条件。");
-        var agent = new ResearchAgent(new ToolCallback[0], model);
-        assertEquals(AgentState.FINISHED, agent.runOnEmitter("研究北京补贴", new SseEmitter()));
-        assertEquals(1, agent.getCurrentStep());
-        assertEquals(1, model.calls.get());
+    @Test void analysisModeUsesKnowledgeBaseEvidenceAndAnalysisSkillOnly() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("分析北京补贴条件")).thenReturn("q");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("海淀区补贴办法第五条：申请材料包括身份证和户口本。",
+                Map.of("title", "海淀补贴办法", "source_url", "https://zyk.bjhd.gov.cn/a"))));
+        var model = new RecordingModel("结论：需准备身份证和户口本 [E1]");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var events = app.streamAnalysis("分析北京补贴条件", "analysis-chat", model, memory).collectList().block();
+        assertNotNull(events);
+        assertEquals("sources", events.getFirst().event());
+        assertEquals("结论：需准备身份证和户口本 [E1]", events.getLast().data());
+        var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
+        assertTrue(system.contains("深度分析"));
+        assertTrue(system.contains("海淀区补贴办法第五条"));
+        assertFalse(system.contains("webSearchAdvanced"));
+        assertFalse(system.contains("readOfficialPage"));
+        assertFalse(system.contains("doTerminate"));
+    }
+
+    @Test void writingModeDraftsWithWritingSkillWithoutRequiringEvidence() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        var model = new RecordingModel("关于测试事项的通知（草稿）");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var events = app.streamWriting("请写一篇公文，主题是测试", "writing-chat", model, memory).collectList().block();
+        assertNotNull(events);
+        assertEquals("关于测试事项的通知（草稿）", events.getLast().data());
+        verifyNoInteractions(store, rewriter);
+        var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
+        assertTrue(system.contains("公文写作"));
+        assertFalse(system.contains("webSearchAdvanced"));
+        assertFalse(system.contains("doTerminate"));
     }
 
     @Test void governmentReaderRejectsUnscopedAndDisguisedSources() {

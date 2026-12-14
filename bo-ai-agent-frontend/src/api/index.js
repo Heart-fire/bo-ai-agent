@@ -81,6 +81,18 @@ export const chatWithResearchAgent = (message, model, conversationId) => {
   return connectSSE('/ai/research/chat', params)
 }
 
+// 公文写作模式（基于写作 Skill）
+export const chatWithWriting = (message, model, conversationId) => {
+  let chatId = conversationId || sessionStorage.getItem('writingChatId')
+  if (!chatId) {
+    chatId = crypto.randomUUID()
+    sessionStorage.setItem('writingChatId', chatId)
+  }
+  const params = { message, chatId }
+  if (model) params.model = model
+  return connectSSE('/ai/writing/chat/sse', params)
+}
+
 // 超级智能体 SSE 流式
 export const chatWithManus = (message) => {
   return connectSSE('/ai/manus/chat', { message })
@@ -125,6 +137,7 @@ export const logoutAccount = () =>
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
+  chatWithWriting,
   chatWithManus,
   getPersistentChatId,
   getCurrentUser,

@@ -32,15 +32,7 @@ public class ToolRegistrationConfig {
     private PDFGenerationTool pdfGenerationTool;
 
     @Resource
-    private TerminateTool terminateTool;
-
-    @Resource
     private GovernmentWebReaderTool governmentWebReaderTool;
-
-    @Bean
-    public ToolCallback[] researchTools() {
-        return ToolCallbacks.from(webSearchTool, governmentWebReaderTool, pdfGenerationTool, terminateTool);
-    }
 
     @Bean
     public ToolCallback[] allTools() {
@@ -50,8 +42,7 @@ public class ToolRegistrationConfig {
                 webScrapingTool,
                 resourceDownloadTool,
                 terminalOperationTool,
-                pdfGenerationTool,
-                terminateTool
+                pdfGenerationTool
         );
     }
 }

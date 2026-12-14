@@ -39,9 +39,7 @@
           aria-label="搜索临时对话"
       /></label>
       <nav class="feature-nav" aria-label="个人功能">
-        <button @click="requireLogin('政策匹配')">
-          <span aria-hidden="true">⌘</span> 政策匹配</button
-        ><button @click="requireLogin('收藏夹')">
+        <button @click="requireLogin('收藏夹')">
           <span aria-hidden="true">☆</span> 收藏夹
         </button>
       </nav>
@@ -139,17 +137,6 @@
               ><div class="user-bubble">{{ msg.content }}</div></template
             >
             <template v-else>
-              <details v-if="msg.mode === 'research'" class="research-progress">
-                <summary>{{ researchStatus(msg, index) }}</summary>
-                <ol>
-                  <li
-                    v-for="(step, stepIndex) in msg.researchSteps"
-                    :key="stepIndex"
-                  >
-                    {{ step.label }}
-                  </li>
-                </ol>
-              </details>
               <div
                 v-if="msg.content"
                 class="markdown-body ai-bubble"
@@ -157,7 +144,7 @@
                 v-html="
                   renderAnswer(
                     msg.content,
-                    msg.mode === 'research' ? [] : msg.sources,
+                    msg.sources,
                     `answer-${index}`
                   )
                 "
@@ -238,7 +225,7 @@
             ref="textareaRef"
             v-model="inputMessage"
             aria-label="政策问题"
-            placeholder="想了解什么政策？可以直接问，也可以接着追问…"
+            :placeholder="composerPlaceholder"
             maxlength="8000"
             rows="2"
             :disabled="connectionStatus === 'connecting'"
@@ -248,27 +235,83 @@
             @blur="isInputFocused = false"
           ></textarea>
           <div class="composer-toolbar">
-            <div class="mode-switch" aria-label="回答模式">
+            <div ref="modePickerRef" class="mode-picker">
               <button
                 type="button"
-                :aria-pressed="selectedMode === 'qa'"
+                class="mode-trigger"
+                aria-haspopup="menu"
+                :aria-expanded="modeMenuOpen"
                 :disabled="connectionStatus === 'connecting'"
-                @click="selectedMode = 'qa'"
+                @click="modeMenuOpen = !modeMenuOpen"
               >
-                政策问答</button
-              ><button
+                <span class="mode-icon" aria-hidden="true">{{ currentMode.icon }}</span>
+                <span>{{ currentMode.label }}</span>
+                <span class="mode-caret" aria-hidden="true">⌄</span>
+              </button>
+              <div
+                v-if="modeMenuOpen"
+                class="mode-menu"
+                role="menu"
+                aria-label="回答模式与模型"
+              >
+                <div class="mode-menu-label">回答模式</div>
+                <button
+                  v-for="mode in chatModes"
+                  :key="mode.value"
+                  type="button"
+                  class="mode-option"
+                  role="menuitemradio"
+                  :aria-checked="selectedMode === mode.value"
+                  @click="selectMode(mode.value)"
+                >
+                  <span class="mode-option-main">
+                    <strong>{{ mode.label }}</strong>
+                    <small>{{ mode.description }}</small>
+                  </span>
+                  <span
+                    v-if="selectedMode === mode.value"
+                    class="mode-check"
+                    aria-hidden="true"
+                    >✓</span
+                  >
+                </button>
+                <div class="mode-menu-divider"></div>
+                <div class="mode-menu-label">模型</div>
+                <button
+                  v-for="item in modelOptions"
+                  :key="item.value"
+                  type="button"
+                  class="mode-option compact"
+                  role="menuitemradio"
+                  :aria-checked="selectedModel === item.value"
+                  @click="selectModel(item.value)"
+                >
+                  <span class="mode-option-main">
+                    <strong>{{ item.label }}</strong>
+                    <small>{{ item.description }}</small>
+                  </span>
+                  <span
+                    v-if="selectedModel === item.value"
+                    class="mode-check"
+                    aria-hidden="true"
+                    >✓</span
+                  >
+                </button>
+              </div>
+              <button
                 type="button"
-                :aria-pressed="selectedMode === 'research'"
+                class="skill-button"
+                :class="{ active: selectedMode === 'writing' }"
+                :aria-pressed="selectedMode === 'writing'"
                 :disabled="connectionStatus === 'connecting'"
-                @click="chooseResearchMode"
+                @click="selectMode('writing')"
               >
-                ◎ 深度分析
+                <span aria-hidden="true">✎</span> 写作
               </button>
             </div>
-            <span
-              v-if="!hasConversation && selectedMode === 'research'"
-              class="mode-hint"
-              >联网查证政策，分析过程可展开查看</span
+            <span v-if="!hasConversation && modeHint" class="mode-hint">{{
+              modeHint
+            }}</span
             ><span class="keyboard-hint">Enter 发送</span
             ><button
               v-if="connectionStatus === 'connecting'"
@@ -298,7 +341,7 @@
             ↻ 重新生成</button
           ><span>临时对话 · 刷新后清空 · 点击引用查看官方原文</span>
         </div>
-        <div v-else class="suggestion-grid">
+        <div v-else-if="selectedMode !== 'writing'" class="suggestion-grid">
           <button
             v-for="suggestion in suggestions"
             :key="suggestion.title"
@@ -420,11 +463,11 @@
 
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { applyResearchEvent } from '../utils/research-response.js'
 import { useHead } from '@vueuse/head'
 import {
   chatWithPolicyApp,
   chatWithResearchAgent,
+  chatWithWriting,
   getCurrentUser,
   loginAccount,
   registerAccount,
@@ -449,7 +492,40 @@ useHead({
   ]
 })
 
+const chatModes = [
+  { value: 'qa', label: '快速回答', description: '基于知识库快速作答', icon: '⚡' },
+  { value: 'research', label: '深度思考', description: '结合已入库资料深入分析', icon: '◎' }
+]
+const writingMode = {
+  value: 'writing',
+  label: '写作',
+  description: '起草通知、请示、报告等公文',
+  icon: '✎'
+}
+const modelOptions = [
+  { value: '', label: '通义千问', description: '默认模型' },
+  { value: 'deepseek', label: 'DeepSeek', description: '适合深度思考' }
+]
 const selectedMode = ref('qa')
+const modeMenuOpen = ref(false)
+const modePickerRef = ref(null)
+const currentMode = computed(() =>
+  [...chatModes, writingMode].find((mode) => mode.value === selectedMode.value) || chatModes[0]
+)
+const modeHint = computed(() =>
+  selectedMode.value === 'research'
+    ? '基于已入库政策资料深入分析'
+    : selectedMode.value === 'writing'
+      ? '按公文规范起草，事实仅来自你提供的素材'
+      : ''
+)
+const composerPlaceholder = computed(() =>
+  selectedMode.value === 'writing'
+    ? '请描述要写的公文主题、文种和要点，例如：请写一篇关于……的通知…'
+    : selectedMode.value === 'research'
+      ? '想深入分析什么政策问题？基于已入库政策资料回答…'
+      : '想了解什么政策？可以直接问，也可以接着追问…'
+)
 const sourcesOpen = ref(false)
 const sidebarOpen = ref(false)
 const sidebarCollapsed = ref(false)
@@ -526,20 +602,7 @@ const panelPrefix = ref('answer')
 const activeSource = ref('')
 
 function answerSources(message) {
-  return message.mode === 'research'
-    ? message.sources || []
-    : citedSources(message.content, message.sources)
-}
-
-function researchStatus(message, index) {
-  if (message.error) return '本次分析未完成，查看查证过程'
-  if (message.stopped) return '已停止分析，查看已执行步骤'
-  if (
-    connectionStatus.value === 'connecting' &&
-    index === messages.value.length - 1
-  )
-    return '正在联网查证…'
-  return `查证已结束 · ${message.researchSteps?.length || 0} 个步骤`
+  return citedSources(message.content, message.sources)
 }
 
 const authUser = ref(null)
@@ -564,14 +627,25 @@ async function loadCurrentUser() {
   }
 }
 
-function chooseResearchMode() {
+function selectMode(mode) {
   if (connectionStatus.value === 'connecting') return
-  if (!authUser.value) {
+  if (mode === 'research' && !authUser.value) {
+    modeMenuOpen.value = false
     requireLogin('深度分析')
     return
   }
-  selectedMode.value = 'research'
+  selectedMode.value = mode
+  modeMenuOpen.value = false
   sidebarOpen.value = false
+}
+
+function selectModel(value) {
+  selectedModel.value = value
+  modeMenuOpen.value = false
+}
+
+function chooseResearchMode() {
+  selectMode('research')
 }
 
 function requireLogin(feature) {
@@ -663,17 +737,6 @@ function handleLoginKey(event) {
   }
 }
 
-function researchQuestion(question) {
-  const previous = messages.value
-    .filter((message) => message.isUser)
-    .slice(-4, -1)
-    .map((message) => message.content)
-    .join('；')
-    .slice(-2000)
-  if (!previous || question.length + previous.length > 7600) return question
-  return `此前用户提供的情况（仅用于理解，不是政策依据）：${previous}\n本轮问题：${question}`
-}
-
 function showSources(message, index, id = '') {
   panelSources.value = answerSources(message)
   panelPrefix.value = `answer-${index}`
@@ -711,7 +774,6 @@ const addMessage = (content, isUser) => {
     isUser,
     mode: selectedMode.value,
     sources: [],
-    researchSteps: [],
     time: Date.now()
   })
 }
@@ -743,12 +805,10 @@ const sendMessage = (repeat = false) => {
   connectionStatus.value = 'connecting'
   const stream =
     requestMode === 'research'
-      ? chatWithResearchAgent(
-          researchQuestion(text),
-          selectedModel.value || undefined,
-          chatId.value
-        )
-      : chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
+      ? chatWithResearchAgent(text, selectedModel.value || undefined, chatId.value)
+      : requestMode === 'writing'
+        ? chatWithWriting(text, selectedModel.value || undefined, chatId.value)
+        : chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
   eventSource = stream
   const isCurrent = () =>
     eventSource === stream && chatId.value === requestChatId
@@ -792,14 +852,6 @@ const sendMessage = (repeat = false) => {
   stream.onmessage = (event) => {
     if (!isCurrent()) return
     const data = event.data
-    if (requestMode === 'research' && data !== '[DONE]') {
-      try {
-        applyResearchEvent(messages.value[aiMessageIndex], JSON.parse(data))
-      } catch {
-        messages.value[aiMessageIndex].content += data
-      }
-      return
-    }
     if (data && data !== '[DONE]') {
       if (aiMessageIndex < messages.value.length) {
         try {
@@ -936,9 +988,16 @@ watch(
 )
 
 // ── 生命周期 ──────────────────────────────────────────────
+function handleDocumentClick(event) {
+  if (modeMenuOpen.value && !modePickerRef.value?.contains(event.target)) {
+    modeMenuOpen.value = false
+  }
+}
+
 onMounted(() => {
   chatId.value = crypto.randomUUID()
   loadCurrentUser()
+  document.addEventListener('click', handleDocumentClick)
   // 只清理旧版游客记录，其他业务存储保持原样。
   try {
     localStorage.removeItem('policyChatSessions')
@@ -954,6 +1013,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopGenerate()
+  document.removeEventListener('click', handleDocumentClick)
 })
 </script>
 <style scoped>
@@ -1088,49 +1148,125 @@ onBeforeUnmount(() => {
   }
 }
 
-.mode-switch {
+.mode-picker {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px;
+  gap: 8px;
+}
+.mode-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
 }
-.mode-switch button {
-  font-size: 11px;
-  padding: 6px 9px;
-  background: transparent;
-  color: #64748b;
-  border-radius: 6px;
-}
-.mode-switch button[aria-pressed='true'] {
+.mode-trigger:hover {
+  background: #eaf1ff;
   color: #2563eb;
-  background: #fff;
-  box-shadow: 0 1px 4px #0f172a0f;
 }
-.mode-switch button:disabled {
+.mode-trigger:disabled {
+  cursor: default;
+}
+.mode-icon {
+  color: #2563eb;
+  font-size: 13px;
+}
+.mode-caret {
+  font-size: 11px;
+  color: #94a3b8;
+}
+.mode-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: 280px;
+  max-width: calc(100vw - 40px);
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid #e5e9f1;
+  background: #fff;
+  box-shadow: 0 12px 32px #0f172a1a;
+}
+.mode-menu-label {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.mode-menu-divider {
+  height: 1px;
+  background: #e5e9f1;
+  margin: 8px 0;
+}
+.mode-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+}
+.mode-option:hover {
+  background: #f8f9fc;
+}
+.mode-option[aria-checked='true'] {
+  background: #eaf1ff;
+}
+.mode-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mode-option strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.mode-option small {
+  font-size: 11px;
+  color: #64748b;
+}
+.mode-option.compact {
+  padding: 7px 10px;
+}
+.mode-check {
+  color: #2563eb;
+  font-size: 13px;
+}
+.skill-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  border: 1px solid #e5e9f1 !important;
+}
+.skill-button:hover {
+  background: #f8f9fc;
+  color: #2563eb;
+}
+.skill-button.active {
+  background: #eaf1ff;
+  color: #2563eb;
+  border-color: #93b4f5 !important;
+}
+.skill-button:disabled {
+  opacity: 0.6;
   cursor: default;
 }
 .mode-hint {
   font-size: 10px;
   color: #94a3b8;
-}
-.research-progress {
-  margin: 0 0 18px;
-  padding: 10px 14px;
-  border: 1px solid #e5e9f1;
-  border-radius: 8px;
-  font-size: 12px;
-  color: #64748b;
-  background: #f8fafc;
-}
-.research-progress summary {
-  cursor: pointer;
-}
-.research-progress ol {
-  margin-top: 12px;
-  padding-left: 18px;
-  line-height: 2;
 }
 @media (max-width: 760px) {
   .mode-hint {

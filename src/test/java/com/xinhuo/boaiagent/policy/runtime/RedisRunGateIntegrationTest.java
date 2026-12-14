@@ -120,7 +120,7 @@ class RedisRunGateIntegrationTest {
             var provider = new org.springframework.beans.factory.support.StaticListableBeanFactory()
                     .getBeanProvider(com.xinhuo.boaiagent.security.guard.InputGuard.class);
             var controller = new com.xinhuo.boaiagent.controller.PolicyController(app, coordinator,
-                    new org.springframework.ai.tool.ToolCallback[0], model, java.util.Map.of("dashscope", model), provider);
+                    model, java.util.Map.of("dashscope", model), provider);
             var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
             var initial = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/ai/policy_app/chat/sse").param("message", "question").param("chatId", "mvc-chat"))
