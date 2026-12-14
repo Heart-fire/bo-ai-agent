@@ -7,12 +7,15 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="evidence-panel-title"
+        tabindex="-1"
         @keydown="handleKeydown"
       >
         <header class="panel-header">
-          <div>
+          <div class="panel-heading">
             <h2 id="evidence-panel-title">政策原文</h2>
-            <p>本条回答引用的依据</p>
+            <p>
+              本条回答引用的 {{ sources.length }} 条依据
+            </p>
           </div>
           <button
             ref="closeButton"
@@ -29,18 +32,25 @@
           class="source-tabs"
           aria-label="切换引用"
         >
-          <button
-            v-for="source in sources"
-            :key="source.id"
-            type="button"
-            :aria-pressed="selectedId === source.id"
-            @click="selectedId = source.id"
-          >
-            {{ source.number || source.id.slice(1) }}
-          </button>
+          <span class="tabs-label">引用来源</span>
+          <div class="tabs-list">
+            <button
+              v-for="source in sources"
+              :key="source.id"
+              type="button"
+              :aria-pressed="selectedId === source.id"
+              @click="selectedId = source.id"
+            >
+              {{ source.number || source.id.slice(1) }}
+            </button>
+          </div>
         </nav>
         <div class="panel-content">
-          <EvidenceSources :sources="selectedSources" :prefix="prefix" />
+          <EvidenceSources
+            :sources="selectedSources"
+            :prefix="prefix"
+            :show-heading="false"
+          />
         </div>
       </section>
     </div>
@@ -58,8 +68,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['close'])
 const selectedId = ref('')
-const panel = ref(null),
-  closeButton = ref(null)
+const panel = ref(null)
+const closeButton = ref(null)
 let previousFocus = null
 const selectedSources = computed(() =>
   props.sources.filter((source) => source.id === selectedId.value)
@@ -71,14 +81,14 @@ watch(
       previousFocus = document.activeElement
       selectedId.value = props.activeId || props.sources[0]?.id || ''
       await nextTick()
-      closeButton.value?.focus()
+      panel.value?.focus()
     } else previousFocus?.focus?.()
   }
 )
 watch(
   () => props.activeId,
   (id) => {
-    selectedId.value = id
+    if (id) selectedId.value = id
   }
 )
 function handleKeydown(event) {
@@ -91,8 +101,8 @@ function handleKeydown(event) {
   const elements = [
     ...panel.value.querySelectorAll('button, a[href], summary')
   ].filter((element) => element.getClientRects().length)
-  const first = elements[0],
-    last = elements.at(-1)
+  const first = elements[0]
+  const last = elements.at(-1)
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault()
     last?.focus()
@@ -110,65 +120,99 @@ function handleKeydown(event) {
   z-index: 100;
   display: flex;
   justify-content: flex-end;
-  background: rgb(20 35 28 / 18%);
+  background: rgb(15 23 42 / 24%);
+  backdrop-filter: blur(2px);
 }
 .evidence-panel {
-  width: min(480px, 100%);
+  width: min(500px, 100%);
   height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
   background: #fff;
-  box-shadow: -8px 0 32px rgb(20 35 28 / 10%);
+  box-shadow: -12px 0 40px #0f172a1f;
+  outline: none;
 }
 .panel-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 24px;
-  border-bottom: 1px solid #e5e9f1;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #eef2f7;
+}
+.panel-heading {
+  min-width: 0;
 }
 h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
   color: #1e293b;
 }
 p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: #64748b;
   font-size: 12px;
+  line-height: 1.6;
 }
 .close-panel {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
   padding: 0;
   background: transparent;
   color: #64748b;
   border: 0;
-  border-radius: 0;
+  border-radius: 6px;
   cursor: pointer;
   font-size: 22px;
   line-height: 1;
+  transition: color 0.15s;
 }
 .close-panel:hover {
   color: #1e293b;
 }
 .source-tabs {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px 0;
+}
+.tabs-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.tabs-list {
+  display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  padding: 16px 24px 0;
+  gap: 8px;
+  min-width: 0;
 }
 .source-tabs button {
-  width: 34px;
+  min-width: 34px;
   height: 30px;
+  padding: 0 10px;
   background: #f8fafc;
-  border: 1px solid #dbe2ea;
-  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.source-tabs button:hover {
+  border-color: #93b4f5;
+  color: #2563eb;
 }
 .source-tabs button[aria-pressed='true'] {
   color: #fff;
@@ -179,14 +223,17 @@ p {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 24px 24px;
+  padding: 16px 24px 28px;
 }
-button:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 3px;
+.panel-content :deep(.evidence-sources) {
+  margin-top: 0;
 }
 .panel-content :deep(.source-excerpt) {
   max-height: none;
+}
+button:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 @media (max-width: 640px) {
   .evidence-overlay {
@@ -194,14 +241,17 @@ button:focus-visible {
   }
   .evidence-panel {
     width: 100%;
-    height: min(78dvh, 760px);
+    height: min(80dvh, 760px);
     border-radius: 18px 18px 0 0;
   }
   .panel-header {
-    padding: 18px 20px;
+    padding: 16px 18px 14px;
+  }
+  .source-tabs {
+    padding: 12px 18px 0;
   }
   .panel-content {
-    padding: 0 20px 20px;
+    padding: 14px 18px 22px;
   }
 }
 </style>
