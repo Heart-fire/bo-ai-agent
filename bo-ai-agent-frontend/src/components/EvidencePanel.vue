@@ -141,14 +141,19 @@ p {
 .close-panel {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  background: #f1f5f9;
-  color: #475569;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  color: #64748b;
   border: 0;
-  border-radius: 50%;
+  border-radius: 0;
   cursor: pointer;
-  font-size: 25px;
+  font-size: 22px;
+  line-height: 1;
+}
+.close-panel:hover {
+  color: #1e293b;
 }
 .source-tabs {
   display: flex;

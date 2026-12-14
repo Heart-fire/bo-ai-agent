@@ -17,8 +17,7 @@
           aria-label="政策通，新建对话"
           @click="handleNewChat"
         >
-          <span class="brand-symbol">政</span
-          ><span
+          <img class="brand-logo" src="/logo.png" alt="" /><span
             ><strong>政策通</strong><small>北京政策助手</small></span
           ></button
         ><button
@@ -68,9 +67,7 @@
         </p>
       </nav>
       <footer class="sidebar-footer">
-        <button class="research-shortcut" @click="chooseResearchMode">
-          <span aria-hidden="true">◎</span> 深度分析</button
-        ><RouterLink to="/docs"
+        <RouterLink to="/docs"
           ><span aria-hidden="true">▤</span> 使用说明</RouterLink
         >
         <p>临时对话，刷新页面后清空</p>
@@ -125,7 +122,7 @@
           class="welcome"
           aria-labelledby="welcome-title"
         >
-          <div class="welcome-symbol" aria-hidden="true">政</div>
+          <div class="welcome-symbol" aria-hidden="true"><img src="/logo.png" alt="" /></div>
           <h1 id="welcome-title">你好，<span>今天想了解什么政策？</span></h1>
           <p>就业补贴、社保、企业开办，一起从官方原文找到答案。</p>
         </section>
@@ -146,13 +143,6 @@
               ><div class="user-bubble">{{ msg.content }}</div></template
             >
             <template v-else>
-              <div class="assistant-label">
-                <span class="assistant-symbol" aria-hidden="true">政</span
-                >政策通
-                <span v-if="msg.mode === 'research'" class="answer-mode"
-                  >深度分析</span
-                >
-              </div>
               <details v-if="msg.mode === 'research'" class="research-progress">
                 <summary>{{ researchStatus(msg, index) }}</summary>
                 <ol>
@@ -347,7 +337,7 @@
             @click="closeLogin"
           >
             ×</button
-          ><span class="dialog-symbol" aria-hidden="true">政</span>
+          ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.png" alt="" /></span>
           <template v-if="showLoginForm">
             <h2 id="login-title">
               {{
@@ -1069,9 +1059,12 @@ onBeforeUnmount(() => {
 .welcome h1 span {
   color: #2563eb;
 }
-.welcome-symbol {
-  background: #eaf1ff;
-  color: #2563eb;
+.welcome-symbol img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 13px;
+  object-fit: cover;
 }
 .messages-inner {
   width: min(100%, 1380px);
@@ -1137,23 +1130,6 @@ onBeforeUnmount(() => {
   font-size: 10px;
   color: #94a3b8;
 }
-.research-shortcut {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  gap: 10px;
-  padding: 9px 11px;
-  background: transparent;
-  color: #64748b;
-  font-size: 12px;
-  text-align: left;
-}
-.answer-mode {
-  font-size: 10px;
-  color: #2563eb;
-  font-weight: 400;
-  margin-left: 4px;
-}
 .research-progress {
   margin: 0 0 18px;
   padding: 10px 14px;
@@ -1214,17 +1190,12 @@ onBeforeUnmount(() => {
   padding: 0 10px 26px;
   color: var(--ink);
 }
-.brand-symbol {
+.brand-logo {
   width: 40px;
   height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 20px;
-  font-weight: 600;
-  box-shadow: 0 5px 12px #2563eb24;
+  flex-shrink: 0;
+  border-radius: 10px;
+  object-fit: cover;
 }
 .brand strong {
   display: block;
@@ -1436,25 +1407,6 @@ onBeforeUnmount(() => {
   line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.assistant-label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 15px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #64748b;
-}
-.assistant-symbol {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: #eaf1ff;
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  font-size: 13px;
 }
 .markdown-body {
   color: #334155;
@@ -1772,12 +1724,7 @@ onBeforeUnmount(() => {
   height: 43px;
   border-radius: 13px;
   margin: 0 auto 24px;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  background: #eaf1ff;
-  font-size: 22px;
-  font-weight: 600;
+  overflow: hidden;
 }
 .welcome h1 {
   font-size: clamp(30px, 3vw, 48px);

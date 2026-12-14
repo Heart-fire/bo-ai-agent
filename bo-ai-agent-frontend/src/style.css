@@ -98,15 +98,18 @@ button:focus-visible {
   color: #64748b;
 }
 .dialog-symbol {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 43px;
   height: 43px;
   border-radius: 12px;
-  background: #eaf1ff;
-  color: #2563eb;
-  font-weight: 600;
-  font-size: 22px;
+  overflow: hidden;
+}
+.dialog-symbol img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 12px;
 }
 .dialog-close {
   position: absolute;

@@ -1,26 +1,23 @@
 <template>
   <div class="doc-page">
-    <!-- 页头 -->
     <header class="site-header">
       <div class="header-inner">
         <router-link to="/" class="brand">
-          <div class="brand-icon">
-            <img src="/logo.png" width="27" height="27" alt="政策通" />
-          </div>
+          <img class="brand-logo" src="/logo.png" alt="政策通" />
           <span class="brand-name">政策通</span>
         </router-link>
         <nav class="site-nav">
           <router-link to="/docs" class="nav-link active">文档</router-link>
           <router-link to="/about" class="nav-link">关于</router-link>
-          <button class="nav-start-btn" @click="$router.push('/policy-chat')">立即开始</button>
+          <button class="nav-start-btn" @click="$router.push('/')">
+            立即开始
+          </button>
         </nav>
       </div>
     </header>
 
-    <!-- 主体 -->
     <main class="doc-main">
       <div class="doc-container">
-        <!-- 侧边栏 -->
         <aside class="doc-sidebar">
           <div class="sidebar-sticky">
             <h3 class="sidebar-title">目录</h3>
@@ -31,51 +28,77 @@
                   class="sidebar-link"
                   :class="{ active: activeSection === section.id }"
                   @click.prevent="scrollTo(section.id)"
-                >{{ section.title }}</a>
+                  >{{ section.title }}</a
+                >
               </li>
             </ul>
           </div>
         </aside>
 
-        <!-- 内容区 -->
         <div class="doc-content">
-          <!-- 快速开始 -->
           <section :id="sections[0].id" class="doc-section">
             <h2 class="section-title">{{ sections[0].title }}</h2>
-            <p class="section-desc">先查证、再准备。当前资料库处于建设阶段，可先询问海淀区灵活就业补贴的办理材料。</p>
+            <p class="section-desc">
+              打开首页即可直接提问。游客无需登录，登录账号后可使用深度分析。
+              当前资料库已收录海淀区灵活就业社会保险补贴的政策和解读，回答附原文引用与官网链接。
+            </p>
             <div class="feature-grid">
-              <div class="feature-card feature-qa">
+              <div class="feature-card">
                 <div class="feature-icon">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                   </svg>
                 </div>
                 <h3>政策问答</h3>
-                <p>基于 RAG 知识库的即时问答，快速获取政策答案。适合查询具体规定、条件、流程等。</p>
-                <button class="feature-btn btn-qa" @click="$router.push('/policy-chat')">开始使用</button>
+                <p>
+                  基于已入库政策资料检索并生成回答，支持多轮追问。适合查询申请材料、条件、办理地点和政策变化。
+                </p>
+                <button class="feature-btn" @click="$router.push('/')">
+                  开始提问
+                </button>
               </div>
-              <div class="feature-card feature-agent">
+              <div class="feature-card">
                 <div class="feature-icon">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
                   </svg>
                 </div>
                 <h3>深度分析</h3>
-                <p>AI Agent 自主采集公开信息，多步推理生成结构化研究报告，适合深入分析政策影响。</p>
-                <button class="feature-btn btn-agent" @click="$router.push('/')">开始使用</button>
+                <p>
+                  登录后切换到深度分析模式，由 Agent 联网查证并分步整理，适合需要核对多个来源的问题。
+                </p>
+                <button class="feature-btn" @click="$router.push('/')">
+                  去体验（需登录）
+                </button>
               </div>
             </div>
           </section>
 
-          <!-- 使用指南 -->
           <section :id="sections[1].id" class="doc-section">
             <h2 class="section-title">{{ sections[1].title }}</h2>
             <div class="steps">
               <div class="step">
                 <div class="step-number">1</div>
                 <div class="step-body">
-                  <h3>输入你的问题</h3>
-                  <p>在首页问答框中，用自然语言描述你想了解的政策问题。例如："社保缴纳比例是多少？"</p>
+                  <h3>输入问题</h3>
+                  <p>
+                    在首页输入框中描述事项、地区和个人情况，也可以直接点击下方推荐问题。回答会先给结论，再针对影响结论的缺失条件追问。
+                  </p>
                 </div>
               </div>
               <div class="step">
@@ -83,45 +106,85 @@
                 <div class="step-body">
                   <h3>选择回答模式</h3>
                   <p>
-                    <strong>政策问答</strong> — 快速获取精简回答，适合查询具体规定。<br>
-                    <strong>深度分析</strong> — Agent 多步推理，生成详细分析报告。
+                    <strong>政策问答</strong> — 游客即可使用，基于已入库资料检索回答。<br />
+                    <strong>深度分析</strong> — 需要先登录账号，由 Agent 联网查证并输出分析过程。
                   </p>
                 </div>
               </div>
               <div class="step">
                 <div class="step-number">3</div>
                 <div class="step-body">
-                  <h3>获取答案</h3>
-                  <p>点击回答中的引用编号，可以打开原文面板；点击政策标题打开官方网页。“查看追溯详情”保留原件定位与校验信息。</p>
+                  <h3>查看原文依据</h3>
+                  <p>
+                    点击回答中的引用编号可打开右侧“政策原文”面板，查看原文摘录、官方网页链接和网页标注发布日期；面板底部可展开“查看追溯详情”。
+                  </p>
+                </div>
+              </div>
+              <div class="step">
+                <div class="step-number">4</div>
+                <div class="step-body">
+                  <h3>游客与账号</h3>
+                  <p>
+                    游客可以直接提问、追问、复制回答和查看引用，临时对话只保存在当前页面，刷新后清空。
+                    点击右上角“登录”可注册或登录账号；登录后可使用深度分析，退出后回到游客状态。收藏、反馈、政策匹配、账号历史和跨设备同步暂未开放。
+                  </p>
                 </div>
               </div>
             </div>
-            <p class="section-desc">政策问题直接在问答页描述事项、地区和个人情况。助手会先回答，再对影响结论的缺失条件追问。正文中的引用编号可以打开原文面板，政策标题可以打开官网。</p>
           </section>
 
-          <!-- 支持的政策领域 -->
           <section :id="sections[2].id" class="doc-section">
             <h2 class="section-title">{{ sections[2].title }}</h2>
-            <div class="domain-grid">
-              <div v-for="domain in domains" :key="domain.name" class="domain-card">
-                <span class="domain-emoji">{{ domain.icon }}</span>
+            <div class="coverage-list">
+              <div class="coverage-card">
+                <span class="coverage-tag">已入库</span>
                 <div>
-                  <h4>{{ domain.name }}</h4>
-                  <p>{{ domain.desc }}</p>
+                  <h4>海淀区灵活就业社会保险补贴</h4>
+                  <p>
+                    政策正文与政策解读已解析并发布到向量库，支持检索、带引用回答和原文查看。具体以官方最新规定为准。
+                  </p>
+                </div>
+              </div>
+              <div class="coverage-card">
+                <span class="coverage-tag muted">未完成</span>
+                <div>
+                  <h4>附件与图解</h4>
+                  <p>
+                    相关 PDF 附件和图解尚未解析入库，暂不能据此回答细节；完整解析与持久任务仍在建设中。
+                  </p>
+                </div>
+              </div>
+              <div class="coverage-card">
+                <span class="coverage-tag muted">计划中</span>
+                <div>
+                  <h4>其他政策领域</h4>
+                  <p>
+                    社保公积金、交通出行、住房安居、积分落户、创业就业、税收优惠、教育就学、医疗健康等方向按需逐步补充，暂不承诺全面覆盖。
+                  </p>
                 </div>
               </div>
             </div>
           </section>
-          <!-- 常见问题 -->
+
           <section :id="sections[3].id" class="doc-section">
             <h2 class="section-title">{{ sections[3].title }}</h2>
             <div class="faq-list">
               <div v-for="(faq, i) in faqs" :key="i" class="faq-item">
                 <button class="faq-question" @click="toggleFaq(i)">
                   <span>{{ faq.q }}</span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    :style="{ transform: openFaqs.includes(i) ? 'rotate(180deg)' : '' }" class="faq-arrow">
-                    <polyline points="6 9 12 15 18 9"/>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    :style="{
+                      transform: openFaqs.includes(i) ? 'rotate(180deg)' : ''
+                    }"
+                    class="faq-arrow"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </button>
                 <div class="faq-answer" v-show="openFaqs.includes(i)">
@@ -134,7 +197,6 @@
       </div>
     </main>
 
-    <!-- 页脚 -->
     <footer class="site-footer">
       © 2026 政策通 · AI 政策咨询平台 · 仅供参考，具体以官方文件为准
     </footer>
@@ -148,33 +210,45 @@ import { useHead } from '@vueuse/head'
 useHead({
   title: '文档 - 政策通',
   meta: [
-    { name: 'description', content: '政策通使用文档：快速开始、使用指南、API 文档和常见问题' }
+    {
+      name: 'description',
+      content: '政策通使用文档：快速开始、使用指南、资料覆盖和常见问题'
+    }
   ]
 })
 
 const sections = [
   { id: 'quick-start', title: '快速开始' },
   { id: 'guide', title: '使用指南' },
-  { id: 'domains', title: '计划建设的政策领域' },
-  { id: 'faq', title: '常见问题' },
-]
-
-const domains = [
-  { icon: '🏥', name: '社保公积金', desc: '缴纳比例、灵活就业、转移接续' },
-  { icon: '🚗', name: '交通出行', desc: '进京证、摇号、限行政策' },
-  { icon: '🏠', name: '住房安居', desc: '公租房、共有产权、购房政策' },
-  { icon: '📊', name: '积分落户', desc: '积分规则、申报流程、分数线' },
-  { icon: '💼', name: '创业就业', desc: '创业补贴、贷款优惠、就业扶持' },
-  { icon: '💰', name: '税收优惠', desc: '小微企业、个税专项、减税降费' },
-  { icon: '👨‍🎓', name: '教育就学', desc: '入学政策、学区划分、教育补贴' },
-  { icon: '⚕️', name: '医疗健康', desc: '医保报销、异地就医、大病保障' },
+  { id: 'domains', title: '资料覆盖' },
+  { id: 'faq', title: '常见问题' }
 ]
 
 const faqs = [
-  { q: '政策通提供的信息准确吗？', a: '政策通基于权威政府网站和政策文件构建知识库，AI 会引用信息来源。但由于政策经常更新，建议在办理具体业务前以官方最新文件为准。' },
-  { q: '个人准备任务如何保存？', a: '确认后的任务保存在本机服务，按此浏览器凭证隔离；清除凭证后暂时无法找回，不支持账号同步。模型调用会使用外部服务，请勿填写不必要的身份证号等敏感信息。' },
-  { q: '当前有哪些可用资料？', a: '目前已验证一份北京市城市更新规划通知的正文问答。PDF与图解已下载，尚未解析入库；就业补贴、社保、企业开办是后续建设方向。' },
-  { q: '深度分析和政策问答有什么区别？', a: '政策问答适合快速查询具体问题，直接给出精简答案；深度分析由 AI Agent 自主搜索、采集、推理，生成结构化的详细分析报告，适合需要全面了解政策背景的场景。' },
+  {
+    q: '政策通提供的信息准确吗？',
+    a: '政策通基于已入库的官方政策资料检索并生成回答，正文中的引用编号可以打开原文摘录和官方链接核对。政策可能更新，办理前请以官方最新文件为准。'
+  },
+  {
+    q: '游客和登录用户有什么区别？',
+    a: '游客可以直接使用政策问答，临时对话保存在当前页面内存中，刷新后清空。登录后可使用深度分析模式；退出登录后仍可作为游客使用。收藏、反馈、政策匹配、账号历史及跨设备同步暂未开放。'
+  },
+  {
+    q: '深度分析和政策问答有什么区别？',
+    a: '政策问答基于已入库的政策资料检索并直接回答，适合查询材料、条件、地点和流程。深度分析需要登录，由 AI Agent 联网查证并分步整理，适合需要核对多个来源的问题。'
+  },
+  {
+    q: '当前有哪些可用资料？',
+    a: '目前已收录海淀区灵活就业社会保险补贴的政策和解读，政策问答已可基于这些内容回答并给出原文引用。相关 PDF 附件与图解尚未解析入库，其他政策领域仍在逐步补充。'
+  },
+  {
+    q: '引用编号怎么查看原文？',
+    a: '点击回答中的引用编号会打开右侧“政策原文”面板，显示对应原文摘录、来源站点、网页标注发布日期和官方网页链接；点击政策标题可打开官网，面板中的“查看追溯详情”可展开原件定位、片段编号、版本和快照校验信息。'
+  },
+  {
+    q: '对话内容会保留吗？',
+    a: '游客对话仅在服务端短期保留用于上下文追问，不写入账号历史；临时会话在页面刷新后清空。登录账号的会话保存在当前会话中（7 天有效）。模型调用会使用外部服务，请勿填写不必要的身份证号等敏感信息。'
+  }
 ]
 
 const activeSection = ref('quick-start')
@@ -182,7 +256,10 @@ const openFaqs = ref([])
 
 const scrollTo = (id) => {
   activeSection.value = id
-  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById(id)?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start'
+  })
 }
 
 const toggleFaq = (i) => {
@@ -195,25 +272,24 @@ const toggleFaq = (i) => {
 <style scoped>
 .doc-page {
   min-height: 100vh;
-  background: #FFFFFF;
+  background: #fff;
   display: flex;
   flex-direction: column;
-  color: #0f172a;
+  color: #1e293b;
 }
 
-/* 页头 */
 .site-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(240, 242, 246, 0.85);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(0,0,0,0.06);
+  border-bottom: 1px solid #e5e9f1;
 }
 .header-inner {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 16px 24px;
+  padding: 14px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -221,20 +297,20 @@ const toggleFaq = (i) => {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   text-decoration: none;
 }
-.brand-icon {
+.brand-logo {
   width: 32px;
   height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
 }
 .brand-name {
   font-size: 16px;
   font-weight: 600;
-  color: #0f172a;
+  color: #1e293b;
 }
 .site-nav {
   display: flex;
@@ -247,26 +323,27 @@ const toggleFaq = (i) => {
   text-decoration: none;
   transition: color 0.15s;
 }
-.nav-link:hover, .nav-link.active {
-  color: #0f172a;
+.nav-link:hover,
+.nav-link.active {
+  color: #2563eb;
   font-weight: 500;
 }
 .nav-start-btn {
-  padding: 6px 16px;
-  border-radius: 100px;
-  background: #0f172a;
-  border: 1px solid #1e293b;
+  padding: 7px 16px;
+  border-radius: 9px;
+  background: #2563eb;
+  border: 1px solid #2563eb;
   color: #fff;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease;
 }
 .nav-start-btn:hover {
-  background: #dc2626;
-  border-color: #dc2626;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
 }
 
-/* 主体布局 */
 .doc-main {
   flex: 1;
   max-width: 1100px;
@@ -279,7 +356,6 @@ const toggleFaq = (i) => {
   gap: 48px;
 }
 
-/* 侧边栏 */
 .doc-sidebar {
   width: 200px;
   flex-shrink: 0;
@@ -292,7 +368,6 @@ const toggleFaq = (i) => {
   font-size: 12px;
   font-weight: 600;
   color: #94a3b8;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0 0 16px;
 }
@@ -314,16 +389,15 @@ const toggleFaq = (i) => {
   transition: all 0.15s;
 }
 .sidebar-link:hover {
-  color: #0f172a;
-  background: rgba(0,0,0,0.04);
+  color: #1e293b;
+  background: #f8f9fc;
 }
 .sidebar-link.active {
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.06);
+  color: #2563eb;
+  background: #eaf1ff;
   font-weight: 500;
 }
 
-/* 内容区 */
 .doc-content {
   flex: 1;
   min-width: 0;
@@ -333,19 +407,18 @@ const toggleFaq = (i) => {
   scroll-margin-top: 80px;
 }
 .section-title {
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   font-weight: 700;
   margin: 0 0 16px;
-  color: #0f172a;
+  color: #1e293b;
 }
 .section-desc {
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   color: #64748b;
-  line-height: 1.7;
+  line-height: 1.8;
   margin: 0 0 24px;
 }
 
-/* 功能列表 */
 .feature-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -353,67 +426,52 @@ const toggleFaq = (i) => {
 }
 .feature-card {
   padding: 24px;
-  border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  border: 1px solid #e5e9f1;
   background: #fff;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+  transition: border-color 0.2s;
+}
+.feature-card:hover {
+  border-color: #93b4f5;
 }
 .feature-card h3 {
   font-size: 1rem;
   font-weight: 600;
   margin: 12px 0 8px;
+  color: #1e293b;
 }
 .feature-card p {
   font-size: 0.85rem;
   color: #64748b;
-  line-height: 1.6;
+  line-height: 1.7;
   margin: 0 0 16px;
 }
 .feature-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.feature-qa .feature-icon {
-  background: linear-gradient(135deg, #f59e0b, #f97316);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(245,158,11,0.25);
-}
-.feature-agent .feature-icon {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(139,92,246,0.25);
+  background: #eaf1ff;
+  color: #2563eb;
 }
 .feature-btn {
-  padding: 6px 16px;
+  padding: 7px 14px;
   border-radius: 8px;
-  border: none;
+  border: 1px solid #dbe2ea;
+  background: #fff;
   font-size: 13px;
   font-weight: 500;
+  color: #2563eb;
   cursor: pointer;
   transition: all 0.15s;
 }
-.btn-qa {
-  background: rgba(245,158,11,0.12);
-  color: #d97706;
-}
-.btn-qa:hover {
-  background: #f59e0b;
-  color: #fff;
-}
-.btn-agent {
-  background: rgba(139,92,246,0.12);
-  color: #7c3aed;
-}
-.btn-agent:hover {
-  background: #8b5cf6;
-  color: #fff;
+.feature-btn:hover {
+  background: #eaf1ff;
+  border-color: #93b4f5;
 }
 
-/* 执行步骤 */
 .steps {
   display: flex;
   flex-direction: column;
@@ -421,130 +479,83 @@ const toggleFaq = (i) => {
 }
 .step {
   display: flex;
-  gap: 20px;
-  padding: 24px 0;
-  border-bottom: 1px solid #e2e8f0;
+  gap: 18px;
+  padding: 20px 0;
+  border-bottom: 1px solid #e5e9f1;
 }
 .step:last-child {
   border-bottom: none;
 }
 .step-number {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #dc2626, #ef4444);
-  color: #fff;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #eaf1ff;
+  color: #2563eb;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: 14px;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(220,38,38,0.25);
 }
 .step-body h3 {
-  font-size: 1rem;
+  font-size: 0.95rem;
   font-weight: 600;
-  margin: 0 0 6px;
+  margin: 4px 0 6px;
+  color: #1e293b;
 }
 .step-body p {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  color: #64748b;
+  line-height: 1.8;
+  margin: 0;
+}
+.step-body strong {
+  color: #334155;
+  font-weight: 600;
+}
+
+.coverage-list {
+  display: grid;
+  gap: 12px;
+}
+.coverage-card {
+  display: flex;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e5e9f1;
+  align-items: flex-start;
+}
+.coverage-tag {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #eaf1ff;
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: 2px;
+}
+.coverage-tag.muted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.coverage-card h4 {
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin: 0 0 4px;
+  color: #1e293b;
+}
+.coverage-card p {
+  font-size: 0.84rem;
   color: #64748b;
   line-height: 1.7;
   margin: 0;
 }
 
-/* 领域列表 */
-.domain-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.domain-card {
-  display: flex;
-  gap: 14px;
-  padding: 16px;
-  border-radius: 12px;
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  transition: all 0.15s;
-}
-.domain-card:hover {
-  border-color: #fecaca;
-  box-shadow: 0 4px 16px rgba(220,38,38,0.08);
-}
-.domain-emoji {
-  font-size: 1.5rem;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-.domain-card h4 {
-  font-size: 0.9rem;
-  font-weight: 600;
-  margin: 0 0 4px;
-}
-.domain-card p {
-  font-size: 0.8rem;
-  color: #94a3b8;
-  margin: 0;
-}
-
-/* 接口示例 */
-.api-block {
-  margin-bottom: 24px;
-  border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  overflow: hidden;
-}
-.api-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 20px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-}
-.api-method {
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-.api-method.post {
-  background: #dcfce7;
-  color: #16a34a;
-}
-.api-url {
-  font-size: 13px;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  color: #334155;
-}
-.api-desc {
-  padding: 12px 20px 0;
-  font-size: 0.85rem;
-  color: #64748b;
-  margin: 0;
-}
-.code-block {
-  margin: 12px 20px 20px;
-  border-radius: 8px;
-  background: #1e293b;
-  overflow-x: auto;
-}
-.code-block pre {
-  margin: 0;
-  padding: 16px;
-}
-.code-block code {
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  color: #e2e8f0;
-}
-
-/* 常见问题 */
 .faq-list {
   display: flex;
   flex-direction: column;
@@ -552,7 +563,7 @@ const toggleFaq = (i) => {
 }
 .faq-item {
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e5e9f1;
   background: #fff;
   overflow: hidden;
 }
@@ -561,17 +572,20 @@ const toggleFaq = (i) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  gap: 12px;
+  padding: 15px 18px;
   background: none;
   border: none;
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 500;
-  color: #0f172a;
+  color: #1e293b;
   text-align: left;
+  font-family: inherit;
 }
 .faq-question:hover {
-  background: rgba(0,0,0,0.02);
+  background: #f8f9fc;
+  border-color: transparent;
 }
 .faq-arrow {
   transition: transform 0.2s;
@@ -579,35 +593,53 @@ const toggleFaq = (i) => {
   color: #94a3b8;
 }
 .faq-answer {
-  padding: 0 20px 16px;
+  padding: 0 18px 16px;
 }
 .faq-answer p {
   font-size: 0.85rem;
   color: #64748b;
-  line-height: 1.7;
+  line-height: 1.8;
   margin: 0;
 }
 
-/* 页脚 */
 .site-footer {
   text-align: center;
-  padding: 24px 16px;
+  padding: 22px 16px;
   font-size: 12px;
   color: #94a3b8;
-  border-top: 1px solid rgba(0,0,0,0.06);
+  border-top: 1px solid #e5e9f1;
 }
 
-/* 小屏适配 */
 @media (max-width: 768px) {
-  .doc-container { flex-direction: column; gap: 24px; }
-  .doc-sidebar { width: 100%; }
-  .sidebar-sticky { position: static; }
-  .sidebar-nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
-  .sidebar-link { padding: 6px 10px; font-size: 13px; }
-  .feature-grid, .domain-grid { grid-template-columns: 1fr; }
+  .doc-container {
+    flex-direction: column;
+    gap: 24px;
+  }
+  .doc-sidebar {
+    width: 100%;
+  }
+  .sidebar-sticky {
+    position: static;
+  }
+  .sidebar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .sidebar-link {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .feature-grid {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 640px) {
-  .site-nav { gap: 16px; }
-  .nav-link { display: none; }
+  .site-nav {
+    gap: 14px;
+  }
+  .nav-link {
+    display: none;
+  }
 }
 </style>
