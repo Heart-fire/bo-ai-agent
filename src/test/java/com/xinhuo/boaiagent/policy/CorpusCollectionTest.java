@@ -112,6 +112,23 @@ class CorpusCollectionTest {
         assertTrue(new CorpusManifestValidator().validate(root, manifest).valid());
     }
 
+    @Test void scriptEmbeddedAttachmentLinksAreDownloadedAndValidated() throws Exception {
+        var fetcher = new OfficialCorpusFetcher((uri, max) -> {
+            if (uri.getPath().endsWith("notice.doc"))
+                return new OfficialCorpusFetcher.Response(200, "application/msword", null, bytes("合成附件"));
+            return new OfficialCorpusFetcher.Response(200, "text/html;charset=utf-8", null,
+                    bytes("<meta name='ArticleTitle' content='合成通知'><main id='mainText'><p>"
+                            + "脚本附件测试正文，长度超过最低限制，用于验证真实站点的隐藏附件提取。</p>"
+                            + "<script>var sp='<a href=\"./notice.doc\">附件</a>';</script></main>"));
+        }, 0);
+        Path manifest = fetcher.fetch(plan("script-attachment"), root);
+        var entry = CorpusFiles.JSON.readTree(Files.readString(manifest));
+        assertEquals(1, entry.path("links").size());
+        assertEquals("success", entry.path("links").get(0).path("download_status").asText());
+        assertEquals("application/msword", entry.path("links").get(0).path("content_type").asText());
+        assertTrue(new CorpusManifestValidator().validate(root, manifest).valid());
+    }
+
     @Test void imageOnlyBodyWaitsForOcrAndMetadataTitleWinsOverSiteTitle() throws Exception {
         assertThrows(HtmlPolicyParser.NeedsOcr.class, () -> new HtmlPolicyParser().parse(
                 bytes("<article><img src='interpretation.webp' title='不能当成正文'></article>"), URL, "article"));

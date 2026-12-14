@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /** 问答只读已完整发布的同空间向量。 */
-public final class CorpusVectorStore implements VectorStore {
+public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriever {
     private final PolicyCorpusRepository repository;
     private final PolicyCorpusRepository.Profile profile;
     private final Function<String, float[]> encoder;
@@ -26,6 +26,53 @@ public final class CorpusVectorStore implements VectorStore {
             throw new IllegalArgumentException("查询内容不能为空，数量为1至20");
         try { return repository.search(profile, encoder.apply(request.getQuery()), request.getTopK(), request.getSimilarityThreshold()); }
         catch (SQLException e) { throw new IllegalStateException("持久证据库查询失败", e); }
+    }
+
+    @Override public List<Document> hybridSearch(String originalQuestion, SearchRequest request) {
+        List<Document> semantic = similaritySearch(request);
+        try {
+            List<Document> keyword = repository.searchKeywords(profile, keywords(originalQuestion), request.getTopK());
+            var merged = new java.util.LinkedHashMap<String, Document>();
+            var scores = new java.util.HashMap<String, Double>();
+            for (List<Document> channel : List.of(semantic, keyword)) {
+                for (int rank = 0; rank < channel.size(); rank++) {
+                    Document document = channel.get(rank);
+                    merged.putIfAbsent(document.getId(), document);
+                    scores.merge(document.getId(), 1.0 / (60 + rank + 1), Double::sum);
+                }
+            }
+            List<Document> ranked = merged.values().stream()
+                    .sorted(java.util.Comparator.<Document>comparingDouble(document -> scores.get(document.getId())).reversed()
+                            .thenComparing(Document::getId))
+                    .limit(request.getTopK()).toList();
+            // 条件、材料等条款可能跨段，保留各段原始片段编号。
+            return repository.expandSections(profile, ranked, 60);
+        } catch (SQLException e) {
+            throw new IllegalStateException("政策混合检索失败", e);
+        }
+    }
+
+    private static String[] keywords(String question) {
+        var terms = new java.util.LinkedHashSet<String>();
+        String text = question == null ? "" : question;
+        var numbers = java.util.regex.Pattern.compile("[A-Za-z0-9]{2,}").matcher(text);
+        while (numbers.find() && terms.size() < 20) terms.add(numbers.group());
+        if (text.matches("(?s).*(旧|原政策|原办法|届满|续领|领过).*"))
+            terms.addAll(List.of("废止", "享受期", "过渡"));
+        if (text.matches("(?s).*(能申请|能领|符合|资格|条件).*"))
+            terms.addAll(List.of("适用", "对象", "条件", "户籍"));
+        if (text.matches("(?s).*(材料|携带|带什么).*")) terms.addAll(List.of("提交", "原件"));
+        var chinese = java.util.regex.Pattern.compile("[\\p{IsHan}]{2,}").matcher(text);
+        var ignored = java.util.Set.of("请问", "什么", "哪些", "我的", "这个", "现在", "可以", "需要", "已经", "是否", "一下");
+        while (chinese.find() && terms.size() < 96) {
+            String word = chinese.group();
+            if (word.length() <= 8 && !ignored.contains(word)) terms.add(word);
+            for (int offset = 0; offset < word.length() - 1 && terms.size() < 96; offset++) {
+                String pair = word.substring(offset, offset + 2);
+                if (!ignored.contains(pair)) terms.add(pair);
+            }
+        }
+        return terms.toArray(String[]::new);
     }
 
     @Override public void add(List<Document> documents) { throw new UnsupportedOperationException("请通过采集入库流程写入，避免丢失来源与版本"); }

@@ -79,6 +79,19 @@ class PolicyMainFlowTest {
         assertTrue(result.getLast().data().toString().contains("未找到足够依据"));
     }
 
+    @Test void followUpRetrievalUsesPriorUserFactsButConversationKeepsTheOriginalQuestion() {
+        VectorStore store = mock(VectorStore.class); QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("第二条 申请对象及条件")));
+        var memory = MessageWindowChatMemory.builder().build();
+        memory.add("follow-up", new org.springframework.ai.chat.messages.UserMessage("海淀区灵活就业补贴，我是女性，能申请吗？"));
+        var model = new RecordingModel("还需要补充户籍情况 [E1]");
+        new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6))
+                .streamAnswer("我37岁", "follow-up", model).blockLast();
+        verify(rewriter).doQueryRewrite(argThat(text -> text.contains("海淀区灵活就业补贴") && text.contains("我37岁")));
+        assertTrue(memory.get("follow-up").stream().anyMatch(message -> "我37岁".equals(message.getText())));
+        assertFalse(memory.get("follow-up").stream().anyMatch(message -> message.getText().contains("此前用户补充")));
+    }
+
     @Test void rewriteFailureFallsBackToOriginalQuestionButRetrievalFailureIsNotSilentlyIgnored() {
         VectorStore store = mock(VectorStore.class); QueryRewriter rewriter = mock(QueryRewriter.class);
         when(rewriter.doQueryRewrite("original")).thenThrow(new IllegalStateException("provider unavailable"));

@@ -99,6 +99,13 @@ public final class OfficialCorpusFetcher {
                             var assets = content.select("a[href]");
                             assets.addAll(html.select(".fujian a[href],.attachments a[href]"));
                             assets.addAll(content.select("img[src],img[data-src]"));
+                            // 部分政务站点把附件链接写在 document.write 脚本里。
+                            var scriptLinks = new java.util.ArrayList<String>();
+                            for (var script : html.select("script")) {
+                                var matcher = java.util.regex.Pattern.compile("(?i)(?:href|url)\\s*=\\s*[\\\"']([^\\\"']+\\.(?:pdf|docx?|xlsx?|zip)(?:[?#][^\\\"']*)?)[\\\"']")
+                                        .matcher(script.data());
+                                while (matcher.find()) scriptLinks.add(matcher.group(1));
+                            }
                             var related = entry.putArray("related_pages");
                             for (var anchor : html.select(".xgjd a[href],.xgzc a[href]")) {
                                 String url = anchor.absUrl("href");
@@ -108,6 +115,11 @@ public final class OfficialCorpusFetcher {
                                         .put("fetch_status", "not_requested");
                             }
                             var seen = new java.util.LinkedHashSet<String>();
+                            for (String scriptLink : scriptLinks) {
+                                var asset = html.createElement("a").attr("href", scriptLink).text("脚本附件");
+                                asset.setBaseUri(fetched.uri().toString());
+                                assets.add(asset);
+                            }
                             for (var anchor : assets) {
                                 boolean image = anchor.tagName().equals("img");
                                 String url = anchor.absUrl(image ? anchor.hasAttr("data-src") ? "data-src" : "src" : "href");

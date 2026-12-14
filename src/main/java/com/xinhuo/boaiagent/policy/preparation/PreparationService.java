@@ -32,7 +32,7 @@ public final class PreparationService {
     public PreparationRepository.Draft generate(String owner, PreparationModels.Request request, ChatModel model,
                                                  Runnable checkActive) throws Exception {
         checkActive.run();
-        var bundle = evidenceService.retrieve(request.query());
+        var bundle = evidenceService.retrieveForPreparation(request.query());
         checkActive.run();
         if (bundle.evidence().isEmpty()) {
             return repository.createDraft(owner, "NEEDS_EVIDENCE", new PreparationModels.Snapshot(request,
@@ -42,7 +42,7 @@ public final class PreparationService {
         String response = ChatClient.builder(model).build().prompt()
                 .system(skill + "\n仅输出JSON对象，禁止Markdown围栏。最多30项材料、10个追问和10条提醒。"
                         + "无条件材料的condition为空字符串。quote必须原样出现在引用证据中。"
-                        + "证据不足或申请条件不足时，返回questions，不得把假设写成事实。")
+                        + "仅在缺少申请人条件时返回questions。证据缺口写入warnings，不得把假设写成事实。")
                 .user(CorpusFiles.JSON.writeValueAsString(Map.of("request", request, "evidence", bundle.evidence())))
                 .call().content();
         checkActive.run();

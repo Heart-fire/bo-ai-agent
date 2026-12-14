@@ -175,6 +175,7 @@ public final class PolicyCorpusRepository {
                     SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
                            COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
                            s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                           s.manifest_entry->>'published_at_raw' AS published_at,
                            1-(e.embedding <=> ?::vector) AS score
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -195,6 +196,7 @@ public final class PolicyCorpusRepository {
                         metadata.put("source_url", result.getString("url")); metadata.put("profile_id", profile.id());
                         metadata.put("capture_id", result.getString("capture_id"));
                         metadata.put("raw_path", result.getString("raw_path")); metadata.put("raw_sha256", result.getString("raw_sha256"));
+                        metadata.put("published_at", java.util.Objects.toString(result.getString("published_at"), ""));
                         metadata.put("validity_status", "UNKNOWN"); metadata.put("score", result.getDouble("score"));
                         documents.add(Document.builder().id(result.getString("id")).text(result.getString("text")).metadata(metadata).build());
                     }
@@ -202,6 +204,75 @@ public final class PolicyCorpusRepository {
                 return documents;
             }
         }
+    }
+
+    public List<Document> searchKeywords(Profile profile, String[] terms, int limit) throws SQLException {
+        if (terms.length == 0) return List.of();
+        try (var connection = connections.open(); var statement = connection.prepareStatement("""
+                SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
+                       COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
+                       s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                       s.manifest_entry->>'published_at_raw' AS published_at,
+                       (SELECT count(*) FROM unnest(?::text[]) term WHERE strpos(lower(c.text),lower(term))>0) AS hits
+                FROM policy_corpus.t_document_index i
+                JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
+                JOIN policy_corpus.t_policy_chunk c ON c.version_id=i.version_id
+                JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                WHERE i.profile_id=?
+                ORDER BY hits DESC,c.id LIMIT ?
+                """)) {
+            statement.setArray(1, connection.createArrayOf("text", terms));
+            statement.setString(2, profile.id()); statement.setInt(3, limit);
+            List<Document> documents = new ArrayList<>();
+            try (var result = statement.executeQuery()) {
+                while (result.next()) if (result.getInt("hits") > 0) documents.add(evidenceDocument(result, profile));
+            }
+            return documents;
+        }
+    }
+
+    public List<Document> expandSections(Profile profile, List<Document> ranked, int maximum) throws SQLException {
+        var expanded = new LinkedHashMap<String, Document>();
+        ranked.forEach(document -> expanded.put(document.getId(), document));
+        try (var connection = connections.open(); var statement = connection.prepareStatement("""
+                SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
+                       COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
+                       s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                       s.manifest_entry->>'published_at_raw' AS published_at
+                FROM policy_corpus.t_document_index i
+                JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
+                JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                JOIN policy_corpus.t_policy_chunk seed ON seed.version_id=i.version_id AND seed.id=?
+                JOIN policy_corpus.t_policy_chunk c ON c.version_id=seed.version_id
+                WHERE i.profile_id=? AND c.ordinal>=COALESCE(
+                    (SELECT max(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
+                     AND h.ordinal<=seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal)
+                  AND c.ordinal<COALESCE(
+                    (SELECT min(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
+                     AND h.ordinal>seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal+1)
+                ORDER BY c.ordinal LIMIT 12
+                """)) {
+            for (Document document : ranked) {
+                statement.setObject(1, UUID.fromString(document.getId())); statement.setString(2, profile.id());
+                try (var result = statement.executeQuery()) {
+                    while (result.next() && expanded.size() < maximum) {
+                        Document sibling = evidenceDocument(result, profile);
+                        expanded.putIfAbsent(sibling.getId(), sibling);
+                    }
+                }
+            }
+        }
+        return List.copyOf(expanded.values());
+    }
+
+    private static Document evidenceDocument(java.sql.ResultSet result, Profile profile) throws SQLException {
+        var metadata = new LinkedHashMap<String, Object>();
+        for (String field : List.of("version_id", "location", "title", "document_id", "capture_id", "raw_path", "raw_sha256"))
+            metadata.put(field, result.getString(field));
+        metadata.put("source_url", result.getString("url")); metadata.put("profile_id", profile.id());
+        metadata.put("published_at", java.util.Objects.toString(result.getString("published_at"), ""));
+        metadata.put("validity_status", "UNKNOWN");
+        return Document.builder().id(result.getString("id")).text(result.getString("text")).metadata(metadata).build();
     }
 
     public static String embeddingText(String title, String text) { return title + "\n" + text; }

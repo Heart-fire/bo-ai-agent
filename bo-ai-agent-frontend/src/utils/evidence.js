@@ -34,3 +34,17 @@ export function answerWithSources(text, sources) {
   return `${text}\n\n依据资料：\n${items.map(source =>
     `[${source.id}] ${source.title}\n${source.url || '官方链接待补'}${source.text ? `\n原文：${source.text}` : ''}`).join('\n\n')}`
 }
+
+// 来源面板只展示正文实际引用的片段。
+export function citedSources(text = '', sources = []) {
+  const ids = new Set()
+  for (const match of text.matchAll(/\[(E\d+(?:\s*[-–—、,，]\s*E?\d+)*)\]/g)) {
+    const range = match[1].match(/^E(\d+)\s*[-–—]\s*E?(\d+)$/)
+    if (range) {
+      const start = Number(range[1]), end = Number(range[2])
+      if (end >= start && end - start <= 20)
+        for (let number = start; number <= end; number++) ids.add(`E${number}`)
+    } else for (const id of match[1].split(/\s*[、,，]\s*/)) ids.add(id.startsWith('E') ? id : `E${id}`)
+  }
+  return evidenceSources(sources).filter(source => ids.has(source.id))
+}

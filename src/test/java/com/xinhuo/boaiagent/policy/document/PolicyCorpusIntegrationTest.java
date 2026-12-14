@@ -208,4 +208,20 @@ class PolicyCorpusIntegrationTest {
                     verifyNoInteractions(model);
                 });
     }
+
+    @Test void keywordRetrievalFindsTransitionBelowVectorThresholdAndExpandsOnlyItsPublishedArticle() throws Exception {
+        Path manifest = manifest("hybrid", "2026-12-14T10:00:00+08:00",
+                "第五条 线下申领：</p><p>应提交示例材料甲。</p><p>第十三条 旧办法废止，原享受期未满继续至期满。");
+        index(manifest);
+        var store = new CorpusVectorStore(repository, PROFILE, text -> new float[]{0, 1, 0});
+        assertTrue(store.similaritySearch(SearchRequest.builder().query("旧办法").topK(3).similarityThreshold(0.6).build()).isEmpty());
+        var documents = store.hybridSearch("旧办法还能继续领取吗", SearchRequest.builder().query("旧办法").topK(3).similarityThreshold(0.6).build());
+        assertTrue(documents.stream().anyMatch(document -> document.getText().contains("原享受期未满")));
+        var material = repository.searchKeywords(PROFILE, new String[]{"第五条"}, 1);
+        var expanded = repository.expandSections(PROFILE, material, 12);
+        assertTrue(expanded.stream().anyMatch(document -> document.getText().contains("示例材料甲")));
+        assertFalse(expanded.stream().anyMatch(document -> document.getText().contains("第十三条")));
+        index(manifest("hybrid-new", "2026-12-15T10:00:00+08:00", "新版本已替换旧内容，此处仅用于验证发布指针隔离。"));
+        assertTrue(repository.searchKeywords(PROFILE, new String[]{"原享受期未满"}, 3).isEmpty());
+    }
 }

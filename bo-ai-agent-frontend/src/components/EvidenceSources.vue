@@ -8,6 +8,7 @@
         <span v-else>{{ source.title }}</span>
       </div>
       <p class="source-meta">{{ source.site }} · {{ source.label }}</p>
+      <p v-if="source.publishedAt" class="source-meta">网页标注发布日期：{{ source.publishedAt }}</p>
       <blockquote v-if="source.text" class="source-excerpt">{{ source.text }}</blockquote>
       <p v-else class="source-meta">本次响应未包含原文摘录，可打开来源核对。</p>
       <details class="source-trace">

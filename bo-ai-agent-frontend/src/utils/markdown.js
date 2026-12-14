@@ -2,6 +2,23 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { evidenceSources, webUrl } from './evidence.js'
 
+// 中文标点紧邻粗体时也能正常渲染，代码块仍由Markdown解析器处理。
+marked.use({ extensions: [{
+  name: 'cjkStrong', level: 'inline',
+  start(text) { return text.indexOf('**') },
+  tokenizer(text) {
+    const match = /^\*\*([^\n*]+)\*\*/.exec(text)
+    if (match) return { type: 'strong', raw: match[0], text: match[1], tokens: this.lexer.inlineTokens(match[1]) }
+  }
+}, {
+  name: 'policyHeading', level: 'block',
+  start(text) { return text.match(/^ {0,3}#{1,6}[^\s#]/m)?.index },
+  tokenizer(text) {
+    const match = /^ {0,3}(#{1,6})([^\s#][^\n]*)(?:\n|$)/.exec(text)
+    if (match) return { type: 'heading', raw: match[0], depth: match[1].length, text: match[2], tokens: this.lexer.inlineTokens(match[2]) }
+  }
+}] })
+
 export function renderAnswer(text, sources = [], prefix = 'answer') {
   const template = document.createElement('template')
   template.innerHTML = DOMPurify.sanitize(marked.parse(text || '', { breaks: true, gfm: true }), {
@@ -51,6 +68,8 @@ export function renderAnswer(text, sources = [], prefix = 'answer') {
         link.className = 'evidence-citation'
         link.href = `#${prefix}-${source.id}`
         link.dataset.evidenceTarget = `${prefix}-${source.id}`
+        link.dataset.evidenceId = source.id
+        link.title = `查看原文：${source.title}`
         link.textContent = `[${source.number}]`
         link.setAttribute('aria-label', `查看依据 ${source.number}：${source.title}`)
         replacement.append(link)
@@ -61,6 +80,12 @@ export function renderAnswer(text, sources = [], prefix = 'answer') {
     }
     replacement.append(node.textContent.slice(offset))
     node.replaceWith(replacement)
+  }
+  for (const table of template.content.querySelectorAll('table')) {
+    const wrapper = document.createElement('div')
+    wrapper.className = 'table-scroll'
+    table.replaceWith(wrapper)
+    wrapper.append(table)
   }
   return template.innerHTML
 }

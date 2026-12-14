@@ -23,7 +23,6 @@
         </div>
       </div>
       <div class="top-bar-right">
-        <button class="nav-btn" :aria-expanded="preparationOpen" @click="preparationOpen = !preparationOpen">{{ preparationOpen ? '返回问答' : '办事准备' }}</button>
         <button class="nav-btn" @click="handleNewChat">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -39,8 +38,6 @@
     <div class="messages-scroll" ref="scrollContainer" @scroll="handleScroll">
       <div class="messages-inner">
 
-        <PreparationWorkspace v-if="preparationOpen" :model="selectedModel" />
-        <template v-else>
         <!-- 空状态 -->
         <div v-if="messages.length === 0" class="empty-state">
           <div class="empty-icon">
@@ -73,7 +70,7 @@
             <div class="ai-body">
               <!-- 有内容：渲染 Markdown -->
               <div class="ai-bubble" v-if="msg.content">
-                <div class="markdown-body" @click="followEvidence" v-html="renderAnswer(msg.content, msg.sources, `answer-${index}`)"></div>
+                <div class="markdown-body" @click="openCitation($event, msg, index)" v-html="renderAnswer(msg.content, msg.sources, `answer-${index}`)"></div>
                 <span
                   v-if="connectionStatus === 'connecting' && index === messages.length - 1"
                   class="typing-cursor"
@@ -87,7 +84,9 @@
               </div>
               <p v-if="msg.error" class="message-error" role="alert">{{ msg.error }}</p>
               <p v-if="msg.stopped" class="message-status" role="status">已停止生成，以上为已收到的内容。</p>
-              <EvidenceSources :sources="msg.sources" :prefix="`answer-${index}`" />
+              <button v-if="citedSources(msg.content, msg.sources).length" class="sources-toggle" @click="showSources(msg, index)">
+                查看 {{ citedSources(msg.content, msg.sources).length }} 条引用原文 <span aria-hidden="true">↗</span>
+              </button>
               <!-- 复制按钮（hover 显示） -->
               <div
                 class="action-bar"
@@ -110,17 +109,17 @@
         </div>
 
         <div ref="messagesEnd"></div>
-        </template>
       </div>
     </div>
 
     <!-- 滚动到底部按钮 -->
-    <button v-if="showScrollDown && !preparationOpen" class="scroll-down-btn" aria-label="回到最新消息" @click="scrollToBottom">
+    <button v-if="showScrollDown" class="scroll-down-btn" aria-label="回到最新消息" @click="scrollToBottom">
       <img src="@/assets/home-send.png" width="18" height="18" alt="发送" />
     </button>
 
     <!-- 输入区域 -->
-    <div v-if="!preparationOpen" class="input-area">
+    <EvidencePanel :sources="panelSources" :prefix="panelPrefix" :active-id="activeSource" :open="sourcesOpen" @close="sourcesOpen = false" />
+    <div class="input-area">
       <div class="input-container">
         <div class="input-box" :class="{ focused: isInputFocused }">
           <textarea
@@ -198,10 +197,9 @@ import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHead } from '@vueuse/head'
 import { chatWithPolicyApp, getPersistentChatId } from '../api'
-import PreparationWorkspace from '../components/PreparationWorkspace.vue'
-import EvidenceSources from '../components/EvidenceSources.vue'
-import { renderAnswer, followEvidence } from '../utils/markdown.js'
-import { answerWithSources } from '../utils/evidence.js'
+import EvidencePanel from '../components/EvidencePanel.vue'
+import { renderAnswer } from '../utils/markdown.js'
+import { answerWithSources, citedSources } from '../utils/evidence.js'
 
 useHead({
   title: '政策问答 - 北京政策智能助手平台',
@@ -212,6 +210,24 @@ useHead({
 })
 
 const router = useRouter()
+const sourcesOpen = ref(false)
+const panelSources = ref([])
+const panelPrefix = ref('answer')
+const activeSource = ref('')
+
+function showSources(message, index, id = '') {
+  panelSources.value = citedSources(message.content, message.sources)
+  panelPrefix.value = `answer-${index}`
+  activeSource.value = id || panelSources.value[0]?.id || ''
+  sourcesOpen.value = true
+}
+
+function openCitation(event, message, index) {
+  const link = event.target.closest('a[data-evidence-target]')
+  if (!link) return
+  event.preventDefault()
+  showSources(message, index, link.dataset.evidenceId)
+}
 
 // ── 状态 ──────────────────────────────────────────────────
 const messages        = ref([])
@@ -222,7 +238,6 @@ const isInputFocused  = ref(false)
 const copiedIndex     = ref(-1)
 const showScrollDown  = ref(false)
 const selectedModel   = ref('') // 从首页传过来的模型选择
-const preparationOpen = ref(false)
 
 const scrollContainer = ref(null)
 const messagesEnd     = ref(null)
@@ -360,7 +375,7 @@ const handleNewChat = () => {
   if (eventSource) eventSource.close()
   messages.value = []
   connectionStatus.value = 'disconnected'
-  preparationOpen.value = false
+  sourcesOpen.value = false
   sessionStorage.removeItem('chatId')
   chatId.value = getPersistentChatId()
   addMessage('您好！我会根据已收录的资料回答，并附上可核查的原文依据。请说明要了解的事项和地区。', false)
@@ -368,7 +383,7 @@ const handleNewChat = () => {
 
 // 新内容到达时跟随到底部，向上阅读时不抢滚动。
 watch(() => messages.value.at(-1)?.content, () => {
-  if (!showScrollDown.value && !preparationOpen.value)
+  if (!showScrollDown.value)
     nextTick(() => Array.from(scrollContainer.value?.querySelectorAll('.ai-bubble') || []).at(-1)?.scrollIntoView({ block: 'end' }))
 })
 
@@ -402,6 +417,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.sources-toggle { margin-top: 18px; border: 1px solid #dce5df; border-radius: 8px; padding: 8px 12px; color: #315c42; background: #f7faf8; font-size: 12px; cursor: pointer; }
+.sources-toggle:hover { background: #eaf2ed; }
+.sources-toggle:focus-visible { outline: 2px solid #527c59; outline-offset: 3px; }
+.markdown-body :deep(.table-scroll) { width: 100%; overflow-x: auto; margin: 18px 0; }
 /* ── 容器 ── */
 .chat-page {
   display: flex;

@@ -4,7 +4,7 @@
       <div><span class="eyebrow">从查证到准备</span><h2 id="preparation-title">我的办事准备</h2></div>
       <button type="button" class="quiet" :disabled="busy || loading" @click="refreshTasks">刷新任务</button>
     </header>
-    <p class="workspace-note">清单先核对、再保存。这里只记录个人准备进度，不向官方提交申请。</p>
+    <p class="workspace-note">政策问题直接在问答页解决；这里仅在你需要时保存个人材料进度，不向官方提交申请。</p>
 
     <form class="preparation-form" @submit.prevent="generate">
       <label>办理事项<input v-model.trim="form.matter" maxlength="200" required placeholder="例如：灵活就业社会保险补贴" /></label>
