@@ -148,12 +148,13 @@ class PolicyMainFlowTest {
         var model = new RecordingModel("关于测试事项的通知（草稿）");
         var memory = MessageWindowChatMemory.builder().build();
         var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
-        var events = app.streamWriting("请写一篇公文，主题是测试", "writing-chat", model, memory).collectList().block();
+        var events = app.streamWriting("请写一篇公文，主题是测试", "writing-chat", model, memory, null, "通知").collectList().block();
         assertNotNull(events);
         assertEquals("关于测试事项的通知（草稿）", events.getLast().data());
         verifyNoInteractions(store, rewriter);
         var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
         assertTrue(system.contains("公文写作"));
+        assertTrue(system.contains("本次指定文种/场景：通知"));
         assertFalse(system.contains("webSearchAdvanced"));
         assertFalse(system.contains("doTerminate"));
     }

@@ -82,7 +82,7 @@ export const chatWithResearchAgent = (message, model, conversationId) => {
 }
 
 // 公文写作模式（基于写作 Skill）
-export const chatWithWriting = (message, model, conversationId) => {
+export const chatWithWriting = (message, model, conversationId, writingType) => {
   let chatId = conversationId || sessionStorage.getItem('writingChatId')
   if (!chatId) {
     chatId = crypto.randomUUID()
@@ -90,6 +90,7 @@ export const chatWithWriting = (message, model, conversationId) => {
   }
   const params = { message, chatId }
   if (model) params.model = model
+  if (writingType) params.writingType = writingType
   return connectSSE('/ai/writing/chat/sse', params)
 }
 
@@ -138,6 +139,10 @@ export const logoutAccount = () =>
 export const getAvailableModels = () =>
   request.get('/ai/models').then((r) => r.data)
 
+// 写作类型清单（按文种/场景）
+export const getWritingTypes = () =>
+  request.get('/ai/writing/types').then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -148,5 +153,6 @@ export default {
   loginAccount,
   registerAccount,
   logoutAccount,
-  getAvailableModels
+  getAvailableModels,
+  getWritingTypes
 }

@@ -77,9 +77,18 @@ public class PolicyApp {
 
     public Flux<StreamEvent> streamWriting(String question, String conversationId, ChatModel model,
                                            ChatMemory memory, ChatOptions options) {
+        return streamWriting(question, conversationId, model, memory, options, null);
+    }
+
+    public Flux<StreamEvent> streamWriting(String question, String conversationId, ChatModel model,
+                                           ChatMemory memory, ChatOptions options, String writingType) {
         return Flux.defer(() -> {
             ChatClient client = client(model, memory, WRITING_SKILL);
-            String system = WRITING_SKILL + "\n本次请求日期（北京时间）：" + today()
+            String typeLine = writingType == null || writingType.isBlank()
+                    ? ""
+                    : "\n本次指定文种/场景：" + writingType + "。请严格按该文种规范起草。";
+            String system = WRITING_SKILL + typeLine
+                    + "\n本次请求日期（北京时间）：" + today()
                     + "\n本次未检索知识库证据；除用户提供的信息外，政策条款、数据、单位和文号不得编造，缺失项用【待补】标注。";
             var spec = client.prompt()
                     .system(system)

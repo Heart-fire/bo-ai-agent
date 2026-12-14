@@ -4,7 +4,7 @@
     class="evidence-sources"
     aria-label="本次回答的依据资料"
   >
-    <p class="sources-heading">
+    <p v-if="showHeading" class="sources-heading">
       依据资料 <span>{{ items.length }} 条原文摘录</span>
     </p>
     <article
@@ -21,11 +21,15 @@
           :href="source.url"
           target="_blank"
           rel="noopener noreferrer"
-          >{{ source.title }} <span aria-hidden="true">↗</span></a
+          >{{ source.title }} <span class="external-mark" aria-hidden="true">↗</span></a
         >
         <span v-else>{{ source.title }}</span>
       </div>
-      <p class="source-meta">{{ source.site }} · {{ source.label }}</p>
+      <p class="source-meta">
+        <span>{{ source.site }}</span>
+        <span class="meta-dot" aria-hidden="true">·</span>
+        <span>{{ source.label }}</span>
+      </p>
       <p v-if="source.publishedAt" class="source-meta">
         网页标注发布日期：{{ source.publishedAt }}
       </p>
@@ -53,7 +57,8 @@ import { computed } from 'vue'
 import { evidenceSources } from '../utils/evidence.js'
 const props = defineProps({
   sources: { type: Array, default: () => [] },
-  prefix: { type: String, required: true }
+  prefix: { type: String, required: true },
+  showHeading: { type: Boolean, default: true }
 })
 const items = computed(() => evidenceSources(props.sources))
 const traceFields = [
@@ -84,78 +89,109 @@ const traceFields = [
   margin-left: 8px;
 }
 .source-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background: #ffffff;
-  padding: 14px;
+  border: 1px solid #e5e9f1;
+  border-radius: 12px;
+  background: #fff;
+  padding: 16px 18px;
   margin-top: 9px;
   scroll-margin-block: 20px;
   overflow-wrap: anywhere;
 }
+.source-card:first-child {
+  margin-top: 0;
+}
 .source-card:focus {
   outline: 2px solid #60a5fa;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 .source-heading {
   display: flex;
-  align-items: baseline;
-  gap: 9px;
-  color: #334155;
+  align-items: flex-start;
+  gap: 8px;
+  color: #1e293b;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .source-number {
-  background: #eef2f8;
-  color: #2563eb;
-  border-radius: 4px;
-  padding: 0 6px;
   flex-shrink: 0;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #eef4ff;
+  color: #2563eb;
   font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
 }
-a {
+.source-heading a {
   color: #2563eb;
 }
-a:hover {
+.source-heading a:hover {
   text-decoration: underline;
 }
-a:focus-visible,
-summary:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 3px;
+.external-mark {
+  font-size: 12px;
+  font-weight: 400;
 }
 .source-meta {
-  font-size: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
   color: #64748b;
-  margin-top: 7px;
+  margin-top: 8px;
   line-height: 1.6;
+}
+.meta-dot {
+  color: #cbd5e1;
 }
 .source-excerpt {
   white-space: pre-wrap;
-  border-left: 2px solid #dbe2ea;
-  padding-left: 10px;
-  margin: 10px 0;
-  line-height: 1.8;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid #93b4f5;
+  border-radius: 0 8px 8px 0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.85;
   max-height: 220px;
   overflow-y: auto;
 }
 .source-trace {
-  border-top: 1px solid #e5e9f1;
-  margin-top: 10px;
-  padding-top: 8px;
-  font-size: 11px;
+  border-top: 1px solid #eef2f7;
+  margin-top: 12px;
+  padding-top: 10px;
+  font-size: 12px;
   color: #64748b;
 }
 summary {
   cursor: pointer;
   width: fit-content;
+  line-height: 1.6;
+}
+summary:hover {
+  color: #2563eb;
 }
 dl {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 7px 8px;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 7px 10px;
   margin-top: 10px;
+}
+dt {
+  color: #94a3b8;
 }
 dd {
   margin: 0;
+  color: #475569;
+  word-break: break-all;
+}
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
 }
 </style>
