@@ -2,6 +2,7 @@ package com.xinhuo.boaiagent.controller;
 
 import com.xinhuo.boaiagent.app.PolicyApp;
 import com.xinhuo.boaiagent.config.ChatModelRegistry;
+import com.xinhuo.boaiagent.config.WritingTypeCatalog;
 import com.xinhuo.boaiagent.policy.conversation.GuestChatMemory;
 import com.xinhuo.boaiagent.policy.conversation.GuestConversationIdentity;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,18 +39,23 @@ public class PolicyController {
     private final PolicyApp policyApp;
     private final SseRunCoordinator runs;
     private final ChatModelRegistry modelRegistry;
+    private final WritingTypeCatalog writingTypeCatalog;
     private final InputGuard guard;
     private final GuestChatMemory guestMemory = new GuestChatMemory();
 
     public PolicyController(PolicyApp policyApp, SseRunCoordinator runs,
-                            ChatModelRegistry modelRegistry,
+                            ChatModelRegistry modelRegistry, WritingTypeCatalog writingTypeCatalog,
                             @Qualifier("inputGuard") ObjectProvider<InputGuard> guard) {
         this.policyApp = policyApp; this.runs = runs;
-        this.modelRegistry = modelRegistry; this.guard = guard.getIfAvailable();
+        this.modelRegistry = modelRegistry; this.writingTypeCatalog = writingTypeCatalog;
+        this.guard = guard.getIfAvailable();
     }
 
     @GetMapping("/models")
     public ChatModelRegistry.View models() { return modelRegistry.view(); }
+
+    @GetMapping("/writing/types")
+    public java.util.List<WritingTypeCatalog.TypeView> writingTypes() { return writingTypeCatalog.list(); }
 
     @GetMapping(value = "/policy_app/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, HttpServletRequest request) {
@@ -78,16 +84,25 @@ public class PolicyController {
     }
 
     @GetMapping(value = "/writing/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter doChatWithWriting(String message, String model, String chatId, HttpServletRequest request) {
+    public SseEmitter doChatWithWriting(String message, String model, String chatId, String writingType,
+                                        HttpServletRequest request) {
         validateMessage(message);
         var selected = resolveModel(model);
+        String typeLabel = resolveWritingType(writingType);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
         return runs.open(conversation, Duration.ofMinutes(3), context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamWriting(message, conversation, selected.chatModel(), guestMemory, selected.options())
+            policyApp.streamWriting(message, conversation, selected.chatModel(), guestMemory, selected.options(), typeLabel)
                     .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
             return "COMPLETED";
         });
+    }
+
+    private String resolveWritingType(String writingType) {
+        if (writingType == null || writingType.isBlank()) return null;
+        return writingTypeCatalog.find(writingType)
+                .map(WritingTypeCatalog.TypeView::label)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "所选写作类型不存在"));
     }
 
     private boolean blocked(String message, SseRunCoordinator.RunContext context) {

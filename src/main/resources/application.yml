@@ -51,6 +51,29 @@ policy:
           - id: deepseek-flash
             label: deepseek-flash
             description: 适合深度思考
+  writing:
+    types:
+      - id: general
+        label: 通用公文
+        description: 自动判断文种并起草
+      - id: notice
+        label: 通知
+        description: 发布事项、安排工作
+      - id: request
+        label: 请示
+        description: 向上级请求指示或批准
+      - id: report
+        label: 报告
+        description: 汇报工作、反映情况
+      - id: letter
+        label: 函
+        description: 商洽、询问或答复事项
+      - id: minutes
+        label: 会议纪要
+        description: 记录会议议定事项
+      - id: speech
+        label: 讲话稿
+        description: 会议发言、致辞
   corpus:
     embedding:
       profile-id: ${POLICY_EMBEDDING_PROFILE:dashscope-v4-1024-title-v1}

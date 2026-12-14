@@ -216,6 +216,41 @@
         ↓
       </button>
       <div class="composer-area">
+        <div
+          v-if="selectedMode === 'writing' && writingTypePanelOpen"
+          class="writing-types-panel"
+          role="dialog"
+          aria-label="选择写作类型"
+        >
+          <div class="writing-types-head">
+            <span>选择写作类型</span>
+            <button
+              type="button"
+              class="writing-types-close"
+              aria-label="关闭写作类型选择"
+              @click="writingTypePanelOpen = false"
+            >
+              ×
+            </button>
+          </div>
+          <div class="writing-types-list">
+            <button
+              v-for="type in writingTypes"
+              :key="type.id"
+              type="button"
+              class="writing-type-card"
+              :class="{ active: writingType === type.id }"
+              :aria-pressed="writingType === type.id"
+              @click="pickWritingType(type)"
+            >
+              <span class="writing-type-icon" aria-hidden="true">{{
+                writingTypeIcon(type.id)
+              }}</span>
+              <strong>{{ type.label }}</strong>
+              <small>{{ type.description }}</small>
+            </button>
+          </div>
+        </div>
         <form
           class="composer"
           :class="{ focused: isInputFocused }"
@@ -327,13 +362,33 @@
                   </template>
                 </div>
               </div>
+              <div v-if="selectedMode === 'writing'" class="writing-chip">
+                <button
+                  type="button"
+                  class="writing-chip-label"
+                  aria-label="选择写作类型"
+                  @click="writingTypePanelOpen = !writingTypePanelOpen"
+                >
+                  <span aria-hidden="true">✎</span> 写作
+                  <span v-if="writingTypeLabel" class="writing-chip-type"
+                    >· {{ writingTypeLabel }}</span
+                  >
+                </button>
+                <button
+                  type="button"
+                  class="writing-chip-close"
+                  aria-label="退出写作模式"
+                  @click="clearWriting"
+                >
+                  ×
+                </button>
+              </div>
               <button
+                v-else
                 type="button"
                 class="skill-button"
-                :class="{ active: selectedMode === 'writing' }"
-                :aria-pressed="selectedMode === 'writing'"
                 :disabled="connectionStatus === 'connecting'"
-                @click="selectMode('writing')"
+                @click="openWriting"
               >
                 <span aria-hidden="true">✎</span> 写作
               </button>
@@ -499,6 +554,7 @@ import {
   chatWithWriting,
   getCurrentUser,
   getAvailableModels,
+  getWritingTypes,
   loginAccount,
   registerAccount,
   logoutAccount
@@ -572,6 +628,46 @@ const modePickerRef = ref(null)
 const currentMode = computed(() =>
   [...chatModes, writingMode].find((mode) => mode.value === selectedMode.value) || chatModes[0]
 )
+const fallbackWritingTypes = [
+  { id: 'general', label: '通用公文', description: '自动判断文种并起草' },
+  { id: 'notice', label: '通知', description: '发布事项、安排工作' },
+  { id: 'request', label: '请示', description: '向上级请求指示或批准' },
+  { id: 'report', label: '报告', description: '汇报工作、反映情况' },
+  { id: 'letter', label: '函', description: '商洽、询问或答复事项' },
+  { id: 'minutes', label: '会议纪要', description: '记录会议议定事项' },
+  { id: 'speech', label: '讲话稿', description: '会议发言、致辞' }
+]
+const writingTypes = ref(fallbackWritingTypes)
+const writingType = ref('')
+const writingTypePanelOpen = ref(false)
+const modeBeforeWriting = ref('qa')
+const writingTypeLabel = computed(() => {
+  const found = writingTypes.value.find((item) => item.id === writingType.value)
+  return found?.label || ''
+})
+const writingTypeIcons = {
+  general: '✎',
+  notice: '▤',
+  request: '↑',
+  report: '▦',
+  letter: '✉',
+  minutes: '☰',
+  speech: '◉'
+}
+
+function writingTypeIcon(id) {
+  return writingTypeIcons[id] || '✎'
+}
+
+async function loadWritingTypes() {
+  try {
+    const data = await getWritingTypes()
+    if (Array.isArray(data) && data.length) writingTypes.value = data
+  } catch {
+    /* 接口不可用时保留内置写作类型 */
+  }
+}
+
 const currentModelLabel = computed(() => {
   for (const provider of modelCatalog.value.providers || []) {
     const found = (provider.models || []).find((item) => item.id === selectedModel.value)
@@ -605,7 +701,9 @@ const modeHint = computed(() =>
 )
 const composerPlaceholder = computed(() =>
   selectedMode.value === 'writing'
-    ? '请描述要写的公文主题、文种和要点，例如：请写一篇关于……的通知…'
+    ? writingTypeLabel.value
+      ? `请输入公文主题和要点，将按「${writingTypeLabel.value}」规范起草…`
+      : '请描述要写的公文主题、文种和要点，例如：请写一篇关于……的通知…'
     : selectedMode.value === 'research'
       ? '想深入分析什么政策问题？基于已入库政策资料回答…'
       : '想了解什么政策？可以直接问，也可以接着追问…'
@@ -725,6 +823,8 @@ function selectMode(mode) {
     modeMenuOpen.value = false
     modelSubmenuOpen.value = false
   } else {
+    writingTypePanelOpen.value = false
+    writingType.value = ''
     // 先选模式，再展开模型面板
     modelSubmenuOpen.value = true
   }
@@ -739,6 +839,35 @@ function selectModel(value) {
   }
   modeMenuOpen.value = false
   modelSubmenuOpen.value = false
+}
+
+function openWriting() {
+  if (connectionStatus.value === 'connecting') return
+  if (selectedMode.value !== 'writing') {
+    modeBeforeWriting.value = selectedMode.value
+    selectedMode.value = 'writing'
+    writingType.value = ''
+  }
+  modeMenuOpen.value = false
+  modelSubmenuOpen.value = false
+  writingTypePanelOpen.value = true
+  sidebarOpen.value = false
+}
+
+function pickWritingType(type) {
+  writingType.value = type.id
+  selectedMode.value = 'writing'
+  writingTypePanelOpen.value = false
+  nextTick(() => textareaRef.value?.focus())
+}
+
+function clearWriting() {
+  writingTypePanelOpen.value = false
+  writingType.value = ''
+  selectedMode.value =
+    modeBeforeWriting.value === 'research' && !authUser.value
+      ? 'qa'
+      : modeBeforeWriting.value || 'qa'
 }
 
 function toggleModeMenu() {
@@ -914,7 +1043,7 @@ const sendMessage = (repeat = false) => {
     requestMode === 'research'
       ? chatWithResearchAgent(text, selectedModel.value || undefined, chatId.value)
       : requestMode === 'writing'
-        ? chatWithWriting(text, selectedModel.value || undefined, chatId.value)
+        ? chatWithWriting(text, selectedModel.value || undefined, chatId.value, writingType.value || undefined)
         : chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
   eventSource = stream
   const isCurrent = () =>
@@ -1106,6 +1235,7 @@ onMounted(() => {
   chatId.value = crypto.randomUUID()
   loadCurrentUser()
   loadModels()
+  loadWritingTypes()
   document.addEventListener('click', handleDocumentClick)
   // 只清理旧版游客记录，其他业务存储保持原样。
   try {
@@ -1392,6 +1522,104 @@ onBeforeUnmount(() => {
   opacity: 0.6;
   cursor: default;
 }
+.writing-types-panel {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid #e5e9f1;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px #0f172a0d;
+}
+.writing-types-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #64748b;
+}
+.writing-types-close {
+  background: transparent;
+  color: #94a3b8;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.writing-types-close:hover {
+  color: #1e293b;
+}
+.writing-types-list {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.writing-type-card {
+  flex: 0 0 178px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px;
+  border-radius: 12px;
+  border: 1px solid #e5e9f1 !important;
+  background: #fff;
+  text-align: left;
+}
+.writing-type-card:hover,
+.writing-type-card.active {
+  border-color: #2563eb !important;
+  background: #f5f8ff;
+}
+.writing-type-icon {
+  color: #2563eb;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.writing-type-card strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.writing-type-card small {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.5;
+}
+.writing-chip {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 8px;
+  background: #eaf1ff;
+  color: #2563eb;
+  border: 1px solid #c7d7f5;
+}
+.writing-chip-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 2px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+.writing-chip-type {
+  color: #475569;
+  font-size: 11px;
+}
+.writing-chip-close {
+  background: transparent;
+  color: #64748b;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.writing-chip-close:hover {
+  color: #dc2626;
+}
 .mode-hint {
   font-size: 10px;
   color: #94a3b8;
@@ -1409,6 +1637,13 @@ onBeforeUnmount(() => {
   .model-subpanel {
     width: 100%;
     max-height: 42vh;
+  }
+  .writing-types-panel {
+    padding: 12px;
+    border-radius: 12px;
+  }
+  .writing-type-card {
+    flex-basis: 150px;
   }
 }
 
