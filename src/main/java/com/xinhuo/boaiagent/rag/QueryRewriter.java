@@ -26,8 +26,8 @@ public class QueryRewriter {
     /**
      * 执行查询重写
      *
-     * @param prompt
-     * @return
+     * @param prompt 原始问题
+     * @return 处理结果
      */
     public String doQueryRewrite(String prompt) {
         Query query = new Query(prompt);

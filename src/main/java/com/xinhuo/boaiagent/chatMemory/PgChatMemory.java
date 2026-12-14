@@ -90,7 +90,7 @@ public class PgChatMemory implements ChatMemory {
     }
 
     /**
-     * Upsert 到 PostgreSQL
+     * 新增或更新到PostgreSQL
      */
     private void saveToPg(String conversationId, byte[] data, int messageCount, String messageText) {
         ChatMemoryEntity existing = chatMemoryMapper.selectById(conversationId);

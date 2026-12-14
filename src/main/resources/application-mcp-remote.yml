@@ -1,0 +1,16 @@
+# 仅在选择了远程服务后启用，默认构建不包含 MCP 客户端。
+spring:
+  ai:
+    mcp:
+      client:
+        enabled: ${POLICY_REMOTE_MCP_ENABLED:false}
+        name: beijing-policy-agent
+        type: SYNC
+        request-timeout: 20s
+        toolcallback:
+          enabled: true
+        streamable-http:
+          connections:
+            selected-service:
+              url: ${POLICY_REMOTE_MCP_BASE_URL:http://127.0.0.1:65535}
+              endpoint: ${POLICY_REMOTE_MCP_ENDPOINT:/mcp}

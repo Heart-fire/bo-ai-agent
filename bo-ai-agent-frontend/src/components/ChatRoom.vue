@@ -344,7 +344,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   background: linear-gradient(135deg, var(--accent-blue) 0%, #dbdeef 100%);
-  //color: white;
+  /* color: white; */
   font-size: 18px;
   font-weight: 600;
 }
@@ -479,7 +479,7 @@ onMounted(() => {
   color: var(--text-tertiary);
 }
 
-/* scrollbar */
+/* 滚动条 */
 .input-box::-webkit-scrollbar {
   width: 4px;
 }
@@ -546,7 +546,7 @@ onMounted(() => {
 }
 
 
-/* disabled */
+/* 禁用状态 */
 .send-button:disabled {
   cursor: not-allowed;
   background: rgba(0,0,0,0.05);
@@ -567,7 +567,7 @@ onMounted(() => {
 }
 
 
-/* hover */
+/* 悬停状态 */
 .send-button-active:hover {
   background: var(--accent-blue-hover);
   transform: scale(1.08);

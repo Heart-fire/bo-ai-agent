@@ -2,12 +2,12 @@
   <div class="thinking-process">
 
     <!-- 1. 思考过程 + 查找结果（折叠/展开，合为一体） -->
-    <div class="thinking-toggle" @click="toggleExpand">
+    <button type="button" class="thinking-toggle" :aria-expanded="isExpanded" @click="toggleExpand">
       <div class="toggle-left">
         <svg v-if="!isDone" class="spinner-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
           <path d="M12 2a10 10 0 0 1 10 10" stroke-linecap="round"/>
         </svg>
-        <svg v-else class="check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <svg v-else-if="!error" class="check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
           <path d="M20 6L9 17l-5-5"/>
         </svg>
         <span class="toggle-label">{{ statusText }}</span>
@@ -15,7 +15,9 @@
       <svg class="expand-arrow" :class="{ rotated: isExpanded }" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="6 9 12 15 18 9"/>
       </svg>
-    </div>
+    </button>
+
+    <p v-if="error" class="research-error" role="alert">{{ error.message || error }}</p>
 
     <!-- 查找结果步骤（在思考框内部展开） -->
     <Transition name="collapse">
@@ -43,7 +45,7 @@
 
     <!-- 3. 最终结果：结构化摘要（结论 + 信息卡片 + 参考链接 + PDF 下载） -->
     <div v-if="summary" class="summary-section">
-      <!-- PDF download button -->
+      <!-- PDF下载按钮 -->
       <div v-if="pdfUrl" class="pdf-download">
         <a :href="pdfUrl" target="_blank" download class="download-btn" @click.prevent="downloadPdf">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -54,7 +56,7 @@
           下载报告
         </a>
       </div>
-      <div class="summary-conclusion">{{ summary.conclusion }}</div>
+      <div v-if="!summaryText" class="summary-conclusion" v-html="renderMd(summary.conclusion)"></div>
       <div v-if="summary.cards?.length" class="summary-cards">
         <InfoCard
           v-for="(card, idx) in summary.cards"
@@ -98,16 +100,13 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { marked } from 'marked'
+import { renderAnswer } from '../utils/markdown.js'
 import InfoCard from './InfoCard.vue'
 
 // ── 配置 marked ────────────────────────────────────────────
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
 
 const props = defineProps({
+  error: { type: [Object, String], default: null },
   steps: {
     type: Array,
     default: () => []
@@ -141,15 +140,18 @@ const toggleExpand = () => {
 }
 
 const statusText = computed(() => {
+  if (props.error) return '本次研究未完成'
   if (props.isDone) {
     const sec = props.elapsedTime > 0 ? ` (${props.elapsedTime}s)` : ''
     return `已思考${sec}`
   }
-  return '思考中...'
+  return '正在查证…'
 })
 
-// Tool name -> display label mapping
+// 工具名与显示名称映射
 const toolLabels = {
+  loadSkill: '加载政策查证流程',
+  readOfficialPage: '读取官方原文',
   webSearchAdvanced: '调用政策通网页搜索工具',
   webSearch: '搜索',
   search: '搜索',
@@ -162,20 +164,20 @@ const toolLabels = {
 }
 
 const getToolLabel = (toolName) => {
-  return toolLabels[toolName] || toolName
+  return toolLabels[toolName] || '查证资料'
 }
 
-// Extract PDF download URL from generatePDF tool results
+// 从工具结果中提取PDF下载地址
 const pdfUrl = computed(() => {
   for (const action of props.toolResults) {
     const items = Array.isArray(action) ? action : action?.toolName ? [action] : []
     for (const item of items) {
       if (item.toolName === 'generatePDF') {
-        // Support both `result` and `rawText` fields, strip surrounding quotes
+        // 兼容两种结果字段，去掉首尾引号
         const text = (item.result || item.rawText || '').replace(/^["']|["']$/g, '')
         const match = text.match(/Download URL:\s*(\/api\/ai\/files\/\S+)/)
         if (match) {
-          // Prefix with API base URL for correct resolution
+          // 补齐接口地址前缀
           const apiBase = process.env.NODE_ENV === 'production'
             ? ''
             : `${window.location.protocol}//${window.location.hostname}:8123`
@@ -187,7 +189,7 @@ const pdfUrl = computed(() => {
   return null
 })
 
-// Trigger file download via a hidden link
+// 通过隐藏链接下载文件
 const downloadPdf = () => {
   if (!pdfUrl.value) return
   const link = document.createElement('a')
@@ -199,7 +201,7 @@ const downloadPdf = () => {
   document.body.removeChild(link)
 }
 
-// Collect all unique reference links from summary cards
+// 汇总摘要中的链接并去重
 const referenceLinks = computed(() => {
   if (!props.summary?.cards) return []
   const seen = new Set()
@@ -217,12 +219,12 @@ const referenceLinks = computed(() => {
   return links
 })
 
-// Build merged display steps from thoughts + actions
+// 合并思考与执行步骤
 const displaySteps = computed(() => {
   const result = []
   const seenTools = new Set()
 
-  // Add action steps
+  // 追加执行步骤
   for (const action of props.toolResults) {
     if (Array.isArray(action)) {
       for (const item of action) {
@@ -252,44 +254,20 @@ const displaySteps = computed(() => {
   return result
 })
 
-// Auto-expand during thinking, collapse when done
+// 执行中展开，结束后收起
 watch(() => props.isDone, (done) => {
   if (done) {
-    // Collapse when finished
+    // 结束后收起
     isExpanded.value = false
   }
 })
 
-// ── Markdown 预处理（修复 AI 输出的常见格式问题）─────────
-const preprocessMarkdown = (text) => {
-  if (!text) return ''
-  let md = text
-  // 修复错位的粗体标记：*文本** → **文本**
-  md = md.replace(/^\*([^*\n]+\S)\*\*\s*$/gm, '**$1**')
-  // 修复行首缺少空格的列表/标题/引用标记
-  md = md.replace(/^([-*])\s*(?=[^\s])/gm, '$1 ')
-  md = md.replace(/^(\d+\.)\s*(?=[^\s\d])/gm, '$1 ')
-  md = md.replace(/^(#{1,6})\s*(?=[^\s#])/gm, '$1 ')
-  md = md.replace(/^>\s*(?=[^\s>])/gm, '> ')
-  return md
-}
-
-// ── Markdown 渲染（使用 marked）──────────────────────────────
-const renderMd = (text) => {
-  if (!text) return ''
-  try {
-    return marked.parse(preprocessMarkdown(text))
-  } catch {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br/>')
-  }
-}
+const renderMd = text => renderAnswer(text)
 </script>
 
 <style scoped>
+.thinking-toggle { width: 100%; text-align: left; font: inherit; }
+.research-error { color: #b91c1c; background: #fef2f2; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.7; }
 .thinking-process {
   margin: 12px 0;
   display: flex;
@@ -298,10 +276,10 @@ const renderMd = (text) => {
 }
 
 /* ============================================
-   Summary section
+   摘要区域
    ============================================ */
 .summary-section {
-  /* gap handles spacing */
+  /* 由间距属性控制留白 */
 }
 
 .summary-conclusion {
@@ -318,7 +296,7 @@ const renderMd = (text) => {
 }
 
 /* ============================================
-   Reference links section
+   参考链接区域
    ============================================ */
 .reference-links {
   margin-top: 16px;
@@ -412,12 +390,12 @@ const renderMd = (text) => {
 }
 
 /* ============================================
-   Streaming summary text
+   流式摘要文本
    ============================================ */
 .streaming-summary {
   padding: 5px 5px;
-  //background: linear-gradient(135deg, #ffffff 0%, #fbfffd 100%);
-  //border: 1px solid #d1fae5;
+  /* background: linear-gradient(135deg, #ffffff 0%, #fbfffd 100%); */
+  /* border: 1px solid #d1fae5; */
   border-radius: 12px;
   line-height: 1.8;
 }
@@ -500,11 +478,11 @@ const renderMd = (text) => {
 }
 
 /* ============================================
-   PDF download button
+   PDF下载按钮
    ============================================ */
 .pdf-download {
   margin-bottom: 16px;
-  /* gap handles spacing */
+  /* 由间距属性控制留白 */
 }
 
 .download-btn {
@@ -526,7 +504,7 @@ const renderMd = (text) => {
 }
 
 /* ============================================
-   Collapsible toggle bar
+   展开与收起按钮
    ============================================ */
 .thinking-toggle {
   display: flex;

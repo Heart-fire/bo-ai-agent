@@ -1,0 +1,20 @@
+# 与local、policy-local一起显式启用；先运行入库CLI的init建表。
+spring:
+  ai:
+    dashscope:
+      embedding:
+        options:
+          model: ${POLICY_EMBEDDING_MODEL:text-embedding-v4}
+          dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
+policy:
+  retrieval:
+    store: pgvector
+  corpus:
+    embedding:
+      profile-id: ${POLICY_EMBEDDING_PROFILE:dashscope-v4-1024-title-v1}
+      provider: dashscope
+      model: ${POLICY_EMBEDDING_MODEL:text-embedding-v4}
+      revision: ${POLICY_EMBEDDING_REVISION:provider-default-v1}
+      dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
+    import:
+      enabled: false

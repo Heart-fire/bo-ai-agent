@@ -62,18 +62,20 @@ public class PDFGenerationTool {
      * 生成 PDF 报告
      */
     @Tool(description = """
-        Generate a PDF report from the provided text content.
-        Use this tool when the task requires creating a final document or report.
+        根据正文生成报告，仅在用户需要报告时使用。
         """, returnDirect = false)
     public String generatePDF(
 
-            @ToolParam(description = "The name of the PDF file, e.g. report.pdf")
+            @ToolParam(description = "报告文件名，例如 report.pdf")
             String fileName,
 
-            @ToolParam(description = "The main text content to include in the PDF report")
+            @ToolParam(description = "报告正文")
             String content
     ) {
 
+        if (fileName == null || !fileName.matches("[\\p{L}\\p{N}._ -]{1,120}\\.pdf")) {
+            throw new IllegalArgumentException("报告名必须以 .pdf 结尾，且不能包含目录");
+        }
         String fileDir = FileConstant.FILE_SAVE_DIR + "/pdf";
         String filePath = fileDir + "/" + fileName;
 
@@ -391,7 +393,7 @@ public class PDFGenerationTool {
         linkPara.add(bullet);
         linkPara.add(titleText);
 
-        // URL 部分
+        // 网址 部分
         if (!url.isEmpty()) {
             Text urlText = new Text(url)
                     .setFont(kaiFont)
@@ -477,7 +479,7 @@ public class PDFGenerationTool {
                 String boldContent = m.group(1).replace("**", "");
                 result.add(new TextSegment(SegmentType.BOLD, boldContent));
             } else if (m.group(2) != null) {
-                // URL
+                // 网址
                 result.add(new TextSegment(SegmentType.URL, m.group(2)));
             }
 

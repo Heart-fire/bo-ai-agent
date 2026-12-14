@@ -1,0 +1,33 @@
+name: bo-policy-local
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16
+    environment:
+      POSTGRES_DB: policy_agent_local
+      POSTGRES_USER: policy_dev
+      POSTGRES_PASSWORD: ${POLICY_INGEST_DB_PASSWORD:-policy_local_dev}
+    ports:
+      - "127.0.0.1:${POLICY_INGEST_DB_PORT:-55432}:5432"
+    volumes:
+      - policy-postgres-data:/var/lib/postgresql/data
+      - ./ops/policy-local/init-vector.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policy_dev -d policy_agent_local"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 3g
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:${POLICY_LOCAL_REDIS_PORT:-56379}:6379"
+    volumes:
+      - policy-redis-data:/data
+    mem_limit: 512m
+
+volumes:
+  policy-postgres-data:
+  policy-redis-data:

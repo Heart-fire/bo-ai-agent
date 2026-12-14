@@ -4,14 +4,14 @@ import jakarta.annotation.Resource;
 import org.springframework.ai.chat.model.StreamingChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * @Author: Wangcb
- * @Description: Spring AI 框架调用AI大模型
- * @Version: 1.0
+ * 模型调用示例，默认不在启动时执行。
  */
 @Component
+@ConditionalOnProperty(name = "policy.demo.invoke-on-startup", havingValue = "true")
 public class SpringAiInvoke implements CommandLineRunner {
 
     @Resource

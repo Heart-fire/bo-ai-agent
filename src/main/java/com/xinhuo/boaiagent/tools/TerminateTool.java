@@ -10,14 +10,7 @@ import org.springframework.stereotype.Component;
 public class TerminateTool {
 
     @Tool(description = """
-    End the task immediately.
-
-    Use this tool when:
-    1. The user request has been fully answered.
-    2. You cannot find more useful information.
-    3. Further searching will not help.
-
-    Always call this tool when the task is complete.
+    已回答请求或无法继续查证时结束研究；不代表官方受理或资格认定。
     """)
     public String doTerminate() {
         return "任务结束";

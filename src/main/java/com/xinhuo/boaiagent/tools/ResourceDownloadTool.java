@@ -18,15 +18,15 @@ import java.io.File;
 @Component
 public class ResourceDownloadTool {
 
-    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+    private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 最大十兆字节
 
-    @Tool(description = "Download a file or image from a URL and save it locally")
+    @Tool(description = "下载文件或图片并保存到本地目录")
     public String downloadResource(
-            @ToolParam(description = "URL of the resource") String url,
-            @ToolParam(description = "File name to save the resource") String fileName) {
+            @ToolParam(description = "资源完整地址") String url,
+            @ToolParam(description = "保存的文件名") String fileName) {
 
         if (!url.startsWith("http")) {
-            return "Invalid URL. Only HTTP/HTTPS supported.";
+            return "资源地址无效，仅支持网页协议。";
         }
 
         // 清理文件名
@@ -39,7 +39,7 @@ public class ResourceDownloadTool {
 
             FileUtil.mkdir(fileDir);
 
-            log.info("Downloading resource: {}", url);
+            log.info("正在下载资源：{}", url);
 
             HttpResponse response = HttpRequest.get(url)
                     .header("User-Agent", "Mozilla/5.0")
@@ -47,28 +47,28 @@ public class ResourceDownloadTool {
                     .execute();
 
             if (response.getStatus() != 200) {
-                return "Download failed. HTTP status: " + response.getStatus();
+                return "下载失败，状态码：" + response.getStatus();
             }
 
             byte[] data = response.bodyBytes();
 
             if (data.length > MAX_FILE_SIZE) {
-                return "File too large. Max allowed size is 10MB.";
+                return "文件过大，最多允许十兆字节。";
             }
 
             File file = new File(filePath);
             FileUtil.writeBytes(data, file);
 
             return """
-                    Download completed successfully.
+                    下载完成。
 
-                    File Path: %s
-                    File Size: %d bytes
+                    文件路径：%s
+                    文件大小：%d 字节
                     """.formatted(filePath, file.length());
 
         } catch (Exception e) {
-            log.error("Download failed", e);
-            return "Download error: " + e.getMessage();
+            log.error("下载失败", e);
+            return "下载失败：" + e.getMessage();
         }
     }
 }

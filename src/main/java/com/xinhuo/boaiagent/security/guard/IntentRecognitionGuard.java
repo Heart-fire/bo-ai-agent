@@ -10,7 +10,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import java.time.LocalDateTime;
 
 /**
- * Layer2: AI 意图识别
+ * 第二层： AI 意图识别
  * 使用轻量级 LLM（DeepSeek）对用户输入做意图分类，检测潜在的 prompt injection 攻击
  */
 @Slf4j
@@ -80,7 +80,7 @@ public class IntentRecognitionGuard {
                     .build();
 
         } catch (Exception e) {
-            // fail-open: AI 检测失败时不阻断请求
+            // 意图检测失败时放行
             log.error("Intent recognition failed, allowing input (fail-open): {}", e.getMessage());
             return ThreatReport.safe(GUARD_NAME);
         }

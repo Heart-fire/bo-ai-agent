@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class WebScrapingTool {
 
-    @Tool(description = "Extract the main readable text content from a webpage URL. Use this when detailed information from a webpage is required.")
+    @Tool(description = "读取指定网页的主要正文")
     public String scrapeWebPage(
-            @ToolParam(description = "URL of the web page to scrape") String url) {
+            @ToolParam(description = "网页完整地址") String url) {
 
         try {
             Document document = Jsoup.connect(url)
@@ -44,7 +44,7 @@ public class WebScrapingTool {
                     """.formatted(title, text);
 
         } catch (Exception e) {
-            return "Error scraping web page: " + e.getMessage();
+            return "网页读取失败：" + e.getMessage();
         }
     }
 }

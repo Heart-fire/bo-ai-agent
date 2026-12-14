@@ -3,7 +3,7 @@ package com.xinhuo.boaiagent.agent;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
-import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import com.xinhuo.boaiagent.agent.model.AgentState;
 import com.xinhuo.boaiagent.agent.model.SearchResultParser;
 import lombok.Data;
@@ -43,9 +43,6 @@ public class ToolCallAgent extends ReActAgent {
     // 工具调用管理者
     private final ToolCallingManager toolCallingManager;
 
-    // 禁用 Spring AI 内置的工具调用机制，自己维护选项和消息上下文
-    private final ChatOptions chatOptions;
-
     // 保存最后一次的思考内容，用于返回给前端
     private String lastThoughtContent = "";
 
@@ -57,15 +54,28 @@ public class ToolCallAgent extends ReActAgent {
 
     // 保存搜索类工具的卡片结果（用于 generateSummary）
     private final List<SearchResultParser.DisplayCard> searchCards = new ArrayList<>();
+    private int executedToolCalls;
+    private String finalAnswer;
+    private ChatOptions modelOptions;
 
     public ToolCallAgent(ToolCallback[] availableTools) {
         super();
         this.availableTools = availableTools;
         this.toolCallingManager = ToolCallingManager.builder().build();
-        // 禁用 Spring AI 内置的工具调用机制，自己维护选项和消息上下文
-        this.chatOptions = DashScopeChatOptions.builder()
-                .withInternalToolExecutionEnabled(false)
-                .build();
+    }
+
+    protected ToolCallback[] activeTools() { return availableTools; }
+
+    private ChatOptions executionOptions() {
+        if (modelOptions instanceof ToolCallingChatOptions) {
+            var options = (ToolCallingChatOptions) modelOptions.copy();
+            options.setInternalToolExecutionEnabled(false);
+            options.setToolCallbacks(java.util.Arrays.asList(activeTools()));
+            options.setToolNames(java.util.Set.of());
+            return options;
+        }
+        return ToolCallingChatOptions.builder().internalToolExecutionEnabled(false)
+                .toolCallbacks(java.util.Arrays.asList(activeTools())).build();
     }
 
     /**
@@ -90,15 +100,7 @@ public class ToolCallAgent extends ReActAgent {
         int remaining = getMaxSteps() - getCurrentStep();
         sb.append("，剩余 ").append(remaining).append(" 步。\n\n");
 
-        // 关键：如果已经搜索过，明确告知不要再重复搜索
-        boolean hasSearched = usedTools.contains("webSearch") || usedTools.contains("webSearchAdvanced");
-        boolean hasPdf = usedTools.contains("generatePDF");
-        if (hasSearched && !hasPdf) {
-            sb.append("【重要】你已经完成了信息搜索，请直接根据搜索结果调用 generatePDF 生成研究报告，不要再重复搜索。\n\n");
-        }
-        if (hasPdf) {
-            sb.append("【重要】报告已生成，请立即调用 doTerminate 结束任务。\n\n");
-        }
+        sb.append("已执行工具次数：").append(executedToolCalls).append("/12。根据证据缺口决定是否继续，不以搜索次数判断证据充分。\n");
 
         sb.append(basePrompt);
         return sb.toString();
@@ -111,22 +113,22 @@ public class ToolCallAgent extends ReActAgent {
      */
     @Override
     public boolean think() {
+        checkActive();
         // 1、构建动态步骤提示词（包含进度和已用工具信息）
         String dynamicPrompt = buildDynamicStepPrompt();
-        if (StrUtil.isNotBlank(dynamicPrompt)) {
-            UserMessage userMessage = new UserMessage(dynamicPrompt);
-            getMessageList().add(userMessage);
-        }
         // 2、调用 AI 大模型，获取工具调用结果
-        List<Message> messageList = getMessageList();
-        Prompt prompt = new Prompt(messageList, this.chatOptions);
+        List<Message> messageList = new ArrayList<>(getMessageList());
+        if (StrUtil.isNotBlank(dynamicPrompt)) messageList.add(new UserMessage(dynamicPrompt));
+        Prompt prompt = new Prompt(messageList, executionOptions());
         try {
             ChatResponse chatResponse = getChatClient().prompt(prompt)
                     .system(getSystemPrompt())
-                    .toolCallbacks(availableTools)
+                    .toolCallbacks(activeTools())
                     .call()
                     .chatResponse();
             // 记录响应，用于等下 Act
+            checkActive();
+            if (chatResponse == null || chatResponse.getResult() == null) throw new IllegalStateException("模型未返回有效内容");
             this.toolCallChatResponse = chatResponse;
             // 3、解析工具调用结果，获取要调用的工具
             // 助手消息
@@ -137,26 +139,23 @@ public class ToolCallAgent extends ReActAgent {
             String result = assistantMessage.getText();
             // 保存思考内容
             this.lastThoughtContent = result;
-            log.info(getName() + "的思考：" + result);
             log.info(getName() + "选择了 " + toolCallList.size() + " 个工具来使用");
-            String toolCallInfo = toolCallList.stream()
-                    .map(toolCall -> String.format("工具名称：%s，参数：%s", toolCall.name(), toolCall.arguments()))
-                    .collect(Collectors.joining("\n"));
-            log.info(toolCallInfo);
             // 如果不需要调用工具，返回 false
             if (toolCallList.isEmpty()) {
                 // 只有不调用工具时，才需要手动记录助手消息
                 getMessageList().add(assistantMessage);
+                if (StrUtil.isBlank(result)) throw new IllegalStateException("模型未返回回答或工具调用");
+                finalAnswer = result;
+                setState(AgentState.FINISHED);
                 return false;
             } else {
                 // 需要调用工具时，无需记录助手消息，因为调用工具时会自动记录
                 return true;
             }
         } catch (Exception e) {
-            log.error(getName() + "的思考过程遇到了问题：" + e.getMessage());
-            getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
-            this.lastThoughtContent = "处理时遇到了错误：" + e.getMessage();
-            return false;
+            if (e instanceof java.util.concurrent.CancellationException cancelled) throw cancelled;
+            setState(AgentState.ERROR);
+            throw new IllegalStateException("研究模型调用失败", e);
         }
     }
 
@@ -167,14 +166,30 @@ public class ToolCallAgent extends ReActAgent {
      */
     @Override
     public String act() {
+        checkActive();
         if (!toolCallChatResponse.hasToolCalls()) {
             return createErrorResponse("没有工具需要调用");
         }
+        int requested = toolCallChatResponse.getResult().getOutput().getToolCalls().size();
+        if (requested > 4 || executedToolCalls + requested > 12) throw new IllegalStateException("工具调用次数超过本次上限");
+        var allowed = java.util.Arrays.stream(activeTools()).map(tool -> tool.getToolDefinition().name()).collect(Collectors.toSet());
+        for (var call : toolCallChatResponse.getResult().getOutput().getToolCalls()) {
+            if (!allowed.contains(call.name())) throw new IllegalStateException("该工具未在本次研究中启用");
+        }
+        executedToolCalls += requested;
         // 调用工具
-        Prompt prompt = new Prompt(getMessageList(), this.chatOptions);
+        Prompt prompt = new Prompt(getMessageList(), executionOptions());
         ToolExecutionResult toolExecutionResult = toolCallingManager.executeToolCalls(prompt, toolCallChatResponse);
         // 记录消息上下文，conversationHistory 已经包含了助手消息和工具调用返回的结果
-        setMessageList(toolExecutionResult.conversationHistory());
+        checkActive();
+        setMessageList(toolExecutionResult.conversationHistory().stream().map(message -> {
+            if (!(message instanceof ToolResponseMessage toolMessage)) return message;
+            return (Message) ToolResponseMessage.builder().responses(toolMessage.getResponses().stream().map(response -> {
+                String text = response.responseData() == null ? "" : response.responseData();
+                if (text.length() > 8_000) text = text.substring(0, 8_000) + "\n[结果已裁剪；原文仍需按来源核对]";
+                return new ToolResponseMessage.ToolResponse(response.id(), response.name(), text);
+            }).toList()).build();
+        }).collect(Collectors.toCollection(ArrayList::new)));
         ToolResponseMessage toolResponseMessage = (ToolResponseMessage) CollUtil.getLast(toolExecutionResult.conversationHistory());
 
         // 判断是否调用了终止工具
@@ -198,10 +213,10 @@ public class ToolCallAgent extends ReActAgent {
             }
 
             // 保存原始结果
-            rawResults.add(toolData);
+            rawResults.add(toolData == null ? "" : toolData.substring(0, Math.min(8_000, toolData.length())));
 
             // 根据工具类型解析结果
-            if ("webSearch".equals(toolName) || "webSearchAdvanced".equals(toolName) || "webScraping".equals(toolName)) {
+            if ("webSearch".equals(toolName) || "webSearchAdvanced".equals(toolName) || "readOfficialPage".equals(toolName)) {
                 // 直接用正则解析 搜索结果为卡片，无需额外 LLM 调用
                 List<SearchResultParser.DisplayCard> cards = SearchResultParser.parseToCards(toolData);
                 for (SearchResultParser.DisplayCard card : cards) {
@@ -222,8 +237,7 @@ public class ToolCallAgent extends ReActAgent {
                         .build());
             }
 
-            log.info("工具 {} 返回的结果：{}", toolName,
-                    toolData.length() > 200 ? toolData.substring(0, 200) + "..." : toolData);
+            log.debug("工具 {} 已执行，结果长度={}", toolName, toolData == null ? 0 : toolData.length());
         }
         Map<String, Object> action = new HashMap<>();
         action.put("type", "action");
@@ -278,6 +292,14 @@ public class ToolCallAgent extends ReActAgent {
     @Override
     protected String generateSummary(List<String> results) {
         try {
+            if (StrUtil.isBlank(finalAnswer) && !rawResults.isEmpty()) {
+                finalAnswer = getChatClient().prompt(new Prompt(getMessageList()))
+                        .system(getSystemPrompt())
+                        .user("工具执行已经结束。请直接回答最初的用户问题，使用对话中的实际原文和来源链接。"
+                                + "不要只概括主题，不要输出JSON或工具参数；缺少依据时说明缺口，不补造事实。")
+                        .call().content();
+                if (StrUtil.isBlank(finalAnswer)) throw new IllegalStateException("未生成有效研究答复");
+            }
             log.info("开始生成总结，搜索卡片数: {}", searchCards.size());
 
             // 去重（根据标题）
@@ -299,7 +321,7 @@ public class ToolCallAgent extends ReActAgent {
             summary.put("type", "summary");
             summary.put("totalCards", uniqueCards.size());
             summary.put("toolsUsed", usedTools);
-            summary.put("conclusion", generateConclusion(uniqueCards));
+            summary.put("conclusion", StrUtil.isNotBlank(finalAnswer) ? finalAnswer : generateConclusion(uniqueCards));
             summary.put("cards", uniqueCards);
 
             String jsonResult = JSONUtil.toJsonStr(summary);
@@ -308,12 +330,8 @@ public class ToolCallAgent extends ReActAgent {
             return jsonResult;
 
         } catch (Exception e) {
-            log.error("生成总结失败", e);
-            java.util.Map<String, Object> simpleSummary = new java.util.LinkedHashMap<>();
-            simpleSummary.put("type", "summary");
-            simpleSummary.put("conclusion", "任务已完成，共执行 " + results.size() + " 个步骤");
-            simpleSummary.put("cards", new ArrayList<>());
-            return JSONUtil.toJsonStr(simpleSummary);
+            if (e instanceof java.util.concurrent.CancellationException cancelled) throw cancelled;
+            throw new IllegalStateException("研究总结生成失败", e);
         }
     }
 
@@ -344,6 +362,12 @@ public class ToolCallAgent extends ReActAgent {
     protected void streamSummary(org.springframework.web.servlet.mvc.method.annotation.SseEmitter emitter,
                                   List<String> results) {
         try {
+            checkActive();
+            if (StrUtil.isNotBlank(finalAnswer)) {
+                sendSse(emitter, JSONUtil.toJsonStr(Map.of("type", "summary_stream", "content", finalAnswer)));
+                sendSse(emitter, "{\"type\":\"summary_done\"}");
+                return;
+            }
             // 去重（与 generateSummary 保持一致，按标题去重）
             List<SearchResultParser.DisplayCard> uniqueCards = searchCards.stream()
                     .filter(card -> StrUtil.isNotBlank(card.getTitle()))
@@ -376,12 +400,13 @@ public class ToolCallAgent extends ReActAgent {
                     "直接输出总结文字，使用对话语气，不要使用 JSON 或 markdown 格式，不要加标题：\n\n" + context;
 
             // 使用 ChatClient 流式输出
-            getChatClient().prompt()
+            try (var chunks = getChatClient().prompt()
                     .user(prompt)
                     .stream()
                     .content()
-                    .toStream()
-                    .forEach(chunk -> {
+                    .toStream()) {
+                chunks.forEach(chunk -> {
+                        checkActive();
                         if (chunk == null || chunk.isEmpty()) return;
                         Map<String, Object> summaryChunk = Map.of(
                                 "type", "summary_stream",
@@ -389,6 +414,7 @@ public class ToolCallAgent extends ReActAgent {
                         );
                         sendSse(emitter, cn.hutool.json.JSONUtil.toJsonStr(summaryChunk));
                     });
+            }
 
             // 发送流式总结完成标记
             sendSse(emitter, "{\"type\":\"summary_done\"}");

@@ -1,6 +1,6 @@
 <template>
   <div class="about-page">
-    <!-- Header -->
+    <!-- 页头 -->
     <header class="site-header">
       <div class="header-inner">
         <router-link to="/" class="brand">
@@ -17,7 +17,7 @@
       </div>
     </header>
 
-    <!-- Hero -->
+    <!-- 首屏介绍 -->
     <section class="about-hero">
       <div class="hero-badge">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -27,7 +27,7 @@
       </div>
       <h1 class="hero-title">让每个人都能读懂政策</h1>
       <p class="hero-subtitle">
-        政策通是一个 AI 驱动的政策咨询平台，致力于用自然语言交互的方式，帮助市民快速理解和获取政策信息。
+        政策通围绕“查证政策、核对依据、准备材料”展开，提供政策问答、联网研究和个人办事准备。
       </p>
     </section>
 
@@ -87,34 +87,34 @@
     <section class="about-section">
       <div class="section-container">
         <h2 class="section-heading">数据来源</h2>
-        <p class="section-sub">我们严格筛选信息来源，确保政策解读的权威性和时效性。</p>
+        <p class="section-sub">当前为本机开发版本：首条真实通知已完成带来源的问答，资料覆盖仍在建设。</p>
         <div class="source-list">
           <div class="source-item">
             <div class="source-dot"></div>
             <div>
-              <h4>北京市人民政府</h4>
-              <p>北京市政府发布的官方政策文件、行政法规和通知公告</p>
+              <h4>已验证：城市更新规划通知</h4>
+              <p>已采集通知和图解页面。通知正文支持检索、回答和原文引用。</p>
             </div>
           </div>
           <div class="source-item">
             <div class="source-dot"></div>
             <div>
-              <h4>各委办局官方网站</h4>
-              <p>人社局、交通委、住建委、税务局等部门的公开政策信息</p>
+              <h4>附件与图解</h4>
+              <p>22页PDF和7张解读图已保存；尚未解析进入知识库，暂不能据此回答细节。</p>
             </div>
           </div>
           <div class="source-item">
             <div class="source-dot"></div>
             <div>
-              <h4>国家政策法规</h4>
-              <p>国务院及相关部委发布的全国性政策法规和指导文件</p>
+              <h4>计划覆盖的事项</h4>
+              <p>就业补贴、社保和企业开办；对应办事指南仍待补充，暂不承诺全面覆盖。</p>
             </div>
           </div>
           <div class="source-item">
             <div class="source-dot"></div>
             <div>
-              <h4>实时采集更新</h4>
-              <p>通过 AI Agent 自主采集最新公开信息，持续更新知识库</p>
+              <h4>查证与个人准备</h4>
+              <p>研究结果和个人准备流程正在整合。保存清单需独立确认，不向官方提交申请。</p>
             </div>
           </div>
         </div>
@@ -140,7 +140,7 @@
       </div>
     </section>
 
-    <!-- Footer -->
+    <!-- 页脚 -->
     <footer class="site-footer">
       © 2026 政策通 · AI 政策咨询平台 · 仅供参考，具体以官方文件为准
     </footer>
@@ -176,7 +176,7 @@ const techStack = [
   color: #0f172a;
 }
 
-/* Header */
+/* 页头 */
 .site-header {
   position: sticky;
   top: 0;
@@ -241,7 +241,7 @@ const techStack = [
   border-color: #dc2626;
 }
 
-/* Hero */
+/* 首屏介绍 */
 .about-hero {
   text-align: center;
   padding: 64px 24px 48px;
@@ -274,7 +274,7 @@ const techStack = [
   margin: 0;
 }
 
-/* Sections */
+/* 内容分区 */
 .about-section {
   padding: 56px 24px;
 }
@@ -299,7 +299,7 @@ const techStack = [
   line-height: 1.6;
 }
 
-/* Mission cards */
+/* 任务卡片 */
 .mission-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -341,7 +341,7 @@ const techStack = [
   margin: 0;
 }
 
-/* Tech grid */
+/* 技术列表 */
 .tech-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -382,7 +382,7 @@ const techStack = [
   margin: 0;
 }
 
-/* Source list */
+/* 来源列表 */
 .source-list {
   display: flex;
   flex-direction: column;
@@ -420,7 +420,7 @@ const techStack = [
   margin: 0;
 }
 
-/* Disclaimer */
+/* 使用说明 */
 .disclaimer-card {
   display: flex;
   gap: 20px;
@@ -452,7 +452,7 @@ const techStack = [
   margin-bottom: 0;
 }
 
-/* Footer */
+/* 页脚 */
 .site-footer {
   text-align: center;
   padding: 24px 16px;
@@ -461,7 +461,7 @@ const techStack = [
   border-top: 1px solid rgba(0,0,0,0.06);
 }
 
-/* Responsive */
+/* 小屏适配 */
 @media (max-width: 768px) {
   .mission-grid { grid-template-columns: 1fr; }
   .tech-grid { grid-template-columns: 1fr 1fr; }

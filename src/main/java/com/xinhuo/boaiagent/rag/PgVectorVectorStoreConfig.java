@@ -15,7 +15,7 @@ import static org.springframework.ai.vectorstore.pgvector.PgVectorStore.PgDistan
 import static org.springframework.ai.vectorstore.pgvector.PgVectorStore.PgIndexType.HNSW;
 
 
-// 已切换到 DashScope 云端知识库，PgVector 本地向量库配置暂不使用，切回时取消注释
+// 旧向量配置未启用，当前问答仍使用内存向量库。
 //@Configuration
 public class PgVectorVectorStoreConfig {
 
@@ -25,13 +25,13 @@ public class PgVectorVectorStoreConfig {
 //    @Bean
 //    public VectorStore pgVectorVectorStore(JdbcTemplate jdbcTemplate, EmbeddingModel dashscopeEmbeddingModel) {
 //        VectorStore vectorStore = PgVectorStore.builder(jdbcTemplate, dashscopeEmbeddingModel)
-//                .dimensions(1536)                    // Optional: defaults to model dimensions or 1536
-//                .distanceType(COSINE_DISTANCE)       // Optional: defaults to COSINE_DISTANCE
-//                .indexType(HNSW)                     // Optional: defaults to HNSW
-//                .initializeSchema(true)              // Optional: defaults to false
-//                .schemaName("public")                // Optional: defaults to "public"
-//                .vectorTableName("vector_store")     // Optional: defaults to "vector_store"
-//                .maxDocumentBatchSize(10000)         // Optional: defaults to 10000
+//                .dimensions(1536)                    // 默认使用模型维度，需与实际索引一致
+//                .distanceType(COSINE_DISTANCE)       // 使用余弦距离
+//                .indexType(HNSW)                     // 使用近邻索引
+//                .initializeSchema(true)              // 默认不自动建表
+//                .schemaName("public")                // 默认模式名
+//                .vectorTableName("vector_store")     // 默认向量表名
+//                .maxDocumentBatchSize(10000)         // 默认批量大小
 //                .build();
 //        // 批量加载文档
 //        List<Document> documents = policyDocumentLoader.loadMarkdowns();

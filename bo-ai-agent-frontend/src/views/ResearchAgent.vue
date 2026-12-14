@@ -87,6 +87,7 @@
                     :summary-text="msg.content.summaryText || ''"
                     :is-done="msg.content.isDone || false"
                     :elapsed-time="msg.content.elapsedTime || 0"
+                    :error="msg.content.error || null"
                   />
                 </div>
               </template>
@@ -152,6 +153,8 @@
             @focus="isInputFocused = true"
             @blur="isInputFocused = false"
             placeholder="输入政策研究任务，Agent 将自主搜索并生成报告…"
+            aria-label="政策研究任务"
+            maxlength="8000"
             :disabled="connectionStatus === 'connecting'"
             rows="1"
             class="input-textarea"
@@ -168,8 +171,10 @@
               </template>
               <template v-else>Enter 发送 · Shift+Enter 换行</template>
             </span>
+            <button v-if="connectionStatus === 'connecting'" class="nav-btn" @click="stopGenerate">停止研究</button>
             <button
               class="send-btn"
+              aria-label="发送研究任务"
               :class="{ 'send-active': inputMessage.trim() && connectionStatus !== 'connecting' }"
               @click="sendMessage"
               :disabled="!inputMessage.trim() || connectionStatus === 'connecting'"
@@ -256,6 +261,19 @@ const sendMessage = () => {
   connectionStatus.value = 'connecting'
   eventSource = chatWithResearchAgent(text, selectedModel.value || undefined)
 
+  eventSource.addEventListener('done', event => {
+    const content = ensureAgentResponse()
+    content.isDone = true
+    content.elapsedTime = Math.round((Date.now() - requestStartTime) / 1000)
+    try {
+      const { status } = JSON.parse(event.data)
+      if (!['COMPLETED', 'FINISHED'].includes(status) && !content.error)
+        content.error = { message: status === 'STEP_LIMIT' ? '本次查证已达到步骤上限，请缩小研究范围后重试。' : '本次研究未完成，请核对已返回的内容后重试。' }
+    } catch { content.error = { message: '运行状态未能读取，请核对已返回的内容。' } }
+    connectionStatus.value = 'disconnected'
+    eventSource?.close()
+  })
+
   eventSource.onmessage = (event) => {
     const data = event.data
     if (data === '[DONE]') {
@@ -286,7 +304,7 @@ const sendMessage = () => {
         agentContent.isDone = true
         agentContent.elapsedTime = Math.round((Date.now() - requestStartTime) / 1000)
       }
-      connectionStatus.value = parsed.messageType === MessageType.ERROR ? 'error' : 'connected'
+      connectionStatus.value = parsed.messageType === MessageType.ERROR ? 'error' : 'connecting'
     }
     nextTick(() => scrollToBottom())
   }
@@ -294,6 +312,7 @@ const sendMessage = () => {
   eventSource.onerror = (error) => {
     console.error('SSE Error:', error)
     const agentContent = ensureAgentResponse()
+    agentContent.error = { message: '连接已中断，请检查服务后重试。已收到的内容已保留。' }
     agentContent.isDone = true
     agentContent.elapsedTime = Math.round((Date.now() - requestStartTime) / 1000)
     connectionStatus.value = 'error'
@@ -305,7 +324,7 @@ const sendMessage = () => {
 
 // ── 键盘 / 高度 ────────────────────────────────────────────
 const handleKeydown = (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault()
     sendMessage()
   }
@@ -345,7 +364,16 @@ const handleNewChat = () => {
   messages.value = []
   connectionStatus.value = 'disconnected'
   agentResponseIndex = -1
+  sessionStorage.removeItem('researchChatId')
   addMessage('你好，我是信息采集研究员。我可以帮你自动搜索、整理公开信息并生成研究报告。请描述你想要研究的主题。', false)
+}
+
+const stopGenerate = () => {
+  eventSource?.close()
+  const content = ensureAgentResponse()
+  content.isDone = true
+  content.error = { message: '已停止本次研究，以上为已收到的内容。' }
+  connectionStatus.value = 'disconnected'
 }
 
 // ── 生命周期 ──────────────────────────────────────────────

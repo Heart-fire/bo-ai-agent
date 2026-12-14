@@ -25,17 +25,17 @@ public class TerminalOperationTool {
 
     /**
      * 执行安全终端命令并返回输出
-     * @param command
-     * @return
+     * @param command 待执行命令
+     * @return 处理结果
      */
-    @Tool(description = "Execute a safe terminal command and return the output")
+    @Tool(description = "执行允许的终端命令并返回结果")
     public String executeTerminalCommand(
-            @ToolParam(description = "Command to execute in terminal") String command) {
+            @ToolParam(description = "需要执行的命令") String command) {
 
         String baseCommand = command.split(" ")[0];
 
         if (!ALLOWED_COMMANDS.contains(baseCommand)) {
-            return "Command not allowed: " + baseCommand;
+            return "不允许执行该命令：" + baseCommand;
         }
 
         StringBuilder output = new StringBuilder();
@@ -56,20 +56,20 @@ public class TerminalOperationTool {
             }
 
             while ((line = stderr.readLine()) != null) {
-                output.append("ERROR: ").append(line).append("\n");
+                output.append("错误：").append(line).append("\n");
             }
 
             boolean finished = process.waitFor(10, TimeUnit.SECONDS);
 
             if (!finished) {
                 process.destroy();
-                return "Command timed out.";
+                return "命令执行超时。";
             }
 
             return output.toString();
 
         } catch (Exception e) {
-            return "Command execution failed: " + e.getMessage();
+            return "命令执行失败：" + e.getMessage();
         }
     }
 }

@@ -7,10 +7,12 @@ import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.util.List;
 
 @Configuration
+@ConditionalOnProperty(name = "policy.retrieval.store", havingValue = "memory", matchIfMissing = true)
 public class PolicyVectorStoreConfig {
     @Resource
     private PolicyDocumentLoader policyDocumentLoader;

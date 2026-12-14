@@ -23,6 +23,7 @@
         </div>
       </div>
       <div class="top-bar-right">
+        <button class="nav-btn" :aria-expanded="preparationOpen" @click="preparationOpen = !preparationOpen">{{ preparationOpen ? '返回问答' : '办事准备' }}</button>
         <button class="nav-btn" @click="handleNewChat">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -38,6 +39,8 @@
     <div class="messages-scroll" ref="scrollContainer" @scroll="handleScroll">
       <div class="messages-inner">
 
+        <PreparationWorkspace v-if="preparationOpen" :model="selectedModel" />
+        <template v-else>
         <!-- 空状态 -->
         <div v-if="messages.length === 0" class="empty-state">
           <div class="empty-icon">
@@ -70,7 +73,7 @@
             <div class="ai-body">
               <!-- 有内容：渲染 Markdown -->
               <div class="ai-bubble" v-if="msg.content">
-                <div class="markdown-body" v-html="renderMarkdown(msg.content)"></div>
+                <div class="markdown-body" @click="followEvidence" v-html="renderAnswer(msg.content, msg.sources, `answer-${index}`)"></div>
                 <span
                   v-if="connectionStatus === 'connecting' && index === messages.length - 1"
                   class="typing-cursor"
@@ -82,12 +85,15 @@
                 <div class="dot" style="animation-delay:0.2s"></div>
                 <div class="dot" style="animation-delay:0.4s"></div>
               </div>
+              <p v-if="msg.error" class="message-error" role="alert">{{ msg.error }}</p>
+              <p v-if="msg.stopped" class="message-status" role="status">已停止生成，以上为已收到的内容。</p>
+              <EvidenceSources :sources="msg.sources" :prefix="`answer-${index}`" />
               <!-- 复制按钮（hover 显示） -->
               <div
                 class="action-bar"
                 v-if="msg.content && !(connectionStatus === 'connecting' && index === messages.length - 1)"
               >
-                <button class="action-btn" @click="copyMessage(msg.content, index)">
+                <button class="action-btn" @click="copyMessage(msg, index)">
                   <svg v-if="copiedIndex !== index" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -104,16 +110,17 @@
         </div>
 
         <div ref="messagesEnd"></div>
+        </template>
       </div>
     </div>
 
     <!-- 滚动到底部按钮 -->
-    <button v-if="showScrollDown" class="scroll-down-btn" @click="scrollToBottom">
+    <button v-if="showScrollDown && !preparationOpen" class="scroll-down-btn" aria-label="回到最新消息" @click="scrollToBottom">
       <img src="@/assets/home-send.png" width="18" height="18" alt="发送" />
     </button>
 
     <!-- 输入区域 -->
-    <div class="input-area">
+    <div v-if="!preparationOpen" class="input-area">
       <div class="input-container">
         <div class="input-box" :class="{ focused: isInputFocused }">
           <textarea
@@ -124,6 +131,8 @@
             @focus="isInputFocused = true"
             @blur="isInputFocused = false"
             placeholder="输入你的政策问题…"
+            aria-label="政策问题"
+            maxlength="8000"
             :disabled="connectionStatus === 'connecting'"
             rows="1"
             class="input-textarea"
@@ -147,6 +156,7 @@
             <button
               v-if="connectionStatus === 'connecting'"
               class="stop-btn"
+              aria-label="停止生成"
               @click="stopGenerate"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -158,6 +168,7 @@
             <button
               v-else
               class="send-btn"
+              aria-label="发送问题"
               :class="{ 'send-active': inputMessage.trim() }"
               @click="sendMessage"
               :disabled="!inputMessage.trim()"
@@ -168,7 +179,7 @@
         </div>
 
         <!-- 重新生成 -->
-        <div class="regen-bar" v-if="messages.length > 0 && connectionStatus !== 'connecting'">
+        <div class="regen-bar" v-if="messages.some(msg => msg.isUser) && connectionStatus !== 'connecting'">
           <button class="regen-btn" @click="regenerate">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="23 4 23 10 17 10"/>
@@ -183,17 +194,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useHead } from '@vueuse/head'
-import { marked } from 'marked'
 import { chatWithPolicyApp, getPersistentChatId } from '../api'
-
-// ── 配置 marked ────────────────────────────────────────────
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
+import PreparationWorkspace from '../components/PreparationWorkspace.vue'
+import EvidenceSources from '../components/EvidenceSources.vue'
+import { renderAnswer, followEvidence } from '../utils/markdown.js'
+import { answerWithSources } from '../utils/evidence.js'
 
 useHead({
   title: '政策问答 - 北京政策智能助手平台',
@@ -214,6 +222,7 @@ const isInputFocused  = ref(false)
 const copiedIndex     = ref(-1)
 const showScrollDown  = ref(false)
 const selectedModel   = ref('') // 从首页传过来的模型选择
+const preparationOpen = ref(false)
 
 const scrollContainer = ref(null)
 const messagesEnd     = ref(null)
@@ -227,11 +236,11 @@ const addMessage = (content, isUser) => {
 }
 
 // ── 发送消息（SSE 调用，保留原有逻辑）────────────────────
-const sendMessage = () => {
+const sendMessage = (repeat = false) => {
   if (!inputMessage.value.trim() || connectionStatus.value === 'connecting') return
 
   const text = inputMessage.value.trim()
-  addMessage(text, true)
+  if (repeat !== true) addMessage(text, true)
   inputMessage.value = ''
 
   nextTick(() => {
@@ -246,11 +255,31 @@ const sendMessage = () => {
   connectionStatus.value = 'connecting'
   eventSource = chatWithPolicyApp(text, chatId.value, selectedModel.value || undefined)
 
+  eventSource.addEventListener('sources', (event) => {
+    if (aiMessageIndex < messages.value.length) {
+      try {
+        const sources = JSON.parse(event.data)
+        messages.value[aiMessageIndex].sources = Array.isArray(sources) ? sources : []
+      } catch { messages.value[aiMessageIndex].error = '依据资料未能读取，请重新生成或打开官方来源核对。' }
+    }
+  })
+
+  eventSource.addEventListener('done', () => {
+    connectionStatus.value = 'disconnected'
+    eventSource?.close()
+  })
+
   eventSource.onmessage = (event) => {
     const data = event.data
     if (data && data !== '[DONE]') {
       if (aiMessageIndex < messages.value.length) {
-        messages.value[aiMessageIndex].content += data
+        try {
+          const parsed = JSON.parse(data)
+          if (parsed?.type === 'error') messages.value[aiMessageIndex].error = parsed.message
+          else messages.value[aiMessageIndex].content += data
+        } catch {
+          messages.value[aiMessageIndex].content += data
+        }
       }
     }
     if (data === '[DONE]') {
@@ -261,6 +290,7 @@ const sendMessage = () => {
 
   eventSource.onerror = (error) => {
     console.error('SSE Error:', error)
+    if (messages.value[aiMessageIndex]) messages.value[aiMessageIndex].error = '连接已中断，请检查服务后重新生成。已收到的内容已保留。'
     connectionStatus.value = 'error'
     eventSource.close()
   }
@@ -271,6 +301,8 @@ const sendMessage = () => {
 // ── 停止生成 ──────────────────────────────────────────────
 const stopGenerate = () => {
   if (eventSource) eventSource.close()
+  const last = messages.value.at(-1)
+  if (last && !last.isUser) last.stopped = true
   connectionStatus.value = 'disconnected'
 }
 
@@ -282,12 +314,12 @@ const regenerate = () => {
   const lastIndex = messages.value.length - 1
   if (!messages.value[lastIndex].isUser) messages.value.splice(lastIndex, 1)
   inputMessage.value = lastUserMsg.content
-  sendMessage()
+  sendMessage(true)
 }
 
 // ── 键盘 / 高度 ────────────────────────────────────────────
 const handleKeydown = (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault()
     sendMessage()
   }
@@ -313,10 +345,12 @@ const handleScroll = () => {
 }
 
 // ── 复制 ──────────────────────────────────────────────────
-const copyMessage = (content, index) => {
-  navigator.clipboard.writeText(content)
-  copiedIndex.value = index
-  setTimeout(() => { copiedIndex.value = -1 }, 2000)
+const copyMessage = async (msg, index) => {
+  try {
+    await navigator.clipboard.writeText(answerWithSources(msg.content, msg.sources))
+    copiedIndex.value = index
+    setTimeout(() => { copiedIndex.value = -1 }, 2000)
+  } catch { msg.error = '复制未完成，请手动选择回答与依据。' }
 }
 
 // ── 导航 ──────────────────────────────────────────────────
@@ -326,47 +360,17 @@ const handleNewChat = () => {
   if (eventSource) eventSource.close()
   messages.value = []
   connectionStatus.value = 'disconnected'
+  preparationOpen.value = false
   sessionStorage.removeItem('chatId')
   chatId.value = getPersistentChatId()
-  addMessage('您好！我是北京政策问答助手，可以帮您解答社保、交通、积分落户等政策问题。请问有什么可以帮您？', false)
+  addMessage('您好！我会根据已收录的资料回答，并附上可核查的原文依据。请说明要了解的事项和地区。', false)
 }
 
-// ── Markdown 预处理（修复 AI 输出的常见格式问题）─────────
-const preprocessMarkdown = (text) => {
-  if (!text) return ''
-  let md = text
-
-  // 修复错位的粗体标记：*文本** → **文本**
-  // AI 常输出 *方式1：通过"北京交警"APP**，实际意图是 **方式1：通过"北京交警"APP**
-  md = md.replace(/^\*([^*\n]+\S)\*\*\s*$/gm, '**$1**')
-
-  // 修复行首缺少空格的列表标记（中英文混排常见）
-  md = md.replace(/^([-*])\s*(?=[^\s])/gm, '$1 ')
-  md = md.replace(/^(\d+\.)\s*(?=[^\s\d])/gm, '$1 ')
-
-  // 修复行首缺少空格的标题标记（###标题 → ### 标题）
-  md = md.replace(/^(#{1,6})\s*(?=[^\s#])/gm, '$1 ')
-
-  // 修复引用块缺少空格（>text → > text）
-  md = md.replace(/^>\s*(?=[^\s>])/gm, '> ')
-
-  return md
-}
-
-// ── Markdown 渲染 ─────────────────────────────────────────
-const renderMarkdown = (text) => {
-  if (!text) return ''
-  try {
-    return marked.parse(preprocessMarkdown(text))
-  } catch {
-    // marked 解析失败时做基本转义
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br/>')
-  }
-}
+// 新内容到达时跟随到底部，向上阅读时不抢滚动。
+watch(() => messages.value.at(-1)?.content, () => {
+  if (!showScrollDown.value && !preparationOpen.value)
+    nextTick(() => Array.from(scrollContainer.value?.querySelectorAll('.ai-bubble') || []).at(-1)?.scrollIntoView({ block: 'end' }))
+})
 
 // ── 生命周期 ──────────────────────────────────────────────
 onMounted(() => {
@@ -388,7 +392,7 @@ onMounted(() => {
     inputMessage.value = initQuestion.trim()
     nextTick(() => sendMessage())
   } else {
-    addMessage('您好！我是北京政策问答助手，可以帮您解答社保、交通、积分落户等政策问题。请问有什么可以帮您？', false)
+    addMessage('您好！我会根据已收录的资料回答，并附上可核查的原文依据。请说明要了解的事项和地区。', false)
   }
 })
 
@@ -403,6 +407,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   background: #fff;
   color: #0f172a;
   overflow: hidden;
@@ -797,6 +802,13 @@ onBeforeUnmount(() => {
 }
 .markdown-body :deep(tr:last-child td) { border-bottom: none; }
 .markdown-body :deep(tbody tr:hover td) { background: rgba(239,68,68,0.025); }
+
+.message-error { color: #b91c1c; background: #fef2f2; padding: 10px 12px; border-radius: 7px; font-size: 13px; line-height: 1.7; }
+.message-status { font-size: 12px; color: #64748b; margin-top: 8px; }
+.ai-body { min-width: 0; overflow-wrap: anywhere; }
+.markdown-body :deep(.evidence-citation) { display: inline-block; color: #315c42; background: #e7f0eb; border: 0; border-radius: 4px; padding: 0 5px; font-size: 12px; }
+.markdown-body :deep(.evidence-citation:focus-visible) { outline: 2px solid #527c59; outline-offset: 2px; }
+button:focus-visible { outline: 2px solid #527c59; outline-offset: 3px; }
 
 /* ── 响应式 ── */
 @media (max-width: 768px) {

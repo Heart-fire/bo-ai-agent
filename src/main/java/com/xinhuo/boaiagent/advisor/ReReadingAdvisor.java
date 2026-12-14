@@ -18,8 +18,8 @@ public class ReReadingAdvisor implements CallAdvisor, StreamAdvisor {
     /**
      * 执行请求前，改写 Prompt
      *
-     * @param chatClientRequest
-     * @return
+     * @param chatClientRequest 当前请求
+     * @return 处理结果
      */
     private ChatClientRequest before(ChatClientRequest chatClientRequest) {
         String userText = chatClientRequest.prompt().getUserMessage().getText();

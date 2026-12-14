@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Layer1: 关键词黑名单过滤
+ * 第一层： 关键词黑名单过滤
  * 基于正则表达式对用户输入做初步筛查，拦截明显的 prompt injection 攻击
  */
 @Slf4j

@@ -1,64 +1,55 @@
-<p align="center">
-  <img src="https://xinhuo-store.oss-cn-hangzhou.aliyuncs.com/%E4%B8%BB%E9%A1%B5.jpg" alt="政策通" width="700"/>
-</p>
-<h1 align="center">政策通</h1>
-<p align="center">
-  <b>完全免费政策问答平台 | 减少信息差，让每个人都能享受技术红利</b>
-</p>
+# 北京政策研究与办事准备 Agent
 
---- 
-##  📌 项目介绍
+基于 Java 21、Spring Boot、Spring AI 和 Vue 3，面向北京就业补贴、社保和企业开办的政策查证与办事准备。当前仍在改造，已实现部分与目标能力分开记录。
 
-政策通 Agent 是一款面向北京政务场景的智能 AI 助手系统，基于 Spring Boot 3 + Spring AI 构建后端服务，配合 Vue 3 前端实现全链路交互。整体定位为“完全免费的政策问答平台”，致力于减少信息差，让普通用户也能高效获取专业政策信息。
+## 先看文档
 
----
+| 文档 | 用途 |
+| --- | --- |
+| [系统架构图](docs/policy-agent/系统架构图.md) | 当前组件关系、存储分工和目标数据架构 |
+| [主流程图](docs/policy-agent/主流程图.md) | 完整执行顺序、颜色状态和真实代码映射 |
+| [功能清单与开发顺序](docs/policy-agent/功能清单与开发顺序.md) | 已有能力、尚缺功能和下一轮代码任务 |
+| [准备任务闭环](docs/policy-agent/准备任务闭环.md) | 清单生成、追问、显式确认、保存查询和材料进度 |
+| [验证记录](docs/policy-agent/验证记录.md) | 测试命令、结果与验证边界 |
+| [数据采集与入库](docs/policy-agent/数据采集与入库.md) | 采集计划、JSONL与原件格式、七张表、事务和运行步骤 |
+| [OCR与文档解析](docs/policy-agent/OCR与文档解析选型.md) | MinerU方案、接口适配和真实联调缺口 |
+| [远程MCP接入](docs/policy-agent/远程MCP接入.md) | 可选客户端、本地模块移除及远程工具边界 |
 
-## 🚀 核心能力
+每次代码和功能更新，一并核对架构、流程、功能清单及验证记录。旧后端架构文档和SVG已标记为历史版本。
 
-系统提供两大核心能力：
+## 当前实现
 
-- **政策问答**：基于 RAG（检索增强生成）技术，对接 DashScope 云端知识库，结合查询重写、多轮会话记忆与 SSE 流式输出，实现北京社保、交通、政务办事等场景的精准解答  
-- **研究 Agent**：基于 ReAct 推理范式，能够自主规划搜索策略、抓取网页内容、整理信息，并自动生成专业 PDF 调研报告
+- **问答主链**：原始问题与检索重写分离，返回证据编号与来源，无证据时停止生成。显式启用 `policy-corpus` 可使用 PG 持久检索，已用一份真实通知验证向量化、问答和浏览器引用跳转。见 [首条真实政策验证](docs/policy-agent/首条真实政策验证.md)。
+- **政策研究**：按需加载业务Skill，再解锁少量执行工具；正常回答、步骤上限、错误和取消分开处理，报告按需生成。
+- **Redis运行控制**：同会话互斥、共享并发名额、租约续期和短期运行状态；数据库保存业务及持久任务事实。
+- **办事准备**：问答页提供条件表单，按准备Skill生成带引文草稿；用户核对后确认，服务端复核当前证据版本并幂等保存，支持刷新查询和勾选进度。首版按浏览器凭证隔离，非完整账号体系。
+- **采集验收**：清单、原件和附件完整性检查；数据库保存验收任务、重试与结果。
+- **HTML入库**：指定官方详情页采集原件／附件／清单，保存快照、版本和结构片段；固定模型空间、向量完整性校验后原子发布，返回证据版本与原件哈希。
+- **PDF解析适配**：已实现MinerU申请上传、上传和状态查询，并有模拟验证；真实解析效果及结果入库尚待完成。
+- **MCP扩展**：本地图片搜索子项目已移出工程；远程客户端通过可选构建启用，当前没有绑定远程服务。
 
-<p align="center">
-  <img src="https://xinhuo-store.oss-cn-hangzhou.aliyuncs.com/%E6%B7%B1%E5%BA%A6%E5%88%86%E6%9E%90.png" alt="研究 Agent" width="700"/>
-</p>
+模型按请求参数选择现有DashScope或DeepSeek，不是自动故障切换。智谱用于现有搜索适配，不作为已接通的对话路由。输入检查为可配置能力，不据此承诺所有内容安全或答案正确。
 
+## 本机开发
 
----
+PostgreSQL 16＋pgvector 0.8.1、Redis 7.4.2使用独立配置：
 
-## 🔐 系统设计与安全
+```powershell
+docker compose -f compose.policy-local.yml up -d
+```
 
-在工程与安全层面，系统具备完整的架构设计：
+Java和Vue在本机运行。模型与搜索凭据使用本机环境，`local,policy-local`组合使用本机数据源配置；还需准备会话表，完整应用首次启动及外部服务联调按验证记录进行。旧docker-compose.yml保留，不等同于当前开发环境一键完整部署。
 
-- 三层防护机制：关键词黑名单 → AI 意图识别 → 多模型交叉验证  
-- 混合存储：PostgreSQL + Redis 会话记忆  
-- 多模型路由：DashScope、DeepSeek、智谱 BigModel  
-- 工具扩展：基于 MCP 协议支持图片搜索等能力  
-- 部署方式：Docker Compose 一键部署
+核心测试：
 
-<p align="center">
-<img src="https://xinhuo-store.oss-cn-hangzhou.aliyuncs.com/%E6%8F%90%E7%A4%BA%E8%AF%8D%E9%98%B2%E6%8A%A4.jpg" alt="Vibe Coding" width="700"/>
-</p>
+```powershell
+$env:POLICY_INGEST_TEST_DB = 'true'
+$env:POLICY_REDIS_TEST = 'true'
+.\mvnw.cmd -Ppolicy-checks test
+```
 
-## 技术栈
+数据库测试仅使用独立测试库。当前测试与前端构建记录见文档，不能替代真实政策语料和模型效果评测。
 
-| 层级 | 技术 |
-|------|------|
-| 后端框架 | Spring Boot 3.4, Spring AI, JDK 21 |
-| AI 模型 | DashScope (Qwen3), DeepSeek, 智谱 BigModel |
-| 前端框架 | Vue 3, Vue Router, Vite, Marked |
-| 数据存储 | PostgreSQL (PgVector), Redis |
-| 安全防护 | 三层输入安全防御 (关键词 + 意图识别 + 交叉验证) |
-| 部署方案 | Docker Compose, Nginx 反向代理 |
+## 下一步
 
-
-## 核心功能
-
-- **政策智能问答** — RAG 检索增强 + 知识库召回，支持多轮对话与流式输出
-- **自主研究 Agent** — ReAct 推理范式，自动搜索、抓取、整理并生成 PDF 报告
-- **三层安全防御** — 关键词黑名单 → AI 意图识别 → 多模型交叉验证，阻断提示词注入
-- **多模型动态路由** — 支持 DashScope / DeepSeek / BigModel 热切换
-- **混合会话记忆** — Redis 热缓存 + PostgreSQL 持久化，Kryo 高效序列化
-- **MCP 工具扩展** — 通过 Model Context Protocol 协议扩展图片搜索等能力
-
+HTML→PG问答及独立准备清单→确认→任务已有最小实现；当前优先统一研究Agent证据与准备流程，再补追问恢复和固定评测，数据扩量暂缓。PDF、地域时效、账号与原会话授权、记忆一致性、持久研究恢复仍待完善；多Agent、远程MCP和MQ按需要增加。

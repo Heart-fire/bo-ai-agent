@@ -1,6 +1,6 @@
 <template>
   <div class="structured-message">
-    <!-- Agent response: ThinkingProcess + Summary -->
+    <!-- 智能体回复：执行过程与摘要 -->
     <template v-if="message.messageType === 'agent-response'">
       <ThinkingProcess
         :steps="message.data.steps || []"
@@ -11,17 +11,17 @@
       />
     </template>
 
-    <!-- Legacy STEP: rendered inside ThinkingProcess now, hidden individually -->
+    <!-- 旧步骤消息由思考过程组件展示 -->
     <template v-if="message.messageType === 'STEP'">
-      <!-- Hidden: rendered in ThinkingProcess -->
+      <!-- 已由思考过程组件展示，此处隐藏 -->
     </template>
 
-    <!-- Legacy TOOL_RESULT: hidden, rendered in ThinkingProcess -->
+    <!-- 旧工具结果由思考过程组件展示 -->
     <template v-if="message.messageType === 'TOOL_RESULT'">
-      <!-- Hidden: rendered in ThinkingProcess -->
+      <!-- 已由思考过程组件展示，此处隐藏 -->
     </template>
 
-    <!-- SUMMARY: legacy standalone summary -->
+    <!-- 旧版独立摘要 -->
     <template v-else-if="message.messageType === 'SUMMARY'">
       <div class="summary-container">
         <div class="summary-header">
@@ -44,7 +44,7 @@
       </div>
     </template>
 
-    <!-- ERROR -->
+    <!-- 错误提示 -->
     <template v-else-if="message.messageType === 'ERROR'">
       <div class="error-container">
         <div class="error-icon-wrapper">
@@ -80,7 +80,7 @@ const errorData = computed(() => props.message.data || {})
   margin: 12px 0;
 }
 
-/* Summary container */
+/* 摘要区域 */
 .summary-container {
   padding: 16px;
   background: #fafafa;
@@ -126,7 +126,7 @@ const errorData = computed(() => props.message.data || {})
   gap: 10px;
 }
 
-/* Error container */
+/* 错误提示区 */
 .error-container {
   display: flex;
   align-items: flex-start;

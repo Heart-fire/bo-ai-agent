@@ -1,0 +1,141 @@
+package com.xinhuo.boaiagent.policy;
+
+import com.xinhuo.boaiagent.agent.BaseAgent;
+import com.xinhuo.boaiagent.agent.ResearchAgent;
+import com.xinhuo.boaiagent.agent.model.AgentState;
+import com.xinhuo.boaiagent.app.PolicyApp;
+import com.xinhuo.boaiagent.policy.retrieval.PolicyEvidenceService;
+import com.xinhuo.boaiagent.rag.QueryRewriter;
+import com.xinhuo.boaiagent.tools.GovernmentWebReaderTool;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import reactor.core.publisher.Flux;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class PolicyMainFlowTest {
+    private static final class RecordingModel implements ChatModel {
+        final AtomicInteger calls = new AtomicInteger();
+        final AtomicReference<Prompt> prompt = new AtomicReference<>();
+        private final String answer;
+        RecordingModel(String answer) { this.answer = answer; }
+        @Override public ChatResponse call(Prompt request) {
+            calls.incrementAndGet(); prompt.set(request);
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(answer))));
+        }
+        @Override public Flux<ChatResponse> stream(Prompt request) { return Flux.just(call(request)); }
+    }
+
+    @Test void rewritingIsDeferredAndOnlyTheOriginalUserQuestionEntersConversationMemory() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("原始办理问题")).thenReturn("REWRITE_QUERY_ONLY");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("证据正文",
+                Map.of("filename", "sample.md", "source_url", "https://rsj.beijing.gov.cn/sample"))));
+        var model = new RecordingModel("材料需核对原文 [E1]");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var flux = app.streamAnswer("原始办理问题", "test-chat", model);
+        verifyNoInteractions(rewriter, store);
+        var events = flux.collectList().block();
+        assertNotNull(events);
+        assertEquals("sources", events.getFirst().event());
+        var sources = (List<?>) events.getFirst().data();
+        assertEquals("证据正文", ((Map<?, ?>) sources.getFirst()).get("text"));
+        assertEquals("材料需核对原文 [E1]", events.getLast().data());
+        assertTrue(model.prompt.get().getInstructions().stream().anyMatch(m -> m.getText().contains("证据正文")));
+        assertTrue(model.prompt.get().getInstructions().stream().anyMatch(m -> m.getText().contains(
+                "本次请求日期（北京时间）：" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))));
+        assertTrue(memory.get("test-chat").stream().anyMatch(m -> m.getText().equals("原始办理问题")));
+        assertFalse(memory.get("test-chat").stream().anyMatch(m -> m.getText().contains("REWRITE_QUERY_ONLY")));
+    }
+
+    @Test void emptyEvidenceDoesNotAskTheAnswerModelToInventAPolicy() {
+        VectorStore store = mock(VectorStore.class); QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("question")).thenReturn("query");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+        var model = new RecordingModel("should never run");
+        var app = new PolicyApp(model, MessageWindowChatMemory.builder().build(),
+                new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var result = app.streamAnswer("question", "empty-chat", model).collectList().block();
+        assertEquals(0, model.calls.get());
+        assertTrue(result.getLast().data().toString().contains("未找到足够依据"));
+    }
+
+    @Test void rewriteFailureFallsBackToOriginalQuestionButRetrievalFailureIsNotSilentlyIgnored() {
+        VectorStore store = mock(VectorStore.class); QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("original")).thenThrow(new IllegalStateException("provider unavailable"));
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+        assertEquals("original", new PolicyEvidenceService(store, rewriter, 5, 0.6).retrieve("original").retrievalQuery());
+        when(store.similaritySearch(any(SearchRequest.class))).thenThrow(new IllegalStateException("store unavailable"));
+        assertThrows(IllegalStateException.class, () -> new PolicyEvidenceService(store, rewriter, 5, 0.6).retrieve("original"));
+    }
+
+    @Test void evidenceContextHasABudgetAndDoesNotFabricateOfficialUrls() {
+        VectorStore store = mock(VectorStore.class); QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("q")).thenReturn("q");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(java.util.stream.IntStream.range(0, 10)
+                .mapToObj(i -> new Document("x".repeat(10_000), Map.of("source_url", "file:///private"))).toList());
+        var bundle = new PolicyEvidenceService(store, rewriter, 5, 0.6).retrieve("q");
+        assertTrue(bundle.evidence().stream().mapToInt(e -> e.text().length()).sum() <= 18_000);
+        assertNull(bundle.evidence().getFirst().sourceUrl());
+    }
+
+    @Test void stepLimitIsNotReportedAsTaskCompletionAndCleanupRunsOnce() {
+        AtomicInteger cleanups = new AtomicInteger();
+        var agent = new BaseAgent() {
+            @Override public String step() { return "continue"; }
+            @Override protected void cleanup() { cleanups.incrementAndGet(); }
+        };
+        agent.setMaxSteps(2);
+        assertEquals(AgentState.STEP_LIMIT, agent.runOnEmitter("research", new SseEmitter()));
+        assertEquals(2, agent.getCurrentStep());
+        assertEquals(1, cleanups.get());
+    }
+
+    @Test void normalFinalAnswerStopsTheResearchLoopWithoutForcingPdfOrTerminationCalls() {
+        var model = new RecordingModel("需要补充具体事项和申请人条件。");
+        var agent = new ResearchAgent(new ToolCallback[0], model);
+        assertEquals(AgentState.FINISHED, agent.runOnEmitter("研究北京补贴", new SseEmitter()));
+        assertEquals(1, agent.getCurrentStep());
+        assertEquals(1, model.calls.get());
+    }
+
+    @Test void governmentReaderRejectsUnscopedAndDisguisedSources() {
+        assertEquals("rsj.beijing.gov.cn", GovernmentWebReaderTool.officialUri("https://rsj.beijing.gov.cn/a").getHost());
+        for (String url : List.of("http://127.0.0.1/a", "file:///etc/passwd", "https://gov.cn.evil.example/a",
+                "https://user:pass@beijing.gov.cn/a", "https://beijing.gov.cn:1234/a")) {
+            assertThrows(IllegalArgumentException.class, () -> GovernmentWebReaderTool.officialUri(url));
+        }
+    }
+
+    @Test void searchRespectsRequestedCountAndHandlesUnknownDatesWithoutMutatingProviderResults() {
+        var response = new com.xinhuo.boaiagent.tools.dto.BigModelWebSearchResponse();
+        var first = new com.xinhuo.boaiagent.tools.dto.SearchResult();
+        first.setTitle("旧依据"); first.setPublish_date("2025-01-01");
+        var second = new com.xinhuo.boaiagent.tools.dto.SearchResult(); second.setTitle("日期未知A");
+        var third = new com.xinhuo.boaiagent.tools.dto.SearchResult(); third.setTitle("日期未知B");
+        response.setSearch_result(List.of(first, second, third));
+        var tool = new com.xinhuo.boaiagent.tools.WebSearchTool();
+        assertEquals(3, tool.formatSearchResult(response, 5).size());
+        assertEquals(2, tool.formatSearchResult(response, 2).size());
+        assertEquals("旧依据", response.getSearch_result().getFirst().getTitle());
+    }
+}

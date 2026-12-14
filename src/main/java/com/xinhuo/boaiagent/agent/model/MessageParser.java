@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 @Slf4j
 public class MessageParser {
 
-    // URL 匹配正则
+    // 网址 匹配正则
     private static final Pattern URL_PATTERN = Pattern.compile(
             "https?://[\\w\\-]+(\\.[\\w\\-]+)+([\\w\\-\\.,@?^=%&:/~\\+#]*[\\w\\-\\@?^=%&/~\\+#])?"
     );

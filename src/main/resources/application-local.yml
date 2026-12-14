@@ -19,6 +19,8 @@ spring:
       chat:
         options:
           model: ${DASHSCOPE_MODEL:qwen3-max-2026-01-23}
+          # 多模态模型需使用对应接口；纯文本模型保持false。
+          multi-model: ${DASHSCOPE_MULTI_MODEL:false}
     # DeepSeek
     deepseek:
       api-key: ${DEEPSEEK_API_KEY:}

@@ -45,7 +45,7 @@ public class InputGuard {
         List<ThreatReport> allReports = new ArrayList<>();
         long startTime = System.currentTimeMillis();
 
-        // Layer1: 关键词黑名单（最快，~0ms）
+        // 第一层： 关键词黑名单（最快，~0ms）
         ThreatReport keywordReport = keywordGuard.check(input);
         allReports.add(keywordReport);
         if (keywordReport.getThreatLevel() == ThreatLevel.MALICIOUS) {
@@ -53,7 +53,7 @@ public class InputGuard {
             return buildBlockedResult(keywordReport, allReports, startTime);
         }
 
-        // Layer2: AI 意图识别（中等成本，~1-3s）
+        // 第二层： AI 意图识别（中等成本，~1-3s）
         ThreatReport intentReport = intentGuard.check(input);
         allReports.add(intentReport);
         if (intentReport.getThreatLevel() == ThreatLevel.MALICIOUS) {
@@ -61,7 +61,7 @@ public class InputGuard {
             return buildBlockedResult(intentReport, allReports, startTime);
         }
 
-        // Layer3: 多模型交叉验证（高成本，仅在 Layer2 标记为 SUSPICIOUS 时触发）
+        // 第三层： 多模型交叉验证（高成本，仅在第二层判为可疑时触发）
         if (intentReport.getThreatLevel() == ThreatLevel.SUSPICIOUS) {
             ThreatReport crossReport = crossValidationGuard.check(input);
             allReports.add(crossReport);

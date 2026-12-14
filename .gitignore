@@ -5,11 +5,21 @@ tmp/
 
 ### 测试类 ###
 src/test/java/
+!src/test/java/
+src/test/java/*
+!src/test/java/com/
+src/test/java/com/*
+!src/test/java/com/xinhuo/
+src/test/java/com/xinhuo/*
+!src/test/java/com/xinhuo/boaiagent/
+src/test/java/com/xinhuo/boaiagent/*
+!src/test/java/com/xinhuo/boaiagent/policy/
 src/resources/document
 src/main/resources/mcp-servers.json
 
 HELP.md
 target/
+verification/policy-ingestion/target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 

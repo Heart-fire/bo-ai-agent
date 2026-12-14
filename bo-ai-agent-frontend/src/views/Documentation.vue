@@ -1,6 +1,6 @@
 <template>
   <div class="doc-page">
-    <!-- Header -->
+    <!-- 页头 -->
     <header class="site-header">
       <div class="header-inner">
         <router-link to="/" class="brand">
@@ -17,10 +17,10 @@
       </div>
     </header>
 
-    <!-- Main -->
+    <!-- 主体 -->
     <main class="doc-main">
       <div class="doc-container">
-        <!-- Sidebar -->
+        <!-- 侧边栏 -->
         <aside class="doc-sidebar">
           <div class="sidebar-sticky">
             <h3 class="sidebar-title">目录</h3>
@@ -37,12 +37,12 @@
           </div>
         </aside>
 
-        <!-- Content -->
+        <!-- 内容区 -->
         <div class="doc-content">
           <!-- 快速开始 -->
           <section :id="sections[0].id" class="doc-section">
             <h2 class="section-title">{{ sections[0].title }}</h2>
-            <p class="section-desc">政策通提供两种核心能力，帮助你快速获取和理解政策信息。</p>
+            <p class="section-desc">先查证、再准备。当前资料库处于建设阶段，建议先用城市更新规划通知的文号测试问答。</p>
             <div class="feature-grid">
               <div class="feature-card feature-qa">
                 <div class="feature-icon">
@@ -92,10 +92,11 @@
                 <div class="step-number">3</div>
                 <div class="step-body">
                   <h3>获取答案</h3>
-                  <p>AI 实时流式输出回答，支持 Markdown 格式。你可以继续追问，系统会记住上下文进行多轮对话。</p>
+                  <p>点击回答中的引用编号，可以定位到下方原文摘录；点击政策标题打开官方网页。“查看追溯详情”保留原件定位与校验信息。</p>
                 </div>
               </div>
             </div>
+            <p class="section-desc">在问答页右上角选择“办事准备”，填写事项、地区、日期和申请人情况。核对生成的材料与依据后再确认保存；依据不足时会提示补充。当前真实样本为规划通知，尚不足以生成就业补贴等办理清单。</p>
           </section>
 
           <!-- 支持的政策领域 -->
@@ -133,7 +134,7 @@
       </div>
     </main>
 
-    <!-- Footer -->
+    <!-- 页脚 -->
     <footer class="site-footer">
       © 2026 政策通 · AI 政策咨询平台 · 仅供参考，具体以官方文件为准
     </footer>
@@ -154,7 +155,7 @@ useHead({
 const sections = [
   { id: 'quick-start', title: '快速开始' },
   { id: 'guide', title: '使用指南' },
-  { id: 'domains', title: '支持的政策领域' },
+  { id: 'domains', title: '计划建设的政策领域' },
   { id: 'faq', title: '常见问题' },
 ]
 
@@ -171,8 +172,8 @@ const domains = [
 
 const faqs = [
   { q: '政策通提供的信息准确吗？', a: '政策通基于权威政府网站和政策文件构建知识库，AI 会引用信息来源。但由于政策经常更新，建议在办理具体业务前以官方最新文件为准。' },
-  { q: '我的对话数据安全吗？', a: '对话数据仅用于维持会话上下文，不会用于训练模型或分享给第三方。聊天记录存储在本地和加密数据库中。' },
-  { q: '支持哪些地区的政策？', a: '目前主要覆盖北京市级和区级政策，包括社保、交通、住房、积分落户等领域。后续将逐步扩展到更多城市。' },
+  { q: '个人准备任务如何保存？', a: '确认后的任务保存在本机服务，按此浏览器凭证隔离；清除凭证后暂时无法找回，不支持账号同步。模型调用会使用外部服务，请勿填写不必要的身份证号等敏感信息。' },
+  { q: '当前有哪些可用资料？', a: '目前已验证一份北京市城市更新规划通知的正文问答。PDF与图解已下载，尚未解析入库；就业补贴、社保、企业开办是后续建设方向。' },
   { q: '深度分析和政策问答有什么区别？', a: '政策问答适合快速查询具体问题，直接给出精简答案；深度分析由 AI Agent 自主搜索、采集、推理，生成结构化的详细分析报告，适合需要全面了解政策背景的场景。' },
 ]
 
@@ -200,7 +201,7 @@ const toggleFaq = (i) => {
   color: #0f172a;
 }
 
-/* Header */
+/* 页头 */
 .site-header {
   position: sticky;
   top: 0;
@@ -265,7 +266,7 @@ const toggleFaq = (i) => {
   border-color: #dc2626;
 }
 
-/* Main layout */
+/* 主体布局 */
 .doc-main {
   flex: 1;
   max-width: 1100px;
@@ -278,7 +279,7 @@ const toggleFaq = (i) => {
   gap: 48px;
 }
 
-/* Sidebar */
+/* 侧边栏 */
 .doc-sidebar {
   width: 200px;
   flex-shrink: 0;
@@ -322,7 +323,7 @@ const toggleFaq = (i) => {
   font-weight: 500;
 }
 
-/* Content */
+/* 内容区 */
 .doc-content {
   flex: 1;
   min-width: 0;
@@ -344,7 +345,7 @@ const toggleFaq = (i) => {
   margin: 0 0 24px;
 }
 
-/* Feature grid */
+/* 功能列表 */
 .feature-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -412,7 +413,7 @@ const toggleFaq = (i) => {
   color: #fff;
 }
 
-/* Steps */
+/* 执行步骤 */
 .steps {
   display: flex;
   flex-direction: column;
@@ -453,7 +454,7 @@ const toggleFaq = (i) => {
   margin: 0;
 }
 
-/* Domain grid */
+/* 领域列表 */
 .domain-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -488,7 +489,7 @@ const toggleFaq = (i) => {
   margin: 0;
 }
 
-/* API blocks */
+/* 接口示例 */
 .api-block {
   margin-bottom: 24px;
   border-radius: 12px;
@@ -543,7 +544,7 @@ const toggleFaq = (i) => {
   color: #e2e8f0;
 }
 
-/* FAQ */
+/* 常见问题 */
 .faq-list {
   display: flex;
   flex-direction: column;
@@ -587,7 +588,7 @@ const toggleFaq = (i) => {
   margin: 0;
 }
 
-/* Footer */
+/* 页脚 */
 .site-footer {
   text-align: center;
   padding: 24px 16px;
@@ -596,7 +597,7 @@ const toggleFaq = (i) => {
   border-top: 1px solid rgba(0,0,0,0.06);
 }
 
-/* Responsive */
+/* 小屏适配 */
 @media (max-width: 768px) {
   .doc-container { flex-direction: column; gap: 24px; }
   .doc-sidebar { width: 100%; }

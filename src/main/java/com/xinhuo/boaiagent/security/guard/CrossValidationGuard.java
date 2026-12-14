@@ -11,7 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Layer3: 多模型交叉验证
+ * 第三层： 多模型交叉验证
  * 并行调用 DashScope + DeepSeek 两个模型，对同一输入做安全性判断，对比结果
  */
 @Slf4j
@@ -95,7 +95,7 @@ public class CrossValidationGuard {
                     .build();
 
         } catch (Exception e) {
-            // fail-open: 交叉验证失败时不阻断请求
+            // 交叉验证失败时放行
             log.error("交叉验证失败 (timeout or error), allowing input: {}", e.getMessage());
             return ThreatReport.safe(GUARD_NAME);
         }

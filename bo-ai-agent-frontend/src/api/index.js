@@ -1,14 +1,16 @@
 import axios from 'axios'
+import { openPreparationStream } from './preparation-stream'
 
 // 根据环境变量设置 API 基础 URL
-const API_BASE_URL = process.env.NODE_ENV === 'production'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (process.env.NODE_ENV === 'production'
  ? '/api' // 生产环境使用相对路径
- : `${window.location.protocol}//${window.location.hostname}:8123/api` // 开发环境使用当前访问IP
+ : `${window.location.protocol}//${window.location.hostname}:8123/api`) // 开发环境使用当前访问IP
 
 // 创建axios实例
 const request = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 60000
+  timeout: 60000,
+  withCredentials: true
 })
 
 // 封装SSE连接
@@ -63,7 +65,12 @@ export const chatWithPolicyApp = (message, chatId, model) => {
 
 // 信息采集研究员 Agent SSE 流式
 export const chatWithResearchAgent = (message, model) => {
-  const params = { message }
+  let chatId = sessionStorage.getItem('researchChatId')
+  if (!chatId) {
+    chatId = crypto.randomUUID()
+    sessionStorage.setItem('researchChatId', chatId)
+  }
+  const params = { message, chatId }
   if (model) params.model = model
   return connectSSE('/ai/research/chat', params)
 }
@@ -71,6 +78,18 @@ export const chatWithResearchAgent = (message, model) => {
 // 超级智能体 SSE 流式
 export const chatWithManus = (message) => {
   return connectSSE('/ai/manus/chat', { message })
+}
+
+// 准备清单只接受服务端草稿，确认时不重新上传清单内容。
+export const openPreparationWorkspace = () => request.get('/ai/preparation/workspace').then(r => r.data)
+export const listPreparationTasks = () => request.get('/ai/preparation/tasks').then(r => r.data)
+export const getPreparationDraft = id => request.get(`/ai/preparation/drafts/${id}`).then(r => r.data)
+export const confirmPreparation = (id, command) => request.post(`/ai/preparation/drafts/${id}/confirm`, command,
+  { headers: { 'X-Policy-Request': '1' } }).then(r => r.data)
+export const updatePreparationProgress = (id, command) => request.patch(`/ai/preparation/tasks/${id}/progress`, command,
+  { headers: { 'X-Policy-Request': '1' } }).then(r => r.data)
+export const generatePreparation = (input, model) => {
+  return openPreparationStream(`${API_BASE_URL}/ai/preparation/drafts/stream`, { input, model })
 }
 
 export default {

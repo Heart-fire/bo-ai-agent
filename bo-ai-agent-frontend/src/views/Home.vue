@@ -1,27 +1,27 @@
 <template>
   <div class="home-page">
 
-    <!-- ── Sunrise: top-left origin ── -->
+    <!-- 日出装饰从左上角展开 -->
     <div class="ambient-bg" aria-hidden="true">
-      <!-- Core sun -->
+      <!-- 太阳主体 -->
       <div class="sun-core"></div>
-      <!-- Halo 1 -->
+      <!-- 第一层光晕 -->
       <div class="sun-halo1"></div>
-      <!-- Halo 2 -->
+      <!-- 第二层光晕 -->
       <div class="sun-halo2"></div>
-      <!-- Drifting warm blob -->
+      <!-- 漂浮暖色光斑 -->
       <div class="drift1"></div>
-      <!-- Drifting rose blob -->
+      <!-- 漂浮粉色光斑 -->
       <div class="drift2"></div>
 
-      <!-- Sun rays -->
+      <!-- 光线装饰 -->
       <div class="ray ray1"></div>
       <div class="ray ray2"></div>
       <div class="ray ray3"></div>
       <div class="ray ray4"></div>
       <div class="ray ray5"></div>
 
-      <!-- Sparkles -->
+      <!-- 星光装饰 -->
       <div class="sparkle s1"></div>
       <div class="sparkle s2"></div>
       <div class="sparkle s3"></div>
@@ -31,12 +31,12 @@
       <div class="sparkle s7"></div>
       <div class="sparkle s8"></div>
 
-      <!-- White fades -->
+      <!-- 白色渐隐 -->
       <div class="fade-right"></div>
       <div class="fade-bottom"></div>
     </div>
 
-    <!-- Header -->
+    <!-- 页头 -->
     <header class="site-header">
       <div class="header-inner">
         <div class="brand">
@@ -458,7 +458,7 @@ const handleSend = () => {
   overflow: hidden;
 }
 
-/* Core sun — top-left corner origin */
+/* 太阳主体从左上角展开 */
 .sun-core {
   position: absolute;
   top: 0%;
@@ -532,7 +532,7 @@ const handleSend = () => {
   border-radius: 50%;
 }
 
-/* Sun rays */
+/* 光线装饰 */
 .ray {
   position: absolute;
   top: 0px;
@@ -546,7 +546,7 @@ const handleSend = () => {
 .ray4 { height: 55vh; background: linear-gradient(to bottom, rgba(220,38,38,0.14), transparent);  transform: rotate(92deg); animation: ray 6.1s ease-in-out infinite 1.8s; }
 .ray5 { height: 58vh; background: linear-gradient(to bottom, rgba(239,68,68,0.16), transparent);  transform: rotate(7deg);  animation: ray 4.3s ease-in-out infinite 0.3s; }
 
-/* Sparkles */
+/* 星光装饰 */
 .sparkle {
   position: absolute;
   border-radius: 50%;
@@ -562,14 +562,14 @@ const handleSend = () => {
 .s7 { top: 18%; left: 60%; width: 3px; height: 3px; animation: glimmer 2.6s ease-in-out infinite 1.4s; }
 .s8 { top: 50%; left: 75%; width: 4px; height: 4px; animation: glimmer 4.2s ease-in-out infinite 0.3s; }
 
-/* White fade — right stays clean */
+/* 右侧白色渐隐 */
 .fade-right {
   position: absolute;
   inset: 0;
   background: linear-gradient(135deg, transparent 0%, transparent 40%, rgba(255,255,255,0.55) 65%, rgba(255,255,255,0.92) 100%);
 }
 
-/* White fade — bottom stays clean */
+/* 底部白色渐隐 */
 .fade-bottom {
   position: absolute;
   bottom: 0;

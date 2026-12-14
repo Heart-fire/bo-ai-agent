@@ -91,8 +91,8 @@ public class SearchResultParser {
             if (item == null) continue;
 
             String title = item.getStr("title", "");
-            String content = item.getStr("content", "");
-            String link = item.getStr("link", "");
+            String content = item.getStr("content", item.getStr("text", ""));
+            String link = item.getStr("link", item.getStr("url", ""));
             String publishDate = item.getStr("publish_date", "");
             String media = item.getStr("media", "");
 
