@@ -22,6 +22,35 @@ spring:
 policy:
   retrieval:
     store: ${POLICY_RETRIEVAL_STORE:pgvector}
+  chat-models:
+    default-model: ${POLICY_DEFAULT_MODEL:deepseek-flash}
+    providers:
+      - id: qwen
+        label: 通义千问
+        route: dashscope
+        models:
+          - id: qwen3.8-max
+            label: qwen3.8-max
+            description: 复杂任务与长文本推理
+          - id: qwen3.8-flash
+            label: qwen3.8-flash
+            description: 快速响应与日常问答
+          - id: qwen3.7-flash
+            label: qwen3.7-flash
+            description: 通用快速回答
+          - id: qwen3.7-plus
+            label: qwen3.7-plus
+            description: 均衡性能与成本
+          - id: qwen3.7-max
+            label: qwen3.7-max
+            description: 高质量复杂任务
+      - id: deepseek
+        label: DeepSeek
+        route: deepseek
+        models:
+          - id: deepseek-flash
+            label: deepseek-flash
+            description: 适合深度思考
   corpus:
     embedding:
       profile-id: ${POLICY_EMBEDDING_PROFILE:dashscope-v4-1024-title-v1}

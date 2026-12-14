@@ -5,24 +5,36 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
-/** 检索依据与用户原始问题分开处理。 */
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+
+/** 根据模式加载对应 Skill；问答与深度分析只基于已入库知识库，写作模式不依赖检索。 */
 @Component
 public class PolicyApp {
+    private static final String ANSWER_SKILL = loadSkill("beijing-policy-answer");
+    private static final String ANALYSIS_SKILL = loadSkill("beijing-policy-analysis");
+    private static final String WRITING_SKILL = loadSkill("gongwen-writing");
+
     private final ChatModel defaultModel;
     private final ChatMemory chatMemory;
     private final PolicyEvidenceService evidenceService;
 
-    private static final String SYSTEM_PROMPT = loadAnswerSkill();
-
-    private static String loadAnswerSkill() {
-        try (var input = PolicyApp.class.getResourceAsStream("/skills/beijing-policy-answer/SKILL.md")) {
-            if (input == null) throw new IllegalStateException("未找到政策问答流程");
-            return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException e) { throw new IllegalStateException("无法读取政策问答流程", e); }
+    private static String loadSkill(String name) {
+        try (InputStream input = PolicyApp.class.getResourceAsStream("/skills/" + name + "/SKILL.md")) {
+            if (input == null) throw new IllegalStateException("未找到流程：" + name);
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("无法读取流程：" + name, e);
+        }
     }
 
     public record StreamEvent(String event, Object data) { }
@@ -38,7 +50,50 @@ public class PolicyApp {
         return streamAnswer(question, conversationId, model, chatMemory);
     }
 
+    /** 快速回答：检索已入库资料并严格按证据作答。 */
     public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model, ChatMemory memory) {
+        return streamAnswer(question, conversationId, model, memory, null);
+    }
+
+    public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model,
+                                          ChatMemory memory, ChatOptions options) {
+        return streamWithEvidence(question, conversationId, model, memory, options, ANSWER_SKILL, true);
+    }
+
+    /** 深度分析：同样只基于已入库资料，不使用联网搜索或外部工具。 */
+    public Flux<StreamEvent> streamAnalysis(String question, String conversationId, ChatModel model, ChatMemory memory) {
+        return streamAnalysis(question, conversationId, model, memory, null);
+    }
+
+    public Flux<StreamEvent> streamAnalysis(String question, String conversationId, ChatModel model,
+                                            ChatMemory memory, ChatOptions options) {
+        return streamWithEvidence(question, conversationId, model, memory, options, ANALYSIS_SKILL, true);
+    }
+
+    /** 公文写作：按公文写作 Skill 起草，不强制要求知识库命中证据。 */
+    public Flux<StreamEvent> streamWriting(String question, String conversationId, ChatModel model, ChatMemory memory) {
+        return streamWriting(question, conversationId, model, memory, null);
+    }
+
+    public Flux<StreamEvent> streamWriting(String question, String conversationId, ChatModel model,
+                                           ChatMemory memory, ChatOptions options) {
+        return Flux.defer(() -> {
+            ChatClient client = client(model, memory, WRITING_SKILL);
+            String system = WRITING_SKILL + "\n本次请求日期（北京时间）：" + today()
+                    + "\n本次未检索知识库证据；除用户提供的信息外，政策条款、数据、单位和文号不得编造，缺失项用【待补】标注。";
+            var spec = client.prompt()
+                    .system(system)
+                    .user(question)
+                    .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
+            if (options != null) spec = spec.options(options);
+            return Flux.just(new StreamEvent("sources", List.of()))
+                    .concatWith(spec.stream().content().map(chunk -> new StreamEvent(null, chunk)));
+        });
+    }
+
+    private Flux<StreamEvent> streamWithEvidence(String question, String conversationId, ChatModel model,
+                                                 ChatMemory memory, ChatOptions options, String skill,
+                                                 boolean requireEvidence) {
         // 重写与检索在工作线程执行。
         return Flux.defer(() -> {
             var history = memory.get(conversationId).stream()
@@ -63,21 +118,29 @@ public class PolicyApp {
                 return source;
             }).toList();
             Flux<StreamEvent> sourceEvent = Flux.just(new StreamEvent("sources", sources));
-            if (bundle.evidence().isEmpty()) {
+            if (requireEvidence && bundle.evidence().isEmpty()) {
                 return sourceEvent.concatWithValues(new StreamEvent(null,
                         "当前资料未找到足够依据，暂不能给出确定的政策条件或材料清单。请补充具体事项、地区和办理时间，或核对官方办事指南。"));
             }
-            ChatClient client = ChatClient.builder(model)
-                    .defaultSystem(SYSTEM_PROMPT)
-                    .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
-                    .build();
-            return sourceEvent.concatWith(client.prompt()
-                    .system(SYSTEM_PROMPT + "\n本次请求日期（北京时间）："
-                            + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")) + "\n\n本次证据：\n" + bundle.context())
+            ChatClient client = client(model, memory, skill);
+            var spec = client.prompt()
+                    .system(skill + "\n本次请求日期（北京时间）：" + today() + "\n\n本次证据：\n" + bundle.context())
                     .user(question)
-                    .advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, conversationId))
-                    .stream().content().map(chunk -> new StreamEvent(null, chunk)));
+                    .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
+            if (options != null) spec = spec.options(options);
+            return sourceEvent.concatWith(spec.stream().content().map(chunk -> new StreamEvent(null, chunk)));
         });
+    }
+
+    private static ChatClient client(ChatModel model, ChatMemory memory, String system) {
+        return ChatClient.builder(model)
+                .defaultSystem(system)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
+                .build();
+    }
+
+    private static String today() {
+        return LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
     }
 
     public Flux<String> doChatByStream(String question, String conversationId, ChatModel model) {
