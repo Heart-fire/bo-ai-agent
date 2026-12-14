@@ -40,13 +40,9 @@
       /></label>
       <nav class="feature-nav" aria-label="个人功能">
         <button @click="requireLogin('政策匹配')">
-          <span aria-hidden="true">⌘</span> 政策匹配<span class="login-mark"
-            >登录</span
-          ></button
+          <span aria-hidden="true">⌘</span> 政策匹配</button
         ><button @click="requireLogin('收藏夹')">
-          <span aria-hidden="true">☆</span> 收藏夹<span class="login-mark"
-            >登录</span
-          >
+          <span aria-hidden="true">☆</span> 收藏夹
         </button>
       </nav>
       <div class="history-heading">临时对话</div>
@@ -340,13 +336,7 @@
           ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.png" alt="" /></span>
           <template v-if="showLoginForm">
             <h2 id="login-title">
-              {{
-                loginMode === 'register'
-                  ? '注册账号'
-                  : loginFeature === '账号登录'
-                    ? '登录账号'
-                    : `${loginFeature}需要登录`
-              }}
+              {{ loginMode === 'register' ? '注册账号' : '登录账号' }}
             </h2>
             <p id="login-description">
               登录后可使用深度分析。游客问答仍可直接使用，临时对话刷新后清空。
@@ -1007,11 +997,6 @@ onBeforeUnmount(() => {
 .feature-nav button:hover {
   background: #eef2f8;
   border-radius: 8px;
-}
-.login-mark {
-  font-size: 9px;
-  margin-left: auto;
-  color: #94a3b8;
 }
 .header-actions {
   display: flex;
