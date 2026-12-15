@@ -51,6 +51,9 @@ build/
 ### VS Code ###
 .vscode/
 
+### 前端依赖 ###
+node_modules/
+
 # 评测运行报告不提交
 eval/reports/
 

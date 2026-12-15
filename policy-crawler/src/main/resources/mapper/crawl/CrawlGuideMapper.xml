@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlGuideMapper">
+    <sql id="columns">
+        id, run_id, site_code, source_id, item_id, item_md5, external_id, url, final_url, title, document_no,
+        issuing_organs::text AS issuing_organs_json, subject, written_time, publish_time, implementation_date,
+        abolition_date, validity_raw, validity_status, region, categories::text AS categories_json, source,
+        document_species, content_md5, raw_page_key, raw_page_sha256, normalized_html_key, normalized_html_sha256,
+        markdown_key, markdown_sha256, attachment_info::text AS attachment_info_json, status, error_message,
+        change_type, change_detail::text AS change_detail_json, created_at, updated_at
+    </sql>
+
+    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Guide" resultType="long">
+        INSERT INTO policy_crawl.crawl_guide
+          (run_id, site_code, source_id, item_id, item_md5, external_id, url, final_url, title,
+           document_no, issuing_organs, subject, written_time, publish_time, implementation_date,
+           abolition_date, validity_raw, validity_status, region, categories, source, document_species,
+           content_md5, raw_page_key, raw_page_sha256, normalized_html_key, normalized_html_sha256,
+           markdown_key, markdown_sha256, attachment_info, status, error_message)
+        VALUES (#{runId}, #{siteCode}, #{sourceId}, #{itemId}, #{itemMd5}, #{externalId}, #{url},
+                #{finalUrl}, #{title}, #{documentNo}, CAST(#{issuingOrgansJson} AS jsonb), #{subject},
+                #{writtenTime}, #{publishTime}, #{implementationDate}, #{abolitionDate}, #{validityRaw},
+                #{validityStatus}, #{region}, CAST(#{categoriesJson} AS jsonb), #{source}, #{documentSpecies},
+                #{contentMd5}, #{rawPageKey}, #{rawPageSha256}, #{normalizedHtmlKey}, #{normalizedHtmlSha256},
+                #{markdownKey}, #{markdownSha256}, CAST(#{attachmentInfoJson} AS jsonb), #{status}, #{errorMessage})
+        ON CONFLICT (run_id, item_md5) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findById" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide WHERE id = #{id}
+    </select>
+
+    <select id="findByRunAndItemMd5" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide WHERE run_id = #{runId} AND item_md5 = #{itemMd5}
+    </select>
+
+    <select id="listByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide
+        WHERE run_id = #{runId} ORDER BY publish_time DESC NULLS LAST, id
+    </select>
+
+    <update id="updateChange">
+        UPDATE policy_crawl.crawl_guide
+        SET change_type = #{changeType}, change_detail = CAST(#{changeDetailJson} AS jsonb),
+            updated_at = clock_timestamp()
+        WHERE id = #{id} AND change_type IS NULL
+    </update>
+
+    <select id="countByRun" resultType="int">
+        SELECT count(*) FROM policy_crawl.crawl_guide WHERE run_id = #{runId}
+    </select>
+
+    <select id="countByChangeType" resultType="com.xinhuo.policycrawler.domain.CrawlModels$ChangeCount">
+        SELECT change_type, count(*) AS count
+        FROM policy_crawl.crawl_guide
+        WHERE run_id = #{runId} AND change_type IS NOT NULL
+        GROUP BY change_type
+    </select>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="siteCode != null and siteCode != ''">AND site_code = #{siteCode}</if>
+            <if test="runId != null">AND run_id = #{runId}</if>
+            <if test="changeType != null and changeType != ''">AND change_type = #{changeType}</if>
+            <if test="keyword != null and keyword != ''">
+                AND (title ILIKE '%' || #{keyword} || '%' OR document_no ILIKE '%' || #{keyword} || '%'
+                     OR url ILIKE '%' || #{keyword} || '%')
+            </if>
+        </where>
+    </sql>
+
+    <select id="listPage" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide
+        <include refid="pageWhere"/>
+        ORDER BY publish_time DESC NULLS LAST, created_at DESC, id LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPage" resultType="int">
+        SELECT count(*) FROM policy_crawl.crawl_guide
+        <include refid="pageWhere"/>
+    </select>
+</mapper>
