@@ -9,7 +9,7 @@
 - **公文写作**：工具栏「写作」技能与文种选择（通用公文、通知、请示、报告、函、会议纪要、讲话稿），按公文规范起草，事实仅来自用户素材，缺失项标注【待补】。
 - **账号与会话安全**：PBKDF2 密码哈希、登录/注册 Redis Lua 限流、认证审计、CSRF 确认头、Spring Session Redis 分布式会话、路径登录拦截与游客/账号记忆隔离。
 - **模型路由**：配置驱动模型清单（通义千问系列 + DeepSeek），支持每请求模型切换，不修改共享默认配置。
-- **数据链路**：政策网页与附件限速采集、内容哈希原件写入 MinIO、清单校验、HTML 结构化解析、版本/片段/向量发布指针事务；PDF/OCR 持久解析为后续规划。
+- **数据链路**：政策网页与附件限速采集、内容哈希原件写入 MinIO、清单校验、HTML 结构化解析、附件（docx/doc/xlsx/xls/文本/扫描 PDF/正文图片）解析与 MinerU OCR、版本/片段/向量发布指针事务与并发任务队列。
 - **运维基础**：Redis 互斥/并发名额/租约的运行控制、SSE 超时取消、traceId 日志与 Redis 运行指标、固定评测基线脚本。
 
 ## 技术栈
@@ -41,6 +41,8 @@ DEEPSEEK_API_KEY=...
 ```
 
 可选账号安全配置：`POLICY_AUTH_REGISTER_ENABLED`、`POLICY_AUTH_LOGIN_MAX_FAILURES`、`POLICY_AUTH_LOCK_MINUTES`、`POLICY_AUTH_REGISTER_MAX_PER_HOUR`。
+
+默认管理员账号通过本地配置项 `policy.auth.default-admin-username` / `policy.auth.default-admin-password`（或环境变量 `POLICY_AUTH_DEFAULT_ADMIN_USERNAME` / `POLICY_AUTH_DEFAULT_ADMIN_PASSWORD`）提供，不写入仓库与文档；未配置时启动引导跳过。
 
 ### 3. 启动后端
 

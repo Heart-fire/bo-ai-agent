@@ -154,6 +154,18 @@ public final class PolicyAuthRepository implements AuthStore {
     }
 
     @Override
+    public void updateRole(UUID id, String role) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_auth.t_user SET role=?, updated_at=clock_timestamp() WHERE id=?")) {
+            statement.setString(1, role);
+            statement.setObject(2, id);
+            if (statement.executeUpdate() == 0) throw new AuthFailure(404, "NOT_FOUND", "账号不存在");
+        } catch (SQLException e) { throw authUnavailable(); }
+    }
+
+    @Override
     public void recordEvent(AuthEvent event) {
         ensureSchema();
         try (Connection connection = connections.open();

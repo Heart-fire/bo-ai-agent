@@ -24,6 +24,24 @@ class AuthTest {
         @Override public void insert(AuthUser user) {
             if (users.putIfAbsent(user.username().toLowerCase(), user) != null) throw new AuthFailure(409, "USERNAME_TAKEN", "用户名已被注册");
         }
+        @Override public void updatePassword(UUID id, String passwordHash) {
+            for (var entry : users.entrySet()) {
+                if (entry.getValue().id().equals(id)) {
+                    var old = entry.getValue();
+                    entry.setValue(new AuthUser(old.id(), old.username(), passwordHash, old.displayName(),
+                            old.gender(), old.avatarKey(), old.role(), old.createdAt()));
+                }
+            }
+        }
+        @Override public void updateRole(UUID id, String role) {
+            for (var entry : users.entrySet()) {
+                if (entry.getValue().id().equals(id)) {
+                    var old = entry.getValue();
+                    entry.setValue(new AuthUser(old.id(), old.username(), old.passwordHash(), old.displayName(),
+                            old.gender(), old.avatarKey(), role, old.createdAt()));
+                }
+            }
+        }
     }
 
     @Test void passwordHashUsesSaltAndRejectsWrongPassword() {
@@ -51,6 +69,21 @@ class AuthTest {
         assertEquals("BAD_CREDENTIALS", missing.code());
         assertEquals(400, assertThrows(AuthFailure.class, () -> service.register("ab", "secret123")).status());
         assertEquals(400, assertThrows(AuthFailure.class, () -> service.register("valid_name", "123")).status());
+    }
+
+    @Test void defaultAdminSeedCreatesOrPromotesAdminWithConfiguredPassword() {
+        var store = new MemoryStore();
+        var service = new AuthService(store, new PasswordHasher());
+        var created = service.ensureDefaultAdmin("bootstrap_admin", "bootstrap_pass");
+        assertEquals("ADMIN", created.role());
+        assertEquals(created.id(), service.login("bootstrap_admin", "bootstrap_pass").id());
+
+        service.register("boss", "secret123");
+        assertEquals("USER", service.login("boss", "secret123").role());
+        var promoted = service.ensureDefaultAdmin("boss", "bootstrap_pass");
+        assertEquals("ADMIN", promoted.role());
+        assertEquals(promoted.id(), service.login("boss", "bootstrap_pass").id());
+        assertThrows(AuthFailure.class, () -> service.login("boss", "secret123"));
     }
 
     @Test void loginExposesPrincipalAndUnlocksProtectedResearch() throws Exception {

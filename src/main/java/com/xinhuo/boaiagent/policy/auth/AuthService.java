@@ -44,6 +44,44 @@ public final class AuthService {
         return toPublic(user);
     }
 
+    /**
+     * 确保默认管理员账号存在且角色为 ADMIN、密码与配置一致。
+     * 仅由启动引导调用（账号与密码由本地配置提供，不写入仓库/文档）；不经过注册密码长度校验。
+     */
+    public PublicUser ensureDefaultAdmin(String username, String password) {
+        String display = validateUsername(username);
+        if (password == null || password.isBlank()) {
+            throw new AuthFailure(400, "INVALID_PASSWORD", "默认管理员密码不能为空");
+        }
+        String normalized = normalize(display);
+        var existing = store.findByUsername(normalized);
+        if (existing.isEmpty()) {
+            var user = new AuthUser(UUID.randomUUID(), display, hasher.hash(password), "管理员",
+                    "UNKNOWN", null, "ADMIN", java.time.Instant.now().toString());
+            store.insert(user);
+            return toPublic(user);
+        }
+        var user = existing.get();
+        boolean changed = false;
+        String hash = user.passwordHash();
+        String role = user.role();
+        if (!"ADMIN".equals(role)) {
+            store.updateRole(user.id(), "ADMIN");
+            role = "ADMIN";
+            changed = true;
+        }
+        if (!hasher.matches(password, hash)) {
+            hash = hasher.hash(password);
+            store.updatePassword(user.id(), hash);
+            changed = true;
+        }
+        if (!changed) {
+            return toPublic(user);
+        }
+        return toPublic(new AuthUser(user.id(), user.username(), hash, user.displayName(), user.gender(),
+                user.avatarKey(), role, user.createdAt()));
+    }
+
     public PublicUser login(String username, String password) {
         if (username == null || password == null || username.isBlank() || password.isEmpty()) {
             throw new AuthFailure(400, "INVALID_REQUEST", "请输入用户名和密码");

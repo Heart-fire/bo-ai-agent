@@ -1,5 +1,6 @@
 package com.xinhuo.boaiagent.policy.auth;
 
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,6 +19,16 @@ public class AuthConfiguration {
 
     @Bean AuthService authService(AuthStore store, PasswordHasher hasher, AuthSecurityProperties properties) {
         return new AuthService(store, hasher, properties.adminUsernameSet());
+    }
+
+    @Bean ApplicationRunner defaultAdminSeeder(AuthService authService, AuthSecurityProperties properties) {
+        return args -> {
+            String username = properties.getDefaultAdminUsername();
+            String password = properties.getDefaultAdminPassword();
+            if (username != null && !username.isBlank() && password != null && !password.isBlank()) {
+                authService.ensureDefaultAdmin(username, password);
+            }
+        };
     }
 
     @Bean LoginRateLimiter loginRateLimiter(StringRedisTemplate redis, AuthSecurityProperties properties) {

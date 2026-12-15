@@ -38,6 +38,8 @@ policy:
     lock-minutes: ${POLICY_AUTH_LOCK_MINUTES:15}
     register-max-per-hour: ${POLICY_AUTH_REGISTER_MAX_PER_HOUR:10}
     admin-usernames: ${POLICY_AUTH_ADMIN_USERNAMES:}
+    default-admin-username: ${POLICY_AUTH_DEFAULT_ADMIN_USERNAME:}
+    default-admin-password: ${POLICY_AUTH_DEFAULT_ADMIN_PASSWORD:}
   retrieval:
     store: ${POLICY_RETRIEVAL_STORE:pgvector}
   chat-models:

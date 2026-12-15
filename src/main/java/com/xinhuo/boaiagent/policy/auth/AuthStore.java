@@ -17,4 +17,6 @@ public interface AuthStore {
     default void updateAvatar(UUID id, String avatarKey) { }
 
     default void updatePassword(UUID id, String passwordHash) { }
+
+    default void updateRole(UUID id, String role) { }
 }
