@@ -148,6 +148,36 @@ export const getAvailableModels = () =>
 export const getWritingTypes = () =>
   request.get('/ai/writing/types').then((r) => r.data)
 
+// 账号会话历史 / 收藏 / 反馈（写接口携带 CSRF 确认头）
+export const getConversations = () =>
+  request.get('/ai/conversations').then((r) => r.data)
+export const getConversation = (id) =>
+  request.get(`/ai/conversations/${encodeURIComponent(id)}`).then((r) => r.data)
+export const renameConversation = (id, title) =>
+  request
+    .patch(`/ai/conversations/${encodeURIComponent(id)}`, { title }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const deleteConversation = (id) =>
+  request
+    .delete(`/ai/conversations/${encodeURIComponent(id)}`, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const getFavorites = () =>
+  request.get('/ai/favorites').then((r) => r.data)
+export const addFavorite = (messageId) =>
+  request
+    .post('/ai/favorites', { messageId }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const removeFavorite = (messageId) =>
+  request
+    .delete(`/ai/favorites/${encodeURIComponent(messageId)}`, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const getFeedbacks = () =>
+  request.get('/ai/feedback').then((r) => r.data)
+export const submitFeedback = (messageId, rating, comment) =>
+  request
+    .post('/ai/feedback', { messageId, rating, comment }, { headers: csrfHeaders })
+    .then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -159,5 +189,14 @@ export default {
   registerAccount,
   logoutAccount,
   getAvailableModels,
-  getWritingTypes
+  getWritingTypes,
+  getConversations,
+  getConversation,
+  renameConversation,
+  deleteConversation,
+  getFavorites,
+  addFavorite,
+  removeFavorite,
+  getFeedbacks,
+  submitFeedback
 }

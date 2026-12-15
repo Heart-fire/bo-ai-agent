@@ -133,6 +133,19 @@ class AuthTest {
         assertTrue(store.users.isEmpty());
     }
 
+    @Test void chatDataWriteEndpointsRequireCsrfHeader() throws Exception {
+        var interceptor = new PolicyFeatureAccessConfig.CsrfRequired();
+        var post = new MockHttpServletRequest("POST", "/ai/favorites");
+        var response = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(post, response, new Object()));
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("CSRF_CHECK_FAILED"));
+        post.addHeader("X-Policy-Request", "1");
+        assertTrue(interceptor.preHandle(post, new MockHttpServletResponse(), new Object()));
+        var get = new MockHttpServletRequest("GET", "/ai/conversations");
+        assertTrue(interceptor.preHandle(get, new MockHttpServletResponse(), new Object()));
+    }
+
     private static int rejectedByResearchGate(MockHttpServletRequest request) throws Exception {
         var response = new MockHttpServletResponse();
         var interceptor = new PolicyFeatureAccessConfig.LoginRequired();

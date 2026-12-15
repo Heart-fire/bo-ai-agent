@@ -35,36 +35,62 @@
         ><span aria-hidden="true">⌕</span
         ><input
           v-model="historyQuery"
-          placeholder="搜索临时对话"
-          aria-label="搜索临时对话"
+          :placeholder="authUser ? '搜索历史对话' : '搜索临时对话'"
+          :aria-label="authUser ? '搜索历史对话' : '搜索临时对话'"
       /></label>
       <nav class="feature-nav" aria-label="个人功能">
-        <button @click="requireLogin('收藏夹')">
+        <button @click="openFavorites">
           <span aria-hidden="true">☆</span> 收藏夹
+          <span v-if="authUser && favorites.length" class="favorite-count">{{
+            favorites.length
+          }}</span>
         </button>
       </nav>
-      <div class="history-heading">临时对话</div>
-      <nav class="history-list" aria-label="临时对话">
-        <button
+      <div class="history-heading">{{ authUser ? '历史对话' : '临时对话' }}</div>
+      <nav
+        class="history-list"
+        :aria-label="authUser ? '历史对话' : '临时对话'"
+      >
+        <div
           v-for="session in visibleSessions"
           :key="session.id"
-          class="history-item"
+          class="history-row"
           :class="{ active: session.id === chatId }"
-          :aria-current="session.id === chatId ? 'page' : undefined"
-          :title="session.title"
-          @click="selectSession(session)"
         >
-          <span aria-hidden="true">◫</span><span>{{ session.title }}</span>
-        </button>
+          <button
+            class="history-item"
+            :aria-current="session.id === chatId ? 'page' : undefined"
+            :title="session.title"
+            @click="selectSession(session)"
+          >
+            <span aria-hidden="true">◫</span><span>{{ session.title }}</span>
+          </button>
+          <button
+            v-if="authUser"
+            type="button"
+            class="history-delete"
+            aria-label="删除对话"
+            title="删除对话"
+            @click.stop="deleteAccountSession(session)"
+          >
+            ×
+          </button>
+        </div>
         <p v-if="!visibleSessions.length" class="history-empty">
-          {{ historyQuery ? '没有匹配的对话' : '本次访问的对话显示在这里' }}
+          {{
+            historyQuery
+              ? '没有匹配的对话'
+              : authUser
+                ? '还没有历史对话，提问后自动保存'
+                : '本次访问的对话显示在这里'
+          }}
         </p>
       </nav>
       <footer class="sidebar-footer">
         <RouterLink to="/docs"
           ><span aria-hidden="true">▤</span> 使用说明</RouterLink
         >
-        <p>临时对话，刷新页面后清空</p>
+        <p>{{ authUser ? '账号历史已同步保存' : '临时对话，刷新页面后清空' }}</p>
       </footer>
     </aside>
     <main class="chat-workspace" :class="{ 'welcome-mode': !hasConversation }">
@@ -212,16 +238,71 @@
                   }}</button><button
                   v-if="msg.content"
                   class="copy-answer"
-                  @click="requireLogin('收藏回答')"
+                  @click="toggleFavorite(msg)"
                 >
-                  ☆ 收藏</button
+                  {{
+                    msg.id && favoriteIds.has(msg.id) ? '★ 已收藏' : '☆ 收藏'
+                  }}</button
                 ><button
                   v-if="msg.content"
                   class="copy-answer"
-                  @click="requireLogin('回答反馈')"
+                  @click="openFeedback(msg, index)"
                 >
-                  反馈
+                  {{
+                    feedbackFor(msg)
+                      ? feedbackFor(msg).rating === 1
+                        ? '已反馈 · 有用'
+                        : '已反馈 · 无用'
+                      : '反馈'
+                  }}
                 </button>
+              </div>
+              <div
+                v-if="feedbackOpenIndex === index && msg.content"
+                class="feedback-panel"
+              >
+                <div class="feedback-choices">
+                  <button
+                    type="button"
+                    class="feedback-choice"
+                    :class="{ active: feedbackForm.rating === 1 }"
+                    @click="feedbackForm.rating = 1"
+                  >
+                    👍 有用
+                  </button>
+                  <button
+                    type="button"
+                    class="feedback-choice"
+                    :class="{ active: feedbackForm.rating === -1 }"
+                    @click="feedbackForm.rating = -1"
+                  >
+                    👎 无用
+                  </button>
+                </div>
+                <input
+                  v-model.trim="feedbackForm.comment"
+                  class="feedback-input"
+                  maxlength="500"
+                  placeholder="可选：补充说明（最多 500 字）"
+                  aria-label="反馈说明"
+                />
+                <div class="feedback-actions">
+                  <button
+                    type="button"
+                    class="feedback-submit"
+                    :disabled="feedbackSubmitting || !feedbackForm.rating"
+                    @click="submitFeedbackForm(msg)"
+                  >
+                    {{ feedbackSubmitting ? '提交中…' : '提交反馈' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="feedback-cancel"
+                    @click="closeFeedback"
+                  >
+                    取消
+                  </button>
+                </div>
               </div>
             </template>
           </article>
@@ -457,7 +538,11 @@
             @click="regenerate"
           >
             ↻ 重新生成</button
-          ><span>临时对话 · 刷新后清空 · 点击引用查看官方原文</span>
+          ><span>{{
+              authUser
+                ? '对话自动保存到账号历史 · 点击引用查看官方原文'
+                : '临时对话 · 刷新后清空 · 点击引用查看官方原文'
+            }}</span>
         </div>
       </div>
     </main>
@@ -554,6 +639,59 @@
         </section>
       </div></Teleport
     >
+    <Teleport to="body">
+      <div
+        v-if="favoritesOpen"
+        class="favorites-overlay"
+        @click.self="favoritesOpen = false"
+      >
+        <section
+          class="favorites-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="收藏夹"
+        >
+          <header class="favorites-header">
+            <div>
+              <h2>收藏夹</h2>
+              <p>已收藏 {{ favorites.length }} 条回答</p>
+            </div>
+            <button
+              type="button"
+              class="favorites-close"
+              aria-label="关闭收藏夹"
+              @click="favoritesOpen = false"
+            >
+              ×
+            </button>
+          </header>
+          <div class="favorites-content">
+            <p v-if="favoritesLoading" class="favorites-empty">加载中…</p>
+            <p v-else-if="!favorites.length" class="favorites-empty">
+              还没有收藏的回答。点击回答下方的“☆ 收藏”即可保存。
+            </p>
+            <article
+              v-for="fav in favorites"
+              :key="fav.id"
+              class="favorite-card"
+            >
+              <p class="favorite-question">{{ fav.question || '（无问题文本）' }}</p>
+              <div class="favorite-answer">{{ fav.answer }}</div>
+              <div class="favorite-footer">
+                <span>{{ formatTime(fav.createdAt) }}</span>
+                <button
+                  type="button"
+                  class="favorite-delete"
+                  @click="deleteFavorite(fav)"
+                >
+                  取消收藏
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </Teleport>
     <EvidencePanel
       :sources="panelSources"
       :prefix="panelPrefix"
@@ -574,6 +712,14 @@ import {
   getCurrentUser,
   getAvailableModels,
   getWritingTypes,
+  getConversations,
+  getConversation,
+  deleteConversation,
+  getFavorites,
+  addFavorite,
+  removeFavorite,
+  getFeedbacks,
+  submitFeedback,
   loginAccount,
   registerAccount,
   logoutAccount
@@ -734,14 +880,32 @@ const sidebarOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const historyQuery = ref('')
 const sessions = ref([])
-const currentSession = computed(() =>
-  sessions.value.find((session) => session.id === chatId.value)
+const accountSessions = ref([])
+const favorites = ref([])
+const favoritesOpen = ref(false)
+const favoritesLoading = ref(false)
+const feedbacks = ref({})
+const feedbackOpenIndex = ref(-1)
+const feedbackForm = ref({ rating: 0, comment: '' })
+const feedbackSubmitting = ref(false)
+const favoriteIds = computed(
+  () => new Set(favorites.value.map((item) => item.messageId))
 )
-const visibleSessions = computed(() =>
-  [...sessions.value]
-    .filter((session) => session.title.includes(historyQuery.value.trim()))
-    .sort((left, right) => right.updatedAt - left.updatedAt)
-)
+const currentSession = computed(() => {
+  const list = authUser.value ? accountSessions.value : sessions.value
+  return list.find((session) => session.id === chatId.value)
+})
+const visibleSessions = computed(() => {
+  const source = authUser.value ? accountSessions.value : sessions.value
+  return [...source]
+    .filter((session) => (session.title || '').includes(historyQuery.value.trim()))
+    .sort(
+      (left, right) =>
+        new Date(right.updatedAt || 0).getTime() -
+        new Date(left.updatedAt || 0).getTime()
+    )
+})
+const historyBusy = ref(false)
 const hasConversation = computed(() =>
   messages.value.some((message) => message.isUser)
 )
@@ -753,6 +917,7 @@ const suggestions = [
 ]
 
 function rememberTemporarySession() {
+  if (authUser.value) return
   if (!messages.value.some((message) => message.isUser)) return
   const firstQuestion = messages.value.find((message) => message.isUser).content
   const entry = {
@@ -767,8 +932,40 @@ function rememberTemporarySession() {
   ].slice(0, 30)
 }
 
-function selectSession(session) {
+async function selectSession(session) {
   stopGenerate()
+  if (authUser.value) {
+    if (historyBusy.value) return
+    historyBusy.value = true
+    try {
+      const detail = await getConversation(session.id)
+      chatId.value = detail.conversation.id
+      const msgs = (detail.messages || []).map((message) => ({
+        id: message.id,
+        content: message.content,
+        isUser: message.role === 'USER',
+        mode: message.mode,
+        sources: Array.isArray(message.sources) ? message.sources : [],
+        time: message.createdAt
+          ? new Date(message.createdAt).getTime()
+          : Date.now(),
+        finished: true
+      }))
+      messages.value = msgs
+      selectedMode.value =
+        msgs.at(-1)?.mode || detail.conversation.mode || 'qa'
+      sourcesOpen.value = false
+      sidebarOpen.value = false
+      showScrollDown.value = false
+      feedbackOpenIndex.value = -1
+      scrollToBottom()
+    } catch (error) {
+      console.warn('加载历史会话失败', error?.response?.data?.message || error)
+    } finally {
+      historyBusy.value = false
+    }
+    return
+  }
   rememberTemporarySession()
   chatId.value = session.id
   selectedMode.value = session.messages.at(-1)?.mode || 'qa'
@@ -777,6 +974,184 @@ function selectSession(session) {
   sidebarOpen.value = false
   showScrollDown.value = false
   scrollToBottom()
+}
+
+async function deleteAccountSession(session) {
+  if (!authUser.value) return
+  if (!window.confirm(`删除对话“${session.title}”吗？`)) return
+  try {
+    await deleteConversation(session.id)
+    accountSessions.value = accountSessions.value.filter(
+      (item) => item.id !== session.id
+    )
+    if (chatId.value === session.id) handleNewChat()
+  } catch (error) {
+    console.warn('删除对话失败', error?.response?.data?.message || error)
+  }
+}
+
+async function loadAccountConversations() {
+  if (!authUser.value) {
+    accountSessions.value = []
+    return
+  }
+  try {
+    const data = await getConversations()
+    accountSessions.value = Array.isArray(data) ? data : []
+  } catch {
+    /* 保留当前列表，登录态过期由 auth/me 处理 */
+  }
+}
+
+async function loadFavorites() {
+  if (!authUser.value) {
+    favorites.value = []
+    return
+  }
+  try {
+    const data = await getFavorites()
+    favorites.value = Array.isArray(data) ? data : []
+  } catch {
+    /* 忽略单次加载失败 */
+  }
+}
+
+async function loadFeedbacks() {
+  if (!authUser.value) {
+    feedbacks.value = {}
+    return
+  }
+  try {
+    const list = await getFeedbacks()
+    const map = {}
+    for (const item of list || []) map[item.messageId] = item
+    feedbacks.value = map
+  } catch {
+    feedbacks.value = {}
+  }
+}
+
+function syncAccountData() {
+  if (authUser.value) {
+    loadAccountConversations()
+    loadFavorites()
+    loadFeedbacks()
+  } else {
+    accountSessions.value = []
+    favorites.value = []
+    feedbacks.value = {}
+    favoritesOpen.value = false
+  }
+}
+
+function openFavorites() {
+  if (!authUser.value) {
+    requireLogin('收藏夹')
+    return
+  }
+  favoritesOpen.value = true
+  favoritesLoading.value = true
+  loadFavorites().finally(() => {
+    favoritesLoading.value = false
+  })
+}
+
+async function deleteFavorite(fav) {
+  try {
+    await removeFavorite(fav.messageId)
+    favorites.value = favorites.value.filter(
+      (item) => item.messageId !== fav.messageId
+    )
+  } catch (error) {
+    console.warn('取消收藏失败', error?.response?.data?.message || error)
+  }
+}
+
+async function toggleFavorite(msg) {
+  if (!authUser.value) {
+    requireLogin('收藏回答')
+    return
+  }
+  if (!msg.id) {
+    msg.error = '回答尚未保存，请重新生成后再收藏。'
+    return
+  }
+  try {
+    if (favoriteIds.value.has(msg.id)) {
+      await removeFavorite(msg.id)
+      favorites.value = favorites.value.filter(
+        (item) => item.messageId !== msg.id
+      )
+    } else {
+      const saved = await addFavorite(msg.id)
+      favorites.value = [
+        saved,
+        ...favorites.value.filter((item) => item.messageId !== saved.messageId)
+      ]
+    }
+  } catch (error) {
+    msg.error = error?.response?.data?.message || '收藏操作未完成，请稍后重试。'
+  }
+}
+
+function feedbackFor(msg) {
+  return msg?.id ? feedbacks.value[msg.id] : null
+}
+
+function openFeedback(msg, index) {
+  if (!authUser.value) {
+    requireLogin('回答反馈')
+    return
+  }
+  if (!msg.id) {
+    msg.error = '回答尚未保存，请重新生成后再反馈。'
+    return
+  }
+  if (feedbackOpenIndex.value === index) {
+    closeFeedback()
+    return
+  }
+  const existing = feedbackFor(msg)
+  feedbackOpenIndex.value = index
+  feedbackForm.value = {
+    rating: existing?.rating || 0,
+    comment: existing?.comment || ''
+  }
+}
+
+function closeFeedback() {
+  feedbackOpenIndex.value = -1
+  feedbackForm.value = { rating: 0, comment: '' }
+}
+
+async function submitFeedbackForm(msg) {
+  if (!msg.id || !feedbackForm.value.rating || feedbackSubmitting.value) return
+  feedbackSubmitting.value = true
+  try {
+    const saved = await submitFeedback(
+      msg.id,
+      feedbackForm.value.rating,
+      feedbackForm.value.comment
+    )
+    feedbacks.value = { ...feedbacks.value, [saved.messageId]: saved }
+    closeFeedback()
+  } catch (error) {
+    msg.error = error?.response?.data?.message || '反馈提交未完成，请稍后重试。'
+  } finally {
+    feedbackSubmitting.value = false
+  }
+}
+
+function formatTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 }
 
 function askSuggestion(question) {
@@ -965,9 +1340,12 @@ async function submitAuth() {
     const pending = loginFeature.value
     loginFeature.value = ''
     loginForm.value = { username: '', password: '' }
+    syncAccountData()
     if (pending === '深度分析') {
       selectedMode.value = 'research'
       nextTick(() => textareaRef.value?.focus())
+    } else if (pending === '收藏夹') {
+      openFavorites()
     }
   } catch (error) {
     loginError.value =
@@ -984,7 +1362,9 @@ async function logout() {
     /* 网络异常也清理本地登录态，游客问答仍可用。 */
   }
   authUser.value = null
+  syncAccountData()
   if (selectedMode.value === 'research') selectedMode.value = 'qa'
+  handleNewChat()
 }
 function handleLoginKey(event) {
   if (event.key === 'Escape') {
@@ -1100,6 +1480,24 @@ const sendMessage = (repeat = false) => {
     }
   })
 
+  stream.addEventListener('persisted', (event) => {
+    if (!isCurrent()) return
+    try {
+      const saved = JSON.parse(event.data)
+      if (aiMessageIndex < messages.value.length)
+        messages.value[aiMessageIndex].id = saved.assistantMessageId
+      for (let i = aiMessageIndex - 1; i >= 0; i--) {
+        if (messages.value[i].isUser) {
+          if (!messages.value[i].id)
+            messages.value[i].id = saved.userMessageId
+          break
+        }
+      }
+    } catch {
+      /* 忽略持久化事件解析失败，前端仍可通过历史列表查看 */
+    }
+  })
+
   stream.addEventListener('done', (event) => {
     if (!isCurrent()) return
     const message = messages.value[aiMessageIndex]
@@ -1118,6 +1516,7 @@ const sendMessage = (repeat = false) => {
     connectionStatus.value = 'disconnected'
     stream.close()
     rememberTemporarySession()
+    if (authUser.value) loadAccountConversations()
   })
 
   stream.onmessage = (event) => {
@@ -1268,7 +1667,9 @@ function handleDocumentClick(event) {
 
 onMounted(() => {
   chatId.value = crypto.randomUUID()
-  loadCurrentUser()
+  loadCurrentUser().then(() => {
+    if (authUser.value) syncAccountData()
+  })
   loadModels()
   loadWritingTypes()
   document.addEventListener('click', handleDocumentClick)
@@ -1839,9 +2240,52 @@ onBeforeUnmount(() => {
 .history-item:hover {
   background: #eef2f8;
 }
-.history-item.active {
+.history-row {
+  position: relative;
+}
+.history-row .history-item {
+  width: 100%;
+  padding-right: 32px;
+}
+.history-row.active .history-item {
   background: #eaf1ff;
   color: #2563eb;
+}
+.history-delete {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.history-row:hover .history-delete,
+.history-delete:focus-visible {
+  opacity: 1;
+}
+.history-delete:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.favorite-count {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eaf1ff;
+  color: #2563eb;
+  font-size: 10px;
+  text-align: center;
 }
 .history-empty {
   padding: 12px 10px;
@@ -2497,6 +2941,185 @@ onBeforeUnmount(() => {
   }
   .welcome-mode .composer-area {
     padding-bottom: 14px;
+  }
+}
+
+.feedback-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e5e9f1;
+  border-radius: 12px;
+  background: #f8fafc;
+  max-width: 520px;
+  display: grid;
+  gap: 10px;
+}
+.feedback-choices {
+  display: flex;
+  gap: 8px;
+}
+.feedback-choice {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0 !important;
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+}
+.feedback-choice.active {
+  border-color: #2563eb !important;
+  background: #eaf1ff;
+  color: #2563eb;
+}
+.feedback-input {
+  width: 100%;
+  border: 1px solid #dbe2ea;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #1e293b;
+  background: #fff;
+  outline: none;
+  font-family: inherit;
+}
+.feedback-input:focus {
+  border-color: #93b4f5;
+  box-shadow: 0 0 0 3px #2563eb12;
+}
+.feedback-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.feedback-submit {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+}
+.feedback-submit:disabled {
+  background: #cbd5e1;
+  cursor: default;
+}
+.feedback-cancel {
+  padding: 6px 10px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+}
+.favorites-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgb(15 23 42 / 24%);
+  backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: flex-end;
+}
+.favorites-panel {
+  width: min(500px, 100%);
+  height: 100%;
+  background: #fff;
+  box-shadow: -12px 0 40px #0f172a1f;
+  display: flex;
+  flex-direction: column;
+}
+.favorites-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #eef2f7;
+}
+.favorites-header h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #1e293b;
+}
+.favorites-header p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+.favorites-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 22px;
+  line-height: 1;
+  border-radius: 6px;
+}
+.favorites-close:hover {
+  color: #1e293b;
+}
+.favorites-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 24px 28px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.favorites-empty {
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.8;
+  padding: 24px 0;
+  text-align: center;
+}
+.favorite-card {
+  border: 1px solid #e5e9f1;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fff;
+}
+.favorite-question {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.6;
+}
+.favorite-answer {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.favorite-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.favorite-delete {
+  padding: 4px 8px;
+  background: transparent;
+  color: #dc2626;
+  font-size: 11px;
+  border-radius: 6px;
+}
+.favorite-delete:hover {
+  background: #fef2f2;
+}
+@media (max-width: 640px) {
+  .favorites-panel {
+    width: 100%;
+  }
+  .favorites-header {
+    padding: 16px 18px 14px;
+  }
+  .favorites-content {
+    padding: 14px 18px 22px;
   }
 }
 </style>

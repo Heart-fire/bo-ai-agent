@@ -3,12 +3,13 @@ package com.xinhuo.boaiagent.controller;
 import com.xinhuo.boaiagent.app.PolicyApp;
 import com.xinhuo.boaiagent.config.ChatModelRegistry;
 import com.xinhuo.boaiagent.config.WritingTypeCatalog;
+import com.xinhuo.boaiagent.policy.auth.AuthPrincipal;
+import com.xinhuo.boaiagent.policy.chat.PolicyChatService;
 import com.xinhuo.boaiagent.policy.conversation.GuestChatMemory;
 import com.xinhuo.boaiagent.policy.conversation.GuestConversationIdentity;
-import jakarta.servlet.http.HttpServletRequest;
 import com.xinhuo.boaiagent.policy.runtime.SseRunCoordinator;
 import com.xinhuo.boaiagent.security.guard.InputGuard;
-import org.springframework.ai.chat.model.ChatModel;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.UrlResource;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import reactor.core.publisher.Flux;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -29,9 +31,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 @RestController
 @RequestMapping("/ai")
@@ -40,63 +47,43 @@ public class PolicyController {
     private final SseRunCoordinator runs;
     private final ChatModelRegistry modelRegistry;
     private final WritingTypeCatalog writingTypeCatalog;
+    private final PolicyChatService chatService;
     private final InputGuard guard;
     private final GuestChatMemory guestMemory = new GuestChatMemory();
 
     public PolicyController(PolicyApp policyApp, SseRunCoordinator runs,
                             ChatModelRegistry modelRegistry, WritingTypeCatalog writingTypeCatalog,
+                            PolicyChatService chatService,
                             @Qualifier("inputGuard") ObjectProvider<InputGuard> guard) {
         this.policyApp = policyApp; this.runs = runs;
         this.modelRegistry = modelRegistry; this.writingTypeCatalog = writingTypeCatalog;
-        this.guard = guard.getIfAvailable();
+        this.chatService = chatService; this.guard = guard.getIfAvailable();
     }
 
     @GetMapping("/models")
     public ChatModelRegistry.View models() { return modelRegistry.view(); }
 
     @GetMapping("/writing/types")
-    public java.util.List<WritingTypeCatalog.TypeView> writingTypes() { return writingTypeCatalog.list(); }
+    public List<WritingTypeCatalog.TypeView> writingTypes() { return writingTypeCatalog.list(); }
 
     @GetMapping(value = "/policy_app/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, HttpServletRequest request) {
         validateMessage(message);
         var selected = resolveModel(model);
-        String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        var attributes = Map.of("mode", "qa", "model", selected.id(), "endpoint", "/ai/policy_app/chat/sse");
-        var outputChars = new java.util.concurrent.atomic.AtomicLong();
-        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
-            if (blocked(message, context)) return "REJECTED";
-            policyApp.streamAnswer(message, conversation, selected.chatModel(), guestMemory, selected.options())
-                    .doOnNext(event -> {
-                        context.emit(event.event(), event.data());
-                        if (event.event() == null && event.data() != null)
-                            outputChars.addAndGet(event.data().toString().length());
-                    })
-                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
-                    .blockLast();
-            return "COMPLETED";
-        });
+        String rawChatId = conversationId(chatId);
+        String scope = GuestConversationIdentity.scope(request, rawChatId);
+        return runChat(message, request, rawChatId, scope, "qa", "/ai/policy_app/chat/sse", selected, Map.of(),
+                memory -> policyApp.streamAnswer(message, scope, selected.chatModel(), memory, selected.options()));
     }
 
     @GetMapping(value = "/research/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter doChatWithResearchAgent(String message, String model, String chatId, HttpServletRequest request) {
         validateMessage(message);
         var selected = resolveModel(model);
-        String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        var attributes = Map.of("mode", "research", "model", selected.id(), "endpoint", "/ai/research/chat");
-        var outputChars = new java.util.concurrent.atomic.AtomicLong();
-        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
-            if (blocked(message, context)) return "REJECTED";
-            policyApp.streamAnalysis(message, conversation, selected.chatModel(), guestMemory, selected.options())
-                    .doOnNext(event -> {
-                        context.emit(event.event(), event.data());
-                        if (event.event() == null && event.data() != null)
-                            outputChars.addAndGet(event.data().toString().length());
-                    })
-                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
-                    .blockLast();
-            return "COMPLETED";
-        });
+        String rawChatId = conversationId(chatId);
+        String scope = GuestConversationIdentity.scope(request, rawChatId);
+        return runChat(message, request, rawChatId, scope, "research", "/ai/research/chat", selected, Map.of(),
+                memory -> policyApp.streamAnalysis(message, scope, selected.chatModel(), memory, selected.options()));
     }
 
     @GetMapping(value = "/writing/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -105,25 +92,54 @@ public class PolicyController {
         validateMessage(message);
         var selected = resolveModel(model);
         String typeLabel = resolveWritingType(writingType);
-        String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        var attributes = new java.util.HashMap<String, String>();
-        attributes.put("mode", "writing");
+        String rawChatId = conversationId(chatId);
+        String scope = GuestConversationIdentity.scope(request, rawChatId);
+        Map<String, String> extra = new HashMap<>();
+        if (typeLabel != null) extra.put("writingType", writingType == null ? "unknown" : writingType.trim().toLowerCase(Locale.ROOT));
+        return runChat(message, request, rawChatId, scope, "writing", "/ai/writing/chat/sse", selected, extra,
+                memory -> policyApp.streamWriting(message, scope, selected.chatModel(), memory, selected.options(), typeLabel));
+    }
+
+    @SuppressWarnings("unchecked")
+    private SseEmitter runChat(String message, HttpServletRequest request, String rawChatId, String scope,
+                               String mode, String endpoint, ChatModelRegistry.Resolved selected,
+                               Map<String, String> extraAttributes,
+                               Function<org.springframework.ai.chat.memory.ChatMemory, Flux<PolicyApp.StreamEvent>> producer) {
+        UUID userId = currentUserId(request);
+        var attributes = new HashMap<String, String>();
+        attributes.put("mode", mode);
         attributes.put("model", selected.id());
-        attributes.put("endpoint", "/ai/writing/chat/sse");
-        if (typeLabel != null) attributes.put("writingType", writingType == null ? "unknown" : writingType.trim().toLowerCase(Locale.ROOT));
-        var outputChars = new java.util.concurrent.atomic.AtomicLong();
-        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
+        attributes.put("endpoint", endpoint);
+        if (extraAttributes != null) attributes.putAll(extraAttributes);
+        var outputChars = new AtomicLong();
+        return runs.open(scope, Duration.ofMinutes(3), attributes, context -> {
             if (blocked(message, context)) return "REJECTED";
-            policyApp.streamWriting(message, conversation, selected.chatModel(), guestMemory, selected.options(), typeLabel)
-                    .doOnNext(event -> {
-                        context.emit(event.event(), event.data());
-                        if (event.event() == null && event.data() != null)
-                            outputChars.addAndGet(event.data().toString().length());
-                    })
-                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
-                    .blockLast();
+            var memory = userId == null ? guestMemory : chatService.memoryFor(userId, rawChatId);
+            var answer = new StringBuilder();
+            var sourcesRef = new AtomicReference<List<Object>>(List.of());
+            producer.apply(memory).doOnNext(event -> {
+                context.emit(event.event(), event.data());
+                if ("sources".equals(event.event()) && event.data() instanceof List<?> list) {
+                    sourcesRef.set((List<Object>) list);
+                } else if (event.event() == null && event.data() != null) {
+                    String chunk = event.data().toString();
+                    answer.append(chunk);
+                    outputChars.addAndGet(chunk.length());
+                }
+            }).doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get()))).blockLast();
+            if (userId != null) {
+                var saved = chatService.saveTurn(userId, rawChatId, mode, message, answer.toString(), sourcesRef.get());
+                context.emit("persisted", saved);
+            }
             return "COMPLETED";
         });
+    }
+
+    private static UUID currentUserId(HttpServletRequest request) {
+        if (request.getUserPrincipal() instanceof AuthPrincipal auth) {
+            try { return UUID.fromString(auth.id()); } catch (IllegalArgumentException ignored) { }
+        }
+        return null;
     }
 
     private String resolveWritingType(String writingType) {
@@ -154,6 +170,7 @@ public class PolicyController {
         if (message == null || message.isBlank() || message.length() > 8_000)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "问题长度需为 1 至 8000 字符");
     }
+
     private static String conversationId(String id) {
         if (id == null || id.isBlank()) return UUID.randomUUID().toString();
         if (!id.matches("[A-Za-z0-9_:-]{1,128}"))
