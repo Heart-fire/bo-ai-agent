@@ -51,3 +51,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# 评测运行报告不提交
+eval/reports/

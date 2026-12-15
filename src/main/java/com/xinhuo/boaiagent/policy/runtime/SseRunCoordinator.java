@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.xinhuo.boaiagent.policy.observability.RunMetricsRecorder;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -24,17 +25,25 @@ import java.util.function.Function;
 public final class SseRunCoordinator {
     private static final Logger log = LoggerFactory.getLogger(SseRunCoordinator.class);
     private final RedisRunGate gate;
+    private final RunMetricsRecorder metrics;
     private final ObjectMapper mapper = new ObjectMapper();
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
 
-    public SseRunCoordinator(RedisRunGate gate, int localThreads) {
-        this.gate = gate;
+    public SseRunCoordinator(RedisRunGate gate, int localThreads) { this(gate, localThreads, null); }
+
+    public SseRunCoordinator(RedisRunGate gate, int localThreads, RunMetricsRecorder metrics) {
+        this.gate = gate; this.metrics = metrics;
         this.executor = new ThreadPoolExecutor(localThreads, localThreads, 0, TimeUnit.SECONDS,
                 new SynchronousQueue<>(), new ThreadPoolExecutor.AbortPolicy());
     }
 
     public SseEmitter open(String conversationId, Duration timeout, Function<RunContext, String> work) {
+        return open(conversationId, timeout, java.util.Map.of(), work);
+    }
+
+    public SseEmitter open(String conversationId, Duration timeout, java.util.Map<String, String> attributes,
+                           Function<RunContext, String> work) {
         var emitter = new SseEmitter(timeout.toMillis() + 5_000);
         RedisRunGate.Lease lease;
         try {
@@ -47,6 +56,7 @@ public final class SseRunCoordinator {
             return emitter;
         }
         var context = new RunContext(emitter, lease);
+        if (attributes != null) context.attributes.putAll(attributes);
         emitter.onTimeout(() -> context.cancel("TIMED_OUT"));
         emitter.onError(error -> context.cancel("CANCELLED"));
         emitter.onCompletion(() -> { if (!context.finished.get()) context.cancel("CANCELLED"); });
@@ -60,6 +70,7 @@ public final class SseRunCoordinator {
     }
 
     private void execute(RunContext context, Duration timeout, Function<RunContext, String> work) {
+        long startedNanos = System.nanoTime();
         context.thread.set(Thread.currentThread());
         var renewal = scheduler.scheduleWithFixedDelay(() -> {
             try {
@@ -93,6 +104,7 @@ public final class SseRunCoordinator {
             Thread.interrupted();
             // 等执行者退出再释放名额，避免断开后并发超限。
             finishLease(context.lease, outcome);
+            recordMetrics(context, outcome, (System.nanoTime() - startedNanos) / 1_000_000);
             if (!context.cancelled.get()) {
                 try {
                     context.emitter.send(SseEmitter.event().name("done").data(Map.of("status", outcome)));
@@ -112,6 +124,11 @@ public final class SseRunCoordinator {
         private final AtomicBoolean finished = new AtomicBoolean();
         private final AtomicReference<String> cancelReason = new AtomicReference<>("CANCELLED");
         private final AtomicReference<Thread> thread = new AtomicReference<>();
+        private final java.util.Map<String, String> attributes = new java.util.concurrent.ConcurrentHashMap<>();
+
+        public void attribute(String key, String value) {
+            if (key != null && value != null) attributes.put(key, value);
+        }
         private volatile Runnable cancellationHook = () -> { };
 
         private RunContext(SseEmitter emitter, RedisRunGate.Lease lease) { this.emitter = emitter; this.lease = lease; }
@@ -142,7 +159,19 @@ public final class SseRunCoordinator {
         try { return mapper.writeValueAsString(value); }
         catch (IOException e) { throw new IllegalStateException(e); }
     }
+    private void recordMetrics(RunContext context, String outcome, long durationMs) {
+        if (metrics == null) return;
+        try {
+            long outputChars = 0;
+            try { outputChars = Long.parseLong(context.attributes.getOrDefault("outputChars", "0")); }
+            catch (NumberFormatException ignored) { }
+            metrics.record(new RunMetricsRecorder.RunObservation(
+                    context.lease.runId(), java.util.Map.copyOf(context.attributes), outcome, durationMs, outputChars));
+        } catch (RuntimeException ignored) { }
+    }
+
     private void reject(SseEmitter emitter, String code, String message) {
+        if (metrics != null) metrics.recordRejected(code);
         try { emitter.send(json(Map.of("type", "error", "code", code, "message", message))); emitter.send("[DONE]"); emitter.complete(); }
         catch (IOException | IllegalStateException e) { emitter.completeWithError(e); }
     }

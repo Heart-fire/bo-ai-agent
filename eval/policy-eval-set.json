@@ -1,0 +1,58 @@
+{
+  "version": "1.0",
+  "description": "政策通固定评测基线（冒烟级）：校验完成状态、关键事实关键词与引用存在性；不代表语义正确率，需结合人工评审。",
+  "cases": [
+    {
+      "id": "qa-materials",
+      "mode": "qa",
+      "question": "海淀区灵活就业社保补贴，线下办理要带什么材料？",
+      "expectedKeywords": ["身份证", "户口本", "银行卡"],
+      "requireCitations": true
+    },
+    {
+      "id": "qa-eligibility",
+      "mode": "qa",
+      "question": "我是女性、已登记失业，能申请海淀区灵活就业社保补贴吗？",
+      "expectedKeywords": ["暂不能判断", "年龄"],
+      "requireCitations": true
+    },
+    {
+      "id": "qa-transition",
+      "mode": "qa",
+      "question": "旧办法废止后，已经领取的补贴还能继续领吗？",
+      "expectedKeywords": ["过渡"],
+      "requireCitations": true
+    },
+    {
+      "id": "qa-conditions",
+      "mode": "qa",
+      "question": "灵活就业社保补贴的申请条件有哪些？",
+      "expectedKeywords": ["条件"],
+      "requireCitations": true
+    },
+    {
+      "id": "research-materials",
+      "mode": "research",
+      "question": "深度分析：海淀区灵活就业社保补贴线下办理材料和办理地点是什么？",
+      "expectedKeywords": ["身份证", "便民服务中心"],
+      "requireCitations": true,
+      "requireLogin": true
+    },
+    {
+      "id": "writing-notice",
+      "mode": "writing",
+      "writingType": "notice",
+      "question": "请起草一份关于办公区域节约用电的通知，面向全体员工，说明人走灯灭、关闭空调和电脑等要求。",
+      "expectedKeywords": ["通知", "节约用电"],
+      "requireCitations": false
+    },
+    {
+      "id": "writing-request",
+      "mode": "writing",
+      "writingType": "request",
+      "question": "请起草一份向上级单位申请增加办公设备预算的请示，缺少的信息用占位符标注。",
+      "expectedKeywords": ["请示", "妥否"],
+      "requireCitations": false
+    }
+  ]
+}
