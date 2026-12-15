@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.xinhuo.boaiagent.policy.auth.AuthFailure;
 import com.xinhuo.boaiagent.policy.document.CorpusFiles;
 import com.xinhuo.boaiagent.policy.document.ObjectStore;
+import com.xinhuo.boaiagent.policy.observability.RunMetricsRecorder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,11 +15,16 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 /** 管理后台数据资源查询：只读统计、知识库文档、采集快照与附件、MinIO 对象读取。 */
 @Service
@@ -27,18 +33,21 @@ public class AdminService {
 
     private final JdbcTemplate jdbc;
     private final ObjectStore corpusStore;
+    private final RunMetricsRecorder runMetrics;
     private final String endpoint;
     private final String consoleUrl;
     private final String bucket;
     private final String corpusPrefix;
 
     public AdminService(JdbcTemplate jdbc, @Qualifier("corpusObjectStore") ObjectStore corpusStore,
+                        RunMetricsRecorder runMetrics,
                         @Value("${policy.storage.minio-endpoint:http://127.0.0.1:9000}") String endpoint,
                         @Value("${policy.storage.minio-console-url:http://127.0.0.1:9001}") String consoleUrl,
                         @Value("${policy.storage.minio-bucket:policy-corpus}") String bucket,
                         @Value("${policy.storage.minio-corpus-prefix:corpus}") String corpusPrefix) {
         this.jdbc = jdbc;
         this.corpusStore = corpusStore;
+        this.runMetrics = runMetrics;
         this.endpoint = endpoint;
         this.consoleUrl = consoleUrl;
         this.bucket = bucket;
@@ -51,6 +60,279 @@ public class AdminService {
         result.put("storage", storageInfo());
         result.put("documents", documents());
         result.put("captures", captures());
+        return result;
+    }
+
+    /** 概览页：核心统计 + 近 N 天会话/消息趋势 + 反馈好评率 + Redis 累计运行指标。 */
+    public Map<String, Object> dashboard(int days) {
+        int window = days == 30 ? 30 : 7;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("days", window);
+        result.put("stats", stats());
+        result.put("trends", trends(window));
+        result.put("feedback", feedbackSummary());
+        result.put("runs", runsSummary());
+        return result;
+    }
+
+    private List<Map<String, Object>> trends(int days) {
+        LocalDate start = LocalDate.now().minusDays(days - 1L);
+        Timestamp from = Timestamp.from(start.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        Map<LocalDate, Long> conversations = dailyCounts(
+                "SELECT created_at::date AS d, count(*) AS c FROM policy_chat.t_conversation WHERE created_at >= ? GROUP BY created_at::date",
+                from, "c");
+        Map<LocalDate, long[]> messageStats = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT created_at::date AS d, count(*) AS messages, count(DISTINCT user_id) AS active_users
+                    FROM policy_chat.t_message WHERE created_at >= ? GROUP BY created_at::date
+                    """, rs -> {
+                messageStats.put(rs.getDate("d").toLocalDate(),
+                        new long[]{rs.getLong("messages"), rs.getLong("active_users")});
+            }, from);
+        } catch (RuntimeException ignored) { }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (LocalDate date = start; !date.isAfter(LocalDate.now()); date = date.plusDays(1)) {
+            long[] ms = messageStats.getOrDefault(date, new long[]{0, 0});
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", date.toString());
+            row.put("conversations", conversations.getOrDefault(date, 0L));
+            row.put("messages", ms[0]);
+            row.put("activeUsers", ms[1]);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Map<LocalDate, Long> dailyCounts(String sql, Timestamp from, String countColumn) {
+        Map<LocalDate, Long> out = new LinkedHashMap<>();
+        try {
+            jdbc.query(sql, rs -> {
+                out.put(rs.getDate("d").toLocalDate(), rs.getLong(countColumn));
+            }, from);
+        } catch (RuntimeException ignored) { }
+        return out;
+    }
+
+    private Map<String, Object> feedbackSummary() {
+        long up = 0;
+        long down = 0;
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT rating, count(*) AS c FROM policy_chat.t_feedback GROUP BY rating");
+            for (Map<String, Object> row : rows) {
+                long c = row.get("c") == null ? 0 : ((Number) row.get("c")).longValue();
+                int rating = row.get("rating") == null ? 0 : ((Number) row.get("rating")).intValue();
+                if (rating > 0) up += c;
+                else if (rating < 0) down += c;
+            }
+        } catch (RuntimeException ignored) { }
+        long total = up + down;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", total);
+        out.put("up", up);
+        out.put("down", down);
+        out.put("positiveRate", total > 0 ? round1(up * 100.0 / total) : null);
+        return out;
+    }
+
+    private Map<String, Object> runsSummary() {
+        Map<String, Object> raw = new LinkedHashMap<>();
+        try { raw.putAll(runMetrics.stats()); }
+        catch (RuntimeException ignored) { }
+        Map<String, Object> out = new LinkedHashMap<>();
+        long total = number(raw.get("runs:total"));
+        long completed = number(raw.get("runs:status:COMPLETED"));
+        long durationSum = number(raw.get("duration:sum_ms"));
+        out.put("total", total);
+        out.put("completed", completed);
+        out.put("failed", number(raw.get("runs:status:FAILED")));
+        out.put("cancelled", number(raw.get("runs:status:CANCELLED")));
+        out.put("rejected", number(raw.get("runs:rejected")));
+        out.put("successRate", total > 0 ? round1(completed * 100.0 / total) : null);
+        out.put("durationSumMs", durationSum);
+        out.put("avgDurationMs", total > 0 ? Math.round(durationSum / (double) total) : null);
+        out.put("outputChars", number(raw.get("chars:output:sum")));
+        out.put("statuses", namedCounts(raw, "runs:status:"));
+        out.put("models", namedCounts(raw, "models:"));
+        out.put("modes", namedCounts(raw, "modes:"));
+        out.put("writingTypes", namedCounts(raw, "writing-types:"));
+        out.put("endpoints", namedCounts(raw, "endpoints:"));
+        out.put("rejects", namedCounts(raw, "rejects:"));
+        Object collectedAt = raw.get("collectedAt");
+        out.put("collectedAt", collectedAt == null ? null : collectedAt.toString());
+        out.put("scopeNote", "Redis 累计计数（未按天重置，重启 Redis 后清零）");
+        return out;
+    }
+
+    private List<Map<String, Object>> namedCounts(Map<String, Object> raw, String prefix) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map.Entry<String, Object> entry : raw.entrySet()) {
+            String key = entry.getKey();
+            if (!key.startsWith(prefix)) continue;
+            String name = key.substring(prefix.length());
+            if (name.isBlank()) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", name.replace('_', '/'));
+            row.put("count", number(entry.getValue()));
+            rows.add(row);
+        }
+        rows.sort(Comparator.comparingLong((Map<String, Object> r) -> (Long) r.get("count")).reversed());
+        if (rows.size() > 20) return new ArrayList<>(rows.subList(0, 20));
+        return rows;
+    }
+
+    private static long number(Object value) {
+        if (value == null) return 0;
+        if (value instanceof Number n) return n.longValue();
+        try { return Long.parseLong(value.toString().trim()); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    private static double round1(double value) {
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    /** 文档片段钻取：按版本 ID 返回文档元信息与片段列表。 */
+    public Map<String, Object> documentChunks(String versionIdRaw) {
+        UUID versionId;
+        try { versionId = UUID.fromString(versionIdRaw); }
+        catch (RuntimeException e) { throw new AuthFailure(400, "INVALID_REQUEST", "文档标识无效"); }
+        List<Map<String, Object>> docs = jdbc.query("""
+                SELECT v.id, v.title, v.parser_recipe, v.created_at, d.source_id,
+                       COALESCE(s.manifest_entry->>'final_url', s.url) AS url
+                FROM policy_corpus.t_policy_version v
+                JOIN policy_corpus.t_policy_document d ON d.id=v.document_id
+                LEFT JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                WHERE v.id=?
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("versionId", rs.getObject("id", UUID.class).toString());
+            row.put("title", rs.getString("title"));
+            row.put("sourceId", rs.getString("source_id"));
+            row.put("parserRecipe", rs.getString("parser_recipe"));
+            row.put("url", rs.getString("url"));
+            Timestamp created = rs.getTimestamp("created_at");
+            row.put("createdAt", created == null ? null : created.toInstant().toString());
+            return row;
+        }, versionId);
+        if (docs.isEmpty()) throw new AuthFailure(404, "DOCUMENT_NOT_FOUND", "文档不存在");
+        List<Map<String, Object>> chunks = jdbc.query("""
+                SELECT id, ordinal, block_id, kind, location, text
+                FROM policy_corpus.t_policy_chunk
+                WHERE version_id=? ORDER BY ordinal LIMIT 1000
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", rs.getObject("id", UUID.class).toString());
+            row.put("ordinal", rs.getInt("ordinal"));
+            row.put("blockId", rs.getString("block_id"));
+            row.put("kind", rs.getString("kind"));
+            row.put("location", rs.getString("location"));
+            row.put("text", rs.getString("text"));
+            return row;
+        }, versionId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("document", docs.get(0));
+        result.put("chunks", chunks);
+        return result;
+    }
+
+    /** 用户列表（只读，不返回密码哈希）。 */
+    public List<Map<String, Object>> users() {
+        try {
+            return jdbc.query("""
+                    SELECT u.username, u.display_name, u.gender, u.role, u.created_at, u.updated_at,
+                           (SELECT count(*) FROM policy_chat.t_conversation c WHERE c.user_id=u.id) AS conversations,
+                           (SELECT count(*) FROM policy_chat.t_message m WHERE m.user_id=u.id) AS messages,
+                           (SELECT count(*) FROM policy_chat.t_favorite_collection f WHERE f.user_id=u.id) AS favorites,
+                           (SELECT count(*) FROM policy_chat.t_feedback fb WHERE fb.user_id=u.id) AS feedback
+                    FROM policy_auth.t_user u ORDER BY u.created_at DESC
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("username", rs.getString("username"));
+                row.put("displayName", rs.getString("display_name"));
+                row.put("gender", rs.getString("gender"));
+                row.put("role", rs.getString("role"));
+                row.put("conversations", rs.getLong("conversations"));
+                row.put("messages", rs.getLong("messages"));
+                row.put("favorites", rs.getLong("favorites"));
+                row.put("feedback", rs.getLong("feedback"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                Timestamp updated = rs.getTimestamp("updated_at");
+                row.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                return row;
+            });
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** 认证审计事件（只读，最近 N 条）。 */
+    public List<Map<String, Object>> authEvents(int limit) {
+        int max = Math.max(1, Math.min(limit <= 0 ? 100 : limit, 200));
+        try {
+            return jdbc.query("""
+                    SELECT event_type, username, ip, detail, created_at
+                    FROM policy_auth.t_auth_event ORDER BY created_at DESC LIMIT ?
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("eventType", rs.getString("event_type"));
+                row.put("username", rs.getString("username"));
+                row.put("ip", rs.getString("ip"));
+                row.put("detail", rs.getString("detail"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                return row;
+            }, max);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** 运行与模型页：Redis 累计运行指标 + 向量模型配置 + 最近入库任务。 */
+    public Map<String, Object> runs() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("runs", runsSummary());
+        List<Map<String, Object>> profiles = new ArrayList<>();
+        try {
+            jdbc.query("""
+                    SELECT id, provider, model, revision, dimensions
+                    FROM policy_corpus.t_embedding_profile ORDER BY id
+                    """, rs -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getString("id"));
+                row.put("provider", rs.getString("provider"));
+                row.put("model", rs.getString("model"));
+                row.put("revision", rs.getString("revision"));
+                row.put("dimensions", rs.getInt("dimensions"));
+                profiles.add(row);
+            });
+        } catch (RuntimeException ignored) { }
+        result.put("embeddingProfiles", profiles);
+        List<Map<String, Object>> tasks = new ArrayList<>();
+        try {
+            jdbc.query("""
+                    SELECT id, task_type, operation_key, status, attempts, max_attempts,
+                           last_error_code, created_at, updated_at
+                    FROM policy_ingestion.t_policy_ingest_task ORDER BY created_at DESC LIMIT 50
+                    """, rs -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getObject("id", UUID.class).toString());
+                row.put("taskType", rs.getString("task_type"));
+                row.put("operationKey", rs.getString("operation_key"));
+                row.put("status", rs.getString("status"));
+                row.put("attempts", rs.getInt("attempts"));
+                row.put("maxAttempts", rs.getInt("max_attempts"));
+                row.put("lastErrorCode", rs.getString("last_error_code"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                Timestamp updated = rs.getTimestamp("updated_at");
+                row.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                tasks.add(row);
+            });
+        } catch (RuntimeException ignored) { }
+        result.put("ingestTasks", tasks);
         return result;
     }
 
@@ -117,7 +399,7 @@ public class AdminService {
     private List<Map<String, Object>> documents() {
         try {
             return jdbc.query("""
-                    SELECT v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,
+                    SELECT v.id AS version_id, v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,
                            s.status, s.batch_id, s.dataset_root,
                            COALESCE(s.manifest_entry->>'published_at_raw', '') AS published_at,
                            (SELECT count(*) FROM policy_corpus.t_policy_chunk c WHERE c.version_id=v.id) AS chunks
@@ -128,6 +410,7 @@ public class AdminService {
                     ORDER BY d.source_id, v.title
                     """, (rs, rowNum) -> {
                 Map<String, Object> row = new LinkedHashMap<>();
+                row.put("versionId", rs.getObject("version_id", UUID.class).toString());
                 row.put("title", rs.getString("title"));
                 row.put("sourceId", rs.getString("source_id"));
                 row.put("url", rs.getString("url"));

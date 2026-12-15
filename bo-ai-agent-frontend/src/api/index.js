@@ -215,6 +215,18 @@ export const uploadAvatar = (file) => {
 // 管理后台（仅管理员）
 export const getAdminOverview = () =>
   request.get('/ai/admin/overview').then((r) => r.data)
+export const getAdminDashboard = (days = 7) =>
+  request.get('/ai/admin/dashboard', { params: { days } }).then((r) => r.data)
+export const getAdminDocumentChunks = (versionId) =>
+  request
+    .get(`/ai/admin/documents/${encodeURIComponent(versionId)}/chunks`)
+    .then((r) => r.data)
+export const getAdminUsers = () =>
+  request.get('/ai/admin/users').then((r) => r.data)
+export const getAdminAuthEvents = (limit = 100) =>
+  request.get('/ai/admin/auth-events', { params: { limit } }).then((r) => r.data)
+export const getAdminRuns = () =>
+  request.get('/ai/admin/runs').then((r) => r.data)
 
 export default {
   chatWithPolicyApp,

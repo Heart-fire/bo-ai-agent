@@ -27,6 +27,29 @@ public class AdminController {
     @GetMapping("/overview")
     public Map<String, Object> overview() { return adminService.overview(); }
 
+    @GetMapping("/dashboard")
+    public Map<String, Object> dashboard(@RequestParam(defaultValue = "7") int days) {
+        return adminService.dashboard(days);
+    }
+
+    @GetMapping("/documents/{versionId}/chunks")
+    public Map<String, Object> documentChunks(@org.springframework.web.bind.annotation.PathVariable String versionId) {
+        return adminService.documentChunks(versionId);
+    }
+
+    @GetMapping("/users")
+    public Map<String, Object> users() {
+        return Map.of("users", adminService.users());
+    }
+
+    @GetMapping("/auth-events")
+    public Map<String, Object> authEvents(@RequestParam(defaultValue = "100") int limit) {
+        return Map.of("events", adminService.authEvents(limit));
+    }
+
+    @GetMapping("/runs")
+    public Map<String, Object> runs() { return adminService.runs(); }
+
     @GetMapping("/objects")
     public ResponseEntity<byte[]> object(@RequestParam String key,
                                          @RequestParam(defaultValue = "false") boolean download) {
