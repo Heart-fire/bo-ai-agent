@@ -19,7 +19,6 @@ src/main/resources/mcp-servers.json
 
 HELP.md
 target/
-verification/policy-ingestion/target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 
@@ -58,3 +57,7 @@ eval/reports/
 # 内部文档与协作说明不进入开源仓库
 docs/
 AGENTS.md
+
+# 内部验证与运维文件不进入开源仓库
+verification/
+ops/

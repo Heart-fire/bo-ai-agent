@@ -11,7 +11,7 @@ services:
       - "127.0.0.1:${POLICY_INGEST_DB_PORT:-55432}:5432"
     volumes:
       - policy-postgres-data:/var/lib/postgresql/data
-      - ./ops/policy-local/init-vector.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+      # vector 扩展由应用/CLI 初始化数据库时执行 CREATE EXTENSION IF NOT EXISTS vector
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U policy_dev -d policy_agent_local"]
       interval: 5s
