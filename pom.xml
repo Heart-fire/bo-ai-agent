@@ -98,6 +98,11 @@
             <artifactId>minio</artifactId>
             <version>8.1.0</version>
         </dependency>
+        <!-- Spring Session Redis：登录会话存 Redis，支持多实例与重启恢复 -->
+        <dependency>
+            <groupId>org.springframework.session</groupId>
+            <artifactId>spring-session-data-redis</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.esotericsoftware</groupId>
             <artifactId>kryo</artifactId>

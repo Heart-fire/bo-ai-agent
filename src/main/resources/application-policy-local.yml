@@ -12,6 +12,11 @@ spring:
       password: ${POLICY_LOCAL_REDIS_PASSWORD:}
       connect-timeout: 2s
       timeout: 2s
+  session:
+    timeout: 7d
+    redis:
+      namespace: policy:session
+      flush-mode: on_save
 policy:
   runtime:
     max-concurrent-runs: 2
@@ -24,5 +29,6 @@ server:
     session:
       timeout: 30m
       cookie:
+        name: POLICY_SESSION
         http-only: true
         same-site: lax

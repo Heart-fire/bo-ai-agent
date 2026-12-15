@@ -9,4 +9,6 @@ public interface AuthStore {
     Optional<AuthUser> findById(UUID id);
 
     void insert(AuthUser user);
+
+    default void recordEvent(AuthEvent event) { }
 }

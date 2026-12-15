@@ -33,9 +33,14 @@ public final class PolicyAuthRepository implements AuthStore {
     }
 
     public void initializeSchema() throws SQLException, IOException {
+        applyMigration(1, "/db/policy-auth/V001__create_auth.sql");
+        applyMigration(2, "/db/policy-auth/V002__create_auth_events.sql");
+    }
+
+    private void applyMigration(int version, String resource) throws SQLException, IOException {
         String script;
-        try (var input = getClass().getResourceAsStream("/db/policy-auth/V001__create_auth.sql")) {
-            if (input == null) throw new IOException("未找到账号表迁移脚本");
+        try (var input = getClass().getResourceAsStream(resource)) {
+            if (input == null) throw new IOException("未找到账号表迁移脚本：" + resource);
             script = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
         String checksum = CorpusFiles.hash(script.getBytes(StandardCharsets.UTF_8));
@@ -50,20 +55,24 @@ public final class PolicyAuthRepository implements AuthStore {
                          applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())
                         """);
                 try (var statement = connection.prepareStatement(
-                        "SELECT checksum FROM policy_auth.schema_migration WHERE version=1");
-                     var result = statement.executeQuery()) {
-                    if (result.next()) {
-                        if (!checksum.equals(result.getString(1))) {
-                            throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
+                        "SELECT checksum FROM policy_auth.schema_migration WHERE version=?");
+                     ) {
+                    statement.setInt(1, version);
+                    try (var result = statement.executeQuery()) {
+                        if (result.next()) {
+                            if (!checksum.equals(result.getString(1))) {
+                                throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
+                            }
+                            connection.commit();
+                            return;
                         }
-                        connection.commit();
-                        return;
                     }
                 }
                 execute(connection, script);
                 try (var statement = connection.prepareStatement(
-                        "INSERT INTO policy_auth.schema_migration(version,checksum) VALUES(1,?)")) {
-                    statement.setString(1, checksum);
+                        "INSERT INTO policy_auth.schema_migration(version,checksum) VALUES(?,?)")) {
+                    statement.setInt(1, version);
+                    statement.setString(2, checksum);
                     statement.executeUpdate();
                 }
                 connection.commit();
@@ -128,6 +137,23 @@ public final class PolicyAuthRepository implements AuthStore {
                 throw new AuthFailure(409, "USERNAME_TAKEN", "用户名已被注册");
             }
             throw new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
+        }
+    }
+
+    @Override
+    public void recordEvent(AuthEvent event) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "INSERT INTO policy_auth.t_auth_event(event_type,user_id,username,ip,detail) VALUES(?,?,?,?,?)")) {
+            statement.setString(1, event.eventType());
+            statement.setObject(2, event.userId());
+            statement.setString(3, event.username());
+            statement.setString(4, event.ip() == null ? "unknown" : event.ip());
+            statement.setString(5, event.detail());
+            statement.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("认证审计写入失败", e);
         }
     }
 
