@@ -17,6 +17,7 @@ import java.util.Map;
 
 /** 对接解析服务，分开提交与查询，便于恢复。 */
 public final class MineruClient {
+    private static final long MAX_RESULT_ZIP_BYTES = 50_000_000L;
     public record UploadTicket(String batchId, String fileName, URI uploadUrl) { }
     public record ParseStatus(String fileName, String dataId, String state, URI resultZip, String error) { }
     private final HttpClient client;
@@ -29,8 +30,16 @@ public final class MineruClient {
                 URI.create("https://mineru.net/"), token);
     }
 
-    MineruClient(HttpClient client, URI base, String token) {
+    public MineruClient(HttpClient client, URI base, String token) {
         if (token == null || token.isBlank()) throw new IllegalArgumentException("请配置 MINERU_API_TOKEN 密钥");
+        if (base == null || base.getScheme() == null || base.getHost() == null) {
+            throw new IllegalArgumentException("解析服务地址无效");
+        }
+        boolean local = "http".equalsIgnoreCase(base.getScheme())
+                && java.util.Set.of("127.0.0.1", "localhost", "[::1]", "::1").contains(base.getHost());
+        if (!"https".equalsIgnoreCase(base.getScheme()) && !local) {
+            throw new IllegalArgumentException("解析服务地址必须为 HTTPS 或本机测试地址");
+        }
         this.client = client; this.base = base; this.token = token;
     }
 
@@ -58,6 +67,35 @@ public final class MineruClient {
         var response = client.send(request, HttpResponse.BodyHandlers.discarding());
         if (response.statusCode() < 200 || response.statusCode() >= 300)
             throw new IOException("解析文件上传失败，状态码：" + response.statusCode());
+    }
+
+    /** 直接上传字节，不落临时文件；预签名地址不携带解析服务密钥。 */
+    public void upload(UploadTicket ticket, byte[] content) throws IOException, InterruptedException {
+        if (content == null || content.length == 0 || content.length > 200_000_000)
+            throw new IllegalArgumentException("待解析文件大小必须为 1 至 200000000 字节");
+        var request = HttpRequest.newBuilder(remoteUri(ticket.uploadUrl().toString())).timeout(Duration.ofMinutes(3))
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(content)).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.discarding());
+        if (response.statusCode() < 200 || response.statusCode() >= 300)
+            throw new IOException("解析文件上传失败，状态码：" + response.statusCode());
+    }
+
+    /** 下载结果 ZIP（不携带解析服务密钥）；限制体积，防止异常响应占满内存。 */
+    public byte[] downloadResult(URI resultZip) throws IOException, InterruptedException {
+        if (resultZip == null) throw new IOException("解析服务未返回结果地址");
+        URI target = remoteUri(resultZip.toString());
+        var request = HttpRequest.newBuilder(target).timeout(Duration.ofMinutes(2)).GET().build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var body = response.body()) {
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                body.readNBytes(1024);
+                throw new IOException("解析结果下载失败，状态码：" + response.statusCode());
+            }
+            byte[] bytes = body.readNBytes((int) Math.min(Integer.MAX_VALUE, MAX_RESULT_ZIP_BYTES + 1));
+            if (bytes.length > MAX_RESULT_ZIP_BYTES) throw new IOException("解析结果压缩包超过大小限制");
+            if (bytes.length == 0) throw new IOException("解析结果压缩包为空");
+            return bytes;
+        }
     }
 
     public List<ParseStatus> poll(String batchId) throws IOException, InterruptedException {

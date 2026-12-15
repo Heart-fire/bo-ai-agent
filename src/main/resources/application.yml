@@ -101,6 +101,17 @@ policy:
       dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
     import:
       enabled: false
+  attachments:
+    worker:
+      enabled: ${POLICY_ATTACHMENT_WORKER_ENABLED:false}
+      interval-ms: ${POLICY_ATTACHMENT_WORKER_INTERVAL_MS:30000}
+      initial-delay-ms: ${POLICY_ATTACHMENT_WORKER_INITIAL_DELAY_MS:10000}
+      limit: ${POLICY_ATTACHMENT_WORKER_LIMIT:20}
+      concurrency: ${POLICY_ATTACHMENT_WORKER_CONCURRENCY:2}
+      auto-enqueue: ${POLICY_ATTACHMENT_WORKER_AUTO_ENQUEUE:true}
+    mineru:
+      poll-interval-ms: ${MINERU_POLL_INTERVAL_MS:5000}
+      poll-timeout-seconds: ${MINERU_POLL_TIMEOUT_SECONDS:600}
 
 server:
   port: 8123

@@ -30,13 +30,19 @@ public final class PolicyCorpusRepository {
 
     public PolicyCorpusRepository(Connections connections) { this.connections = connections; }
 
+    private static final String[] MIGRATIONS = {
+            "/db/policy-corpus/V001__create_corpus.sql",
+            "/db/policy-corpus/V002__attachment_ingest.sql"
+    };
+
     public void initializeSchema() throws SQLException, IOException {
-        String script;
-        try (var input = getClass().getResourceAsStream("/db/policy-corpus/V001__create_corpus.sql")) {
-            if (input == null) throw new IOException("未找到资料库建表脚本");
-            script = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        String[] scripts = new String[MIGRATIONS.length];
+        for (int i = 0; i < MIGRATIONS.length; i++) {
+            try (var input = getClass().getResourceAsStream(MIGRATIONS[i])) {
+                if (input == null) throw new IOException("未找到资料库建表脚本：" + MIGRATIONS[i]);
+                scripts[i] = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            }
         }
-        String checksum = CorpusFiles.hash(script.getBytes(StandardCharsets.UTF_8));
         try (var connection = connections.open()) {
             connection.setAutoCommit(false);
             try {
@@ -48,16 +54,25 @@ public final class PolicyCorpusRepository {
                         (version INTEGER PRIMARY KEY, checksum CHAR(64) NOT NULL,
                          applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())
                         """);
-                try (var statement = connection.prepareStatement("SELECT checksum FROM policy_corpus.schema_migration WHERE version=1");
-                     var result = statement.executeQuery()) {
-                    if (result.next()) {
-                        if (!checksum.equals(result.getString(1))) throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
-                        connection.commit();
-                        return;
+                for (int index = 0; index < scripts.length; index++) {
+                    int version = index + 1;
+                    String script = scripts[index];
+                    String checksum = CorpusFiles.hash(script.getBytes(StandardCharsets.UTF_8));
+                    boolean applied = false;
+                    try (var statement = connection.prepareStatement("SELECT checksum FROM policy_corpus.schema_migration WHERE version=?");
+                         ) {
+                        statement.setInt(1, version);
+                        try (var result = statement.executeQuery()) {
+                            if (result.next()) {
+                                if (!checksum.equals(result.getString(1))) throw new IllegalStateException("已执行脚本不可修改，请新增迁移：" + version);
+                                applied = true;
+                            }
+                        }
                     }
+                    if (applied) continue;
+                    execute(connection, script);
+                    execute(connection, "INSERT INTO policy_corpus.schema_migration(version,checksum) VALUES(?,?)", version, checksum);
                 }
-                execute(connection, script);
-                execute(connection, "INSERT INTO policy_corpus.schema_migration(version,checksum) VALUES(1,?)", checksum);
                 connection.commit();
             } catch (SQLException | RuntimeException e) { connection.rollback(); throw e; }
         }
@@ -67,7 +82,7 @@ public final class PolicyCorpusRepository {
         try (var connection = connections.open()) { ensureProfile(connection, profile); }
     }
 
-    private void ensureProfile(Connection connection, Profile p) throws SQLException {
+    static void ensureProfile(Connection connection, Profile p) throws SQLException {
         execute(connection, """
                 INSERT INTO policy_corpus.t_embedding_profile(id,provider,model,revision,dimensions,text_recipe)
                 VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING
@@ -75,7 +90,7 @@ public final class PolicyCorpusRepository {
         verifyProfile(connection, p);
     }
 
-    private void verifyProfile(Connection connection, Profile p) throws SQLException {
+    static void verifyProfile(Connection connection, Profile p) throws SQLException {
         try (var statement = connection.prepareStatement("SELECT provider,model,revision,dimensions,text_recipe FROM policy_corpus.t_embedding_profile WHERE id=?")) {
             statement.setString(1, p.id());
             try (var result = statement.executeQuery()) {
@@ -136,6 +151,7 @@ public final class PolicyCorpusRepository {
                             VALUES(?,?,?,?,?,?,?::jsonb) ON CONFLICT DO NOTHING
                             """, versionId, documentId, parsed.contentHash(), parsed.recipe(), captureId, parsed.title(),
                             CorpusFiles.JSON.writeValueAsString(parsed.blocks()));
+                    registerAttachments(connection, entry, documentId, versionId, source);
                     for (int i = 0; i < parsed.blocks().size(); i++) {
                         var block = parsed.blocks().get(i);
                         UUID chunkId = CorpusFiles.id(versionId + "\n" + i);
@@ -173,14 +189,110 @@ public final class PolicyCorpusRepository {
         }
     }
 
+    /** 在父版本保存事务内登记附件关联；同一父版本观察重复提交保持幂等。 */
+    private void registerAttachments(Connection connection, JsonNode entry, UUID parentDocumentId,
+                                     UUID parentVersionId, String sourceId) throws SQLException, IOException {
+        JsonNode links = entry.path("links");
+        if (!links.isArray() || links.isEmpty()) {
+            return;
+        }
+        OffsetDateTime parentObserved = OffsetDateTime.parse(entry.path("fetched_at").asText());
+        for (JsonNode link : links) {
+            if (!"success".equalsIgnoreCase(link.path("download_status").asText(""))) {
+                continue;
+            }
+            String rawPath = link.path("raw_path").asText("");
+            String rawSha = link.path("raw_sha256").asText("").toLowerCase(java.util.Locale.ROOT);
+            String url = link.path("url").asText("");
+            if (url.isBlank()) {
+                url = link.path("final_url").asText("");
+            }
+            String contentType = link.path("content_type").asText("");
+            long size = Math.max(0, link.path("raw_bytes").asLong(0));
+            if (url.isBlank() || rawPath.isBlank() || !rawSha.matches("[0-9a-f]{64}")
+                    || !isParseableAttachment(url, contentType, size)) {
+                continue;
+            }
+            OffsetDateTime observed = parentObserved;
+            String downloadedAt = link.path("downloaded_at").asText("");
+            if (!downloadedAt.isBlank()) {
+                try {
+                    observed = OffsetDateTime.parse(downloadedAt);
+                } catch (java.time.format.DateTimeParseException ignored) {
+                    // 缺失或非法下载时间回退到父页面观察时间。
+                }
+            }
+            String anchor = link.path("anchor_text").asText("");
+            UUID attachmentId = CorpusFiles.id(parentVersionId + "\nattachment\n" + url);
+            execute(connection, """
+                    INSERT INTO policy_corpus.t_policy_attachment
+                      (id, source_id, parent_document_id, parent_version_id, attachment_url, anchor_text,
+                       raw_path, raw_sha256, content_type, size_bytes, observed_at, status)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,'PENDING')
+                    ON CONFLICT (parent_version_id, attachment_url) DO UPDATE SET
+                      anchor_text=EXCLUDED.anchor_text,
+                      raw_path=EXCLUDED.raw_path,
+                      content_type=EXCLUDED.content_type,
+                      size_bytes=EXCLUDED.size_bytes,
+                      status=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                  THEN policy_corpus.t_policy_attachment.status ELSE 'PENDING' END,
+                      parser_recipe=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                         THEN policy_corpus.t_policy_attachment.parser_recipe ELSE NULL END,
+                      mime_type=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                     THEN policy_corpus.t_policy_attachment.mime_type ELSE NULL END,
+                      version_id=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                      THEN policy_corpus.t_policy_attachment.version_id ELSE NULL END,
+                      metadata=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                    THEN policy_corpus.t_policy_attachment.metadata ELSE '{}'::jsonb END,
+                      error_message=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                         THEN policy_corpus.t_policy_attachment.error_message ELSE NULL END,
+                      raw_sha256=EXCLUDED.raw_sha256,
+                      observed_at=EXCLUDED.observed_at,
+                      updated_at=CASE WHEN policy_corpus.t_policy_attachment.raw_sha256=EXCLUDED.raw_sha256
+                                      THEN policy_corpus.t_policy_attachment.updated_at ELSE clock_timestamp() END
+                    WHERE EXCLUDED.observed_at >= policy_corpus.t_policy_attachment.observed_at
+                    """, attachmentId, sourceId, parentDocumentId, parentVersionId, url, anchor, rawPath, rawSha,
+                    contentType, size, observed);
+        }
+    }
+
+    private static final long MIN_IMAGE_ATTACHMENT_BYTES = 10_000;
+
+    private static boolean isParseableAttachment(String url, String contentType, long sizeBytes) {
+        String clean = url.replaceAll("[?#].*$", "");
+        if (clean.matches("(?i).*\\.(pdf|docx?|xlsx?)$")) {
+            return true;
+        }
+        String type = contentType.toLowerCase(java.util.Locale.ROOT);
+        if (type.contains("pdf") || type.contains("msword") || type.contains("excel")
+                || type.contains("wordprocessingml") || type.contains("spreadsheetml")) {
+            return true;
+        }
+        boolean imageExt = clean.matches("(?i).*\\.(webp|png|jpe?g)$");
+        boolean imageType = type.startsWith("image/");
+        if (imageExt || imageType) {
+            boolean supported = type.isEmpty() || type.contains("webp") || type.contains("png")
+                    || type.contains("jpeg") || type.contains("jpg");
+            // 小图多为站点图标/装饰，不进入 OCR；仅登记达到阈值的正文图。
+            return supported && sizeBytes >= MIN_IMAGE_ATTACHMENT_BYTES;
+        }
+        return false;
+    }
+
     public List<Document> search(Profile profile, float[] query, int topK, double threshold) throws SQLException {
         String vector = vectorLiteral(query, profile.dimensions());
         try (var connection = connections.open()) {
             verifyProfile(connection, profile);
             try (var statement = connection.prepareStatement("""
-                    SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
-                           COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
-                           s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                    SELECT c.id,c.version_id,c.text,c.location,
+                           CASE WHEN att.id IS NULL THEN v.title
+                                ELSE att.parent_title || ' 附件：' || COALESCE(NULLIF(att.anchor_text, ''),
+                                     regexp_replace(split_part(att.attachment_url, '?', 1), '^.*/', ''))
+                           END AS title,
+                           i.document_id,s.id AS capture_id,
+                           COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
+                           COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
+                           COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
                            s.manifest_entry->>'published_at_raw' AS published_at,
                            1-(e.embedding <=> ?::vector) AS score
                     FROM policy_corpus.t_document_index i
@@ -188,7 +300,19 @@ public final class PolicyCorpusRepository {
                     JOIN policy_corpus.t_policy_chunk c ON c.version_id=i.version_id
                     JOIN policy_corpus.t_policy_embedding e ON e.chunk_id=c.id AND e.profile_id=i.profile_id
                     JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                    LEFT JOIN LATERAL (
+                        SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
+                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                        FROM policy_corpus.t_policy_attachment a
+                        JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
+                          AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
+                        JOIN policy_corpus.t_policy_version pv ON pv.id=a.parent_version_id
+                        WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
+                        ORDER BY a.observed_at DESC, a.id LIMIT 1
+                    ) att ON TRUE
                     WHERE i.profile_id=? AND 1-(e.embedding <=> ?::vector) >= ?
+                      AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
+                           OR att.id IS NOT NULL)
                     ORDER BY e.embedding <=> ?::vector,c.id LIMIT ?
                     """)) {
                 statement.setString(1, vector); statement.setString(2, profile.id()); statement.setString(3, vector);
@@ -215,16 +339,34 @@ public final class PolicyCorpusRepository {
     public List<Document> searchKeywords(Profile profile, String[] terms, int limit) throws SQLException {
         if (terms.length == 0) return List.of();
         try (var connection = connections.open(); var statement = connection.prepareStatement("""
-                SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
-                       COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
-                       s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                SELECT c.id,c.version_id,c.text,c.location,
+                       CASE WHEN att.id IS NULL THEN v.title
+                            ELSE att.parent_title || ' 附件：' || COALESCE(NULLIF(att.anchor_text, ''),
+                                 regexp_replace(split_part(att.attachment_url, '?', 1), '^.*/', ''))
+                       END AS title,
+                       i.document_id,s.id AS capture_id,
+                       COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
+                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
+                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
                        s.manifest_entry->>'published_at_raw' AS published_at,
                        (SELECT count(*) FROM unnest(?::text[]) term WHERE strpos(lower(c.text),lower(term))>0) AS hits
                 FROM policy_corpus.t_document_index i
                 JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
                 JOIN policy_corpus.t_policy_chunk c ON c.version_id=i.version_id
                 JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                LEFT JOIN LATERAL (
+                    SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
+                           a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
+                      AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
+                    JOIN policy_corpus.t_policy_version pv ON pv.id=a.parent_version_id
+                    WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
+                    ORDER BY a.observed_at DESC, a.id LIMIT 1
+                ) att ON TRUE
                 WHERE i.profile_id=?
+                  AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
+                       OR att.id IS NOT NULL)
                 ORDER BY hits DESC,c.id LIMIT ?
                 """)) {
             statement.setArray(1, connection.createArrayOf("text", terms));
@@ -241,16 +383,35 @@ public final class PolicyCorpusRepository {
         var expanded = new LinkedHashMap<String, Document>();
         ranked.forEach(document -> expanded.put(document.getId(), document));
         try (var connection = connections.open(); var statement = connection.prepareStatement("""
-                SELECT c.id,c.version_id,c.text,c.location,v.title,i.document_id,s.id AS capture_id,
-                       COALESCE(s.manifest_entry->>'final_url',s.url) AS url,
-                       s.manifest_entry->>'raw_path' AS raw_path,s.manifest_entry->>'raw_sha256' AS raw_sha256,
+                SELECT c.id,c.version_id,c.text,c.location,
+                       CASE WHEN att.id IS NULL THEN v.title
+                            ELSE att.parent_title || ' 附件：' || COALESCE(NULLIF(att.anchor_text, ''),
+                                 regexp_replace(split_part(att.attachment_url, '?', 1), '^.*/', ''))
+                       END AS title,
+                       i.document_id,s.id AS capture_id,
+                       COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
+                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
+                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
                        s.manifest_entry->>'published_at_raw' AS published_at
                 FROM policy_corpus.t_document_index i
                 JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
                 JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                LEFT JOIN LATERAL (
+                    SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
+                           a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
+                      AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
+                    JOIN policy_corpus.t_policy_version pv ON pv.id=a.parent_version_id
+                    WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
+                    ORDER BY a.observed_at DESC, a.id LIMIT 1
+                ) att ON TRUE
                 JOIN policy_corpus.t_policy_chunk seed ON seed.version_id=i.version_id AND seed.id=?
                 JOIN policy_corpus.t_policy_chunk c ON c.version_id=seed.version_id
-                WHERE i.profile_id=? AND c.ordinal>=COALESCE(
+                WHERE i.profile_id=?
+                  AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
+                       OR att.id IS NOT NULL)
+                  AND c.ordinal>=COALESCE(
                     (SELECT max(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
                      AND h.ordinal<=seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal)
                   AND c.ordinal<COALESCE(
