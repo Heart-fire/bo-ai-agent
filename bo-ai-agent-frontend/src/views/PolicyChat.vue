@@ -174,12 +174,38 @@
           aria-live="polite"
           aria-relevant="additions"
         >
+          <div v-if="selectionMode" class="selection-hint-wrap">
+            <button
+              type="button"
+              class="selection-hint-btn"
+              @click="selectAllMessages"
+            >
+              {{ allSelectableSelected ? '已全选以下消息' : '点击全选以下消息' }}
+            </button>
+          </div>
           <article
             v-for="(msg, index) in messages"
             :key="index"
             class="message-row"
-            :class="msg.isUser ? 'row-user' : 'row-assistant'"
+            :class="[
+              msg.isUser ? 'row-user' : 'row-assistant',
+              { selecting: selectionMode, selected: selectionMode && isMessageSelected(msg) }
+            ]"
           >
+            <button
+              v-if="selectionMode"
+              type="button"
+              class="msg-check"
+              role="checkbox"
+              :aria-checked="isMessageSelected(msg)"
+              :aria-label="
+                msg.isUser ? '选择用户消息' : '选择助手回答'
+              "
+              :disabled="!isSelectableMessage(msg)"
+              @click="toggleMessageSelection(msg)"
+            >
+              <span aria-hidden="true">{{ isMessageSelected(msg) ? '✓' : '' }}</span>
+            </button>
             <template v-if="msg.isUser"
               ><div class="user-bubble">{{ msg.content }}</div></template
             >
@@ -212,7 +238,7 @@
               <p v-if="msg.stopped" class="message-status">
                 已停止生成，已收到的内容已保留。
               </p>
-              <div class="answer-actions">
+              <div v-if="!selectionMode" class="answer-actions">
                 <button
                   v-if="answerSources(msg).length"
                   class="sources-toggle"
@@ -238,11 +264,9 @@
                   }}</button><button
                   v-if="msg.content"
                   class="copy-answer"
-                  @click="toggleFavorite(msg)"
+                  @click="enterSelectionMode(msg)"
                 >
-                  {{
-                    msg.id && favoriteIds.has(msg.id) ? '★ 已收藏' : '☆ 收藏'
-                  }}</button
+                  ☆ 收藏</button
                 ><button
                   v-if="msg.content"
                   class="copy-answer"
@@ -317,7 +341,7 @@
       >
         ↓
       </button>
-      <div class="composer-area">
+      <div v-if="!selectionMode" class="composer-area">
         <div
           v-if="selectedMode === 'writing' && writingTypePanelOpen"
           class="writing-types-panel"
@@ -545,6 +569,257 @@
             }}</span>
         </div>
       </div>
+      <div v-if="selectionMode" class="selection-bar">
+        <label class="selection-all">
+          <input
+            type="checkbox"
+            :checked="allSelectableSelected"
+            :disabled="!selectableMessages.length"
+            @change="toggleSelectAll"
+          />
+          <span>全选</span>
+        </label>
+        <div class="selection-center">
+          <button
+            type="button"
+            class="selection-save"
+            :disabled="!selectedCount"
+            @click="openSaveFavoriteDialog"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" />
+            </svg>
+            <span>{{ selectedCount ? `收藏（${selectedCount}）` : '收藏' }}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="selection-close"
+          aria-label="退出选择"
+          @click="exitSelectionMode"
+        >
+          ×
+        </button>
+      </div>
+      <div v-if="favoritesView" class="favorites-page">
+        <template v-if="favoritesView === 'list'">
+          <header class="favorites-page-header">
+            <h1>我的收藏</h1>
+            <div class="favorites-toolbar">
+              <div class="favorites-tabs" role="tablist" aria-label="收藏筛选">
+                <button
+                  v-for="tab in favoriteTabs"
+                  :key="tab.value"
+                  type="button"
+                  role="tab"
+                  :aria-selected="favoritesFilter === tab.value"
+                  :class="{ active: favoritesFilter === tab.value }"
+                  @click="favoritesFilter = tab.value"
+                >
+                  {{ tab.label }}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="favorites-manage-btn"
+                @click="toggleFavoritesManage"
+              >
+                {{ favoritesManageMode ? '完成' : '批量管理' }}
+              </button>
+            </div>
+          </header>
+          <div class="favorites-page-content">
+            <p v-if="favoritesLoading" class="favorites-empty">加载中…</p>
+            <p v-else-if="!filteredFavorites.length" class="favorites-empty">
+              {{
+                favorites.length
+                  ? '该分类下还没有收藏'
+                  : '还没有收藏。在对话中点击“☆ 收藏”选择消息，保存到收藏夹。'
+              }}
+            </p>
+            <div v-else class="favorites-grid">
+              <article
+                v-for="fav in filteredFavorites"
+                :key="fav.id"
+                class="favorite-card"
+                :class="{
+                  selected:
+                    favoritesManageMode && batchSelectedIds.includes(fav.id)
+                }"
+                @click="onFavoriteCardClick(fav)"
+              >
+                <button
+                  v-if="favoritesManageMode"
+                  type="button"
+                  class="favorite-card-check"
+                  role="checkbox"
+                  :aria-checked="batchSelectedIds.includes(fav.id)"
+                  :aria-label="`选择收藏 ${fav.title}`"
+                  @click.stop="toggleBatchFavorite(fav.id)"
+                >
+                  <span aria-hidden="true">{{
+                    batchSelectedIds.includes(fav.id) ? '✓' : ''
+                  }}</span>
+                </button>
+                <h3 class="favorite-card-title">{{ fav.title }}</h3>
+                <p class="favorite-card-preview">
+                  {{ fav.preview || '（无预览内容）' }}
+                </p>
+                <div class="favorite-card-meta">
+                  <span>{{ formatTime(fav.createdAt) }}</span>
+                  <span
+                    >{{ favoriteModeLabel(fav.mode) }} ·
+                    {{ fav.messageCount }} 条消息</span
+                  >
+                </div>
+              </article>
+            </div>
+          </div>
+          <footer v-if="favoritesManageMode" class="favorites-manage-bar">
+            <label class="selection-all">
+              <input
+                type="checkbox"
+                :checked="allFilteredSelected"
+                :disabled="!filteredFavorites.length"
+                @change="toggleSelectAllFavorites"
+              />
+              <span>全选（{{ batchSelectedIds.length }}）</span>
+            </label>
+            <button
+              type="button"
+              class="favorites-delete-selected"
+              :disabled="!batchSelectedIds.length"
+              @click="deleteSelectedFavorites"
+            >
+              删除选中
+            </button>
+          </footer>
+        </template>
+        <template v-else-if="favoritesView === 'detail'">
+          <div class="favorite-detail-top">
+            <button
+              type="button"
+              class="favorite-back"
+              aria-label="返回收藏列表"
+              @click="backToFavorites"
+            >
+              ←
+            </button>
+            <div v-if="activeFavorite" class="favorite-detail-actions">
+              <button
+                type="button"
+                class="favorite-action-btn"
+                :disabled="!favoriteConversationExists(activeFavorite)"
+                :title="
+                  favoriteConversationExists(activeFavorite)
+                    ? '回到原会话继续提问'
+                    : '原对话已删除'
+                "
+                @click="continueFromFavorite(activeFavorite)"
+              >
+                继续对话
+              </button>
+              <button
+                type="button"
+                class="favorite-action-btn danger"
+                @click="deleteActiveFavorite"
+              >
+                取消收藏
+              </button>
+            </div>
+          </div>
+          <div v-if="favoriteDetailLoading" class="favorites-empty">加载中…</div>
+          <div v-else-if="activeFavorite" class="favorite-detail-body">
+            <div class="favorite-detail-heading">
+              <div class="favorite-detail-title-row">
+                <h1>{{ activeFavorite.summary.title }}</h1>
+                <button
+                  type="button"
+                  class="favorite-rename-btn"
+                  @click="startRenameFavorite"
+                >
+                  改标题
+                </button>
+              </div>
+              <div v-if="renamingFavorite" class="favorite-rename-row">
+                <input
+                  v-model.trim="favoriteRenameTitle"
+                  maxlength="100"
+                  placeholder="收藏标题"
+                  @keydown.enter.prevent="saveFavoriteRename"
+                />
+                <button
+                  type="button"
+                  class="favorite-rename-save"
+                  :disabled="!favoriteRenameTitle"
+                  @click="saveFavoriteRename"
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  class="favorite-rename-cancel"
+                  @click="renamingFavorite = false"
+                >
+                  取消
+                </button>
+              </div>
+              <p class="favorite-detail-date">
+                {{ formatDate(activeFavorite.summary.createdAt) }} ｜
+                内容由 AI 生成，仅供参考
+              </p>
+              <p
+                v-if="favoriteConversationDeleted"
+                class="favorite-detail-notice"
+              >
+                原对话已删除，无法继续对话
+              </p>
+              <p
+                v-if="favoriteDetailNotice"
+                class="favorite-detail-notice"
+                role="alert"
+              >
+                {{ favoriteDetailNotice }}
+              </p>
+            </div>
+            <div class="favorite-detail-messages">
+              <article
+                v-for="(message, index) in activeFavorite.messages"
+                :key="message.id"
+                class="message-row"
+                :class="
+                  message.role === 'USER' ? 'row-user' : 'row-assistant'
+                "
+              >
+                <template v-if="message.role === 'USER'"
+                  ><div class="user-bubble">{{ message.content }}</div></template
+                >
+                <template v-else>
+                  <div
+                    class="markdown-body ai-bubble"
+                    @click="openFavoriteCitation($event, message, index)"
+                    v-html="
+                      renderAnswer(
+                        message.content,
+                        message.sources,
+                        `favorite-${activeFavorite.id}`
+                      )
+                    "
+                  ></div>
+                </template>
+              </article>
+            </div>
+          </div>
+        </template>
+      </div>
     </main>
     <Teleport to="body"
       ><div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
@@ -641,57 +916,61 @@
     >
     <Teleport to="body">
       <div
-        v-if="favoritesOpen"
+        v-if="saveFavoriteDialogOpen"
         class="favorites-overlay"
-        @click.self="favoritesOpen = false"
+        @click.self="saveFavoriteDialogOpen = false"
       >
         <section
-          class="favorites-panel"
+          class="favorite-save-dialog"
           role="dialog"
           aria-modal="true"
-          aria-label="收藏夹"
+          aria-labelledby="favorite-save-title"
         >
-          <header class="favorites-header">
-            <div>
-              <h2>收藏夹</h2>
-              <p>已收藏 {{ favorites.length }} 条回答</p>
-            </div>
+          <button
+            type="button"
+            class="favorites-close favorite-save-close"
+            aria-label="关闭"
+            @click="saveFavoriteDialogOpen = false"
+          >
+            ×
+          </button>
+          <h2 id="favorite-save-title">保存到收藏夹</h2>
+          <p>已选择 {{ selectedCount }} 条消息</p>
+          <label class="login-field"
+            ><span>收藏标题</span
+            ><input
+              ref="favoriteTitleInput"
+              v-model.trim="favoriteTitle"
+              maxlength="100"
+              placeholder="给这份收藏起个标题"
+              @keydown.enter.prevent="confirmSaveFavorite"
+          /></label>
+          <p v-if="favoriteSaveError" class="login-error" role="alert">
+            {{ favoriteSaveError }}
+          </p>
+          <div class="favorite-save-actions">
             <button
               type="button"
-              class="favorites-close"
-              aria-label="关闭收藏夹"
-              @click="favoritesOpen = false"
+              class="dialog-secondary"
+              @click="saveFavoriteDialogOpen = false"
             >
-              ×
+              取消
             </button>
-          </header>
-          <div class="favorites-content">
-            <p v-if="favoritesLoading" class="favorites-empty">加载中…</p>
-            <p v-else-if="!favorites.length" class="favorites-empty">
-              还没有收藏的回答。点击回答下方的“☆ 收藏”即可保存。
-            </p>
-            <article
-              v-for="fav in favorites"
-              :key="fav.id"
-              class="favorite-card"
+            <button
+              type="button"
+              class="dialog-primary"
+              :disabled="favoriteSaving"
+              @click="confirmSaveFavorite"
             >
-              <p class="favorite-question">{{ fav.question || '（无问题文本）' }}</p>
-              <div class="favorite-answer">{{ fav.answer }}</div>
-              <div class="favorite-footer">
-                <span>{{ formatTime(fav.createdAt) }}</span>
-                <button
-                  type="button"
-                  class="favorite-delete"
-                  @click="deleteFavorite(fav)"
-                >
-                  取消收藏
-                </button>
-              </div>
-            </article>
+              {{ favoriteSaving ? '保存中…' : '保存收藏' }}
+            </button>
           </div>
         </section>
       </div>
     </Teleport>
+    <div v-if="favoriteToast" class="favorite-toast" role="status">
+      {{ favoriteToast }}
+    </div>
     <EvidencePanel
       :sources="panelSources"
       :prefix="panelPrefix"
@@ -716,8 +995,11 @@ import {
   getConversation,
   deleteConversation,
   getFavorites,
-  addFavorite,
+  getFavorite,
+  createFavorite,
+  renameFavorite,
   removeFavorite,
+  batchDeleteFavorites,
   getFeedbacks,
   submitFeedback,
   loginAccount,
@@ -882,14 +1164,58 @@ const historyQuery = ref('')
 const sessions = ref([])
 const accountSessions = ref([])
 const favorites = ref([])
-const favoritesOpen = ref(false)
+const favoritesView = ref('')
+const favoritesFilter = ref('all')
 const favoritesLoading = ref(false)
+const favoritesManageMode = ref(false)
+const batchSelectedIds = ref([])
+const activeFavorite = ref(null)
+const favoriteDetailLoading = ref(false)
+const favoriteDetailNotice = ref('')
+const renamingFavorite = ref(false)
+const favoriteRenameTitle = ref('')
+const favoriteTabs = [
+  { value: 'all', label: '全部' },
+  { value: 'qa', label: '快速回答' },
+  { value: 'research', label: '深度思考' },
+  { value: 'writing', label: '写作' }
+]
+const filteredFavorites = computed(() =>
+  favoritesFilter.value === 'all'
+    ? favorites.value
+    : favorites.value.filter((item) => item.mode === favoritesFilter.value)
+)
+const allFilteredSelected = computed(
+  () =>
+    filteredFavorites.value.length > 0 &&
+    filteredFavorites.value.every((item) => batchSelectedIds.value.includes(item.id))
+)
 const feedbacks = ref({})
 const feedbackOpenIndex = ref(-1)
 const feedbackForm = ref({ rating: 0, comment: '' })
 const feedbackSubmitting = ref(false)
-const favoriteIds = computed(
-  () => new Set(favorites.value.map((item) => item.messageId))
+const selectionMode = ref(false)
+const selectedMessageIds = ref([])
+const saveFavoriteDialogOpen = ref(false)
+const favoriteTitle = ref('')
+const favoriteTitleInput = ref(null)
+const favoriteSaveError = ref('')
+const favoriteSaving = ref(false)
+const favoriteToast = ref('')
+let favoriteToastTimer = null
+const selectableMessages = computed(() =>
+  messages.value.filter((message) => isSelectableMessage(message))
+)
+const selectedCount = computed(() => selectedMessageIds.value.length)
+const allSelectableSelected = computed(
+  () =>
+    selectableMessages.value.length > 0 &&
+    selectableMessages.value.every((message) =>
+      selectedMessageIds.value.includes(message.id)
+    )
+)
+const favoriteConversationDeleted = computed(
+  () => !!activeFavorite.value && !favoriteConversationExists(activeFavorite.value)
 )
 const currentSession = computed(() => {
   const list = authUser.value ? accountSessions.value : sessions.value
@@ -934,6 +1260,9 @@ function rememberTemporarySession() {
 
 async function selectSession(session) {
   stopGenerate()
+  favoritesView.value = ''
+  activeFavorite.value = null
+  exitSelectionMode()
   if (authUser.value) {
     if (historyBusy.value) return
     historyBusy.value = true
@@ -1040,8 +1369,116 @@ function syncAccountData() {
     accountSessions.value = []
     favorites.value = []
     feedbacks.value = {}
-    favoritesOpen.value = false
+    favoritesView.value = ''
+    activeFavorite.value = null
+    selectionMode.value = false
+    selectedMessageIds.value = []
   }
+}
+
+function isSelectableMessage(msg) {
+  return !!msg && !!msg.id && !!msg.content
+}
+
+function isMessageSelected(msg) {
+  return !!msg?.id && selectedMessageIds.value.includes(msg.id)
+}
+
+function toggleMessageSelection(msg) {
+  if (!isSelectableMessage(msg)) return
+  selectedMessageIds.value = isMessageSelected(msg)
+    ? selectedMessageIds.value.filter((id) => id !== msg.id)
+    : [...selectedMessageIds.value, msg.id]
+}
+
+function toggleSelectAll() {
+  selectedMessageIds.value = allSelectableSelected.value
+    ? []
+    : selectableMessages.value.map((message) => message.id)
+}
+
+function selectAllMessages() {
+  selectedMessageIds.value = allSelectableSelected.value
+    ? []
+    : selectableMessages.value.map((message) => message.id)
+}
+
+function enterSelectionMode(preselectMsg) {
+  if (!authUser.value) {
+    requireLogin('收藏回答')
+    return
+  }
+  if (connectionStatus.value === 'connecting') return
+  favoritesView.value = ''
+  feedbackOpenIndex.value = -1
+  selectedMessageIds.value =
+    preselectMsg && isSelectableMessage(preselectMsg) ? [preselectMsg.id] : []
+  selectionMode.value = true
+}
+
+function exitSelectionMode() {
+  selectionMode.value = false
+  selectedMessageIds.value = []
+  saveFavoriteDialogOpen.value = false
+  favoriteSaveError.value = ''
+}
+
+function autoFavoriteTitle() {
+  const selected = messages.value.filter((message) =>
+    selectedMessageIds.value.includes(message.id)
+  )
+  const firstUser = selected.find((message) => message.isUser)
+  const source = firstUser || selected[0]
+  const text = (source?.content || '').replace(/\s+/g, ' ').trim()
+  return text ? text.slice(0, 40) : '收藏对话'
+}
+
+function openSaveFavoriteDialog() {
+  if (!authUser.value) {
+    requireLogin('收藏回答')
+    return
+  }
+  if (!selectedMessageIds.value.length) return
+  favoriteTitle.value = autoFavoriteTitle()
+  favoriteSaveError.value = ''
+  saveFavoriteDialogOpen.value = true
+  nextTick(() => favoriteTitleInput.value?.focus())
+}
+
+async function confirmSaveFavorite() {
+  if (favoriteSaving.value) return
+  if (!selectedMessageIds.value.length) {
+    favoriteSaveError.value = '请至少选择一条消息'
+    return
+  }
+  favoriteSaving.value = true
+  favoriteSaveError.value = ''
+  try {
+    const detail = await createFavorite(
+      chatId.value,
+      selectedMessageIds.value,
+      favoriteTitle.value.trim()
+    )
+    favorites.value = [
+      detail.summary,
+      ...favorites.value.filter((item) => item.id !== detail.summary.id)
+    ]
+    exitSelectionMode()
+    showFavoriteToast(`已收藏 ${detail.messages.length} 条消息`)
+  } catch (error) {
+    favoriteSaveError.value =
+      error?.response?.data?.message || '保存收藏失败，请稍后重试。'
+  } finally {
+    favoriteSaving.value = false
+  }
+}
+
+function showFavoriteToast(message) {
+  favoriteToast.value = message
+  if (favoriteToastTimer) clearTimeout(favoriteToastTimer)
+  favoriteToastTimer = setTimeout(() => {
+    favoriteToast.value = ''
+  }, 2400)
 }
 
 function openFavorites() {
@@ -1049,49 +1486,180 @@ function openFavorites() {
     requireLogin('收藏夹')
     return
   }
-  favoritesOpen.value = true
+  exitSelectionMode()
+  favoritesView.value = 'list'
+  favoritesFilter.value = 'all'
+  favoritesManageMode.value = false
+  batchSelectedIds.value = []
+  activeFavorite.value = null
   favoritesLoading.value = true
   loadFavorites().finally(() => {
     favoritesLoading.value = false
   })
 }
 
-async function deleteFavorite(fav) {
+function favoriteModeLabel(mode) {
+  if (mode === 'research') return '深度思考'
+  if (mode === 'writing') return '写作'
+  return '快速回答'
+}
+
+function formatDate(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  })
+}
+
+function favoriteConversationExists(fav) {
+  const conversationId = fav?.summary?.conversationId || fav?.conversationId
+  return !!conversationId && accountSessions.value.some((s) => s.id === conversationId)
+}
+
+function onFavoriteCardClick(fav) {
+  if (favoritesManageMode.value) {
+    toggleBatchFavorite(fav.id)
+    return
+  }
+  openFavoriteDetail(fav)
+}
+
+function toggleFavoritesManage() {
+  favoritesManageMode.value = !favoritesManageMode.value
+  batchSelectedIds.value = []
+}
+
+function toggleBatchFavorite(id) {
+  batchSelectedIds.value = batchSelectedIds.value.includes(id)
+    ? batchSelectedIds.value.filter((item) => item !== id)
+    : [...batchSelectedIds.value, id]
+}
+
+function toggleSelectAllFavorites() {
+  batchSelectedIds.value = allFilteredSelected.value
+    ? []
+    : filteredFavorites.value.map((item) => item.id)
+}
+
+async function deleteSelectedFavorites() {
+  const ids = [...batchSelectedIds.value]
+  if (!ids.length) return
   try {
-    await removeFavorite(fav.messageId)
-    favorites.value = favorites.value.filter(
-      (item) => item.messageId !== fav.messageId
-    )
+    await batchDeleteFavorites(ids)
+    favorites.value = favorites.value.filter((item) => !ids.includes(item.id))
+    batchSelectedIds.value = []
+    if (!favorites.value.length) favoritesManageMode.value = false
+    showFavoriteToast(`已删除 ${ids.length} 条收藏`)
   } catch (error) {
-    console.warn('取消收藏失败', error?.response?.data?.message || error)
+    console.warn('批量删除收藏失败', error?.response?.data?.message || error)
   }
 }
 
-async function toggleFavorite(msg) {
-  if (!authUser.value) {
-    requireLogin('收藏回答')
-    return
+async function openFavoriteDetail(fav) {
+  favoritesView.value = 'detail'
+  activeFavorite.value = null
+  favoriteDetailLoading.value = true
+  favoriteDetailNotice.value = ''
+  renamingFavorite.value = false
+  try {
+    activeFavorite.value = await getFavorite(fav.id)
+  } catch (error) {
+    favoritesView.value = 'list'
+    showFavoriteToast(error?.response?.data?.message || '加载收藏失败')
+  } finally {
+    favoriteDetailLoading.value = false
   }
-  if (!msg.id) {
-    msg.error = '回答尚未保存，请重新生成后再收藏。'
+}
+
+function backToFavorites() {
+  favoritesView.value = 'list'
+  activeFavorite.value = null
+  favoriteDetailNotice.value = ''
+  renamingFavorite.value = false
+}
+
+function startRenameFavorite() {
+  if (!activeFavorite.value) return
+  favoriteRenameTitle.value = activeFavorite.value.summary.title
+  renamingFavorite.value = true
+}
+
+async function saveFavoriteRename() {
+  const title = favoriteRenameTitle.value.trim()
+  if (!title || !activeFavorite.value) return
+  try {
+    const summary = await renameFavorite(activeFavorite.value.summary.id, title)
+    activeFavorite.value = { ...activeFavorite.value, summary }
+    favorites.value = favorites.value.map((item) =>
+      item.id === summary.id ? summary : item
+    )
+    renamingFavorite.value = false
+  } catch (error) {
+    favoriteDetailNotice.value =
+      error?.response?.data?.message || '修改标题失败，请稍后重试。'
+  }
+}
+
+async function continueFromFavorite(fav) {
+  const detail = fav?.summary ? fav : null
+  const conversationId = detail ? detail.summary.conversationId : fav?.conversationId
+  if (!conversationId || (detail && !favoriteConversationExists(detail))) {
+    favoriteDetailNotice.value = '原对话已删除，无法继续对话'
     return
   }
   try {
-    if (favoriteIds.value.has(msg.id)) {
-      await removeFavorite(msg.id)
-      favorites.value = favorites.value.filter(
-        (item) => item.messageId !== msg.id
-      )
-    } else {
-      const saved = await addFavorite(msg.id)
-      favorites.value = [
-        saved,
-        ...favorites.value.filter((item) => item.messageId !== saved.messageId)
-      ]
-    }
+    const conversation = await getConversation(conversationId)
+    chatId.value = conversation.conversation.id
+    const msgs = (conversation.messages || []).map((message) => ({
+      id: message.id,
+      content: message.content,
+      isUser: message.role === 'USER',
+      mode: message.mode,
+      sources: Array.isArray(message.sources) ? message.sources : [],
+      time: message.createdAt ? new Date(message.createdAt).getTime() : Date.now(),
+      finished: true
+    }))
+    messages.value = msgs
+    selectedMode.value = msgs.at(-1)?.mode || conversation.conversation.mode || 'qa'
+    feedbackOpenIndex.value = -1
+    favoritesView.value = ''
+    activeFavorite.value = null
+    favoriteDetailNotice.value = ''
+    scrollToBottom()
   } catch (error) {
-    msg.error = error?.response?.data?.message || '收藏操作未完成，请稍后重试。'
+    favoriteDetailNotice.value =
+      error?.response?.status === 404
+        ? '原对话已删除，无法继续对话'
+        : error?.response?.data?.message || '加载原对话失败，请稍后重试。'
   }
+}
+
+async function deleteActiveFavorite() {
+  if (!activeFavorite.value) return
+  const id = activeFavorite.value.summary.id
+  try {
+    await removeFavorite(id)
+    favorites.value = favorites.value.filter((item) => item.id !== id)
+    backToFavorites()
+    showFavoriteToast('已取消收藏')
+  } catch (error) {
+    favoriteDetailNotice.value =
+      error?.response?.data?.message || '取消收藏失败，请稍后重试。'
+  }
+}
+
+function openFavoriteCitation(event, message, index) {
+  const link = event.target.closest('a[data-evidence-target]')
+  if (!link) return
+  event.preventDefault()
+  panelSources.value = answerSources(message)
+  panelPrefix.value = `favorite-${activeFavorite.value.id}`
+  activeSource.value = link.dataset.evidenceId
+  sourcesOpen.value = true
 }
 
 function feedbackFor(msg) {
@@ -1636,6 +2204,9 @@ const copyMessage = async (msg, index) => {
 
 const handleNewChat = () => {
   stopGenerate()
+  favoritesView.value = ''
+  activeFavorite.value = null
+  exitSelectionMode()
   rememberTemporarySession()
   messages.value = []
   connectionStatus.value = 'disconnected'
@@ -3011,37 +3582,12 @@ onBeforeUnmount(() => {
 .favorites-overlay {
   position: fixed;
   inset: 0;
-  z-index: 110;
-  background: rgb(15 23 42 / 24%);
+  z-index: 200;
+  background: rgb(15 23 42 / 28%);
   backdrop-filter: blur(2px);
-  display: flex;
-  justify-content: flex-end;
-}
-.favorites-panel {
-  width: min(500px, 100%);
-  height: 100%;
-  background: #fff;
-  box-shadow: -12px 0 40px #0f172a1f;
-  display: flex;
-  flex-direction: column;
-}
-.favorites-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid #eef2f7;
-}
-.favorites-header h2 {
-  margin: 0;
-  font-size: 18px;
-  color: #1e293b;
-}
-.favorites-header p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: #64748b;
+  display: grid;
+  place-items: center;
+  padding: 24px;
 }
 .favorites-close {
   width: 30px;
@@ -3056,70 +3602,507 @@ onBeforeUnmount(() => {
 .favorites-close:hover {
   color: #1e293b;
 }
-.favorites-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 24px 28px;
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
 .favorites-empty {
   color: #94a3b8;
   font-size: 13px;
   line-height: 1.8;
-  padding: 24px 0;
+  padding: 60px 20px;
   text-align: center;
 }
-.favorite-card {
-  border: 1px solid #e5e9f1;
-  border-radius: 12px;
-  padding: 14px 16px;
+.selection-hint-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+.selection-hint-btn {
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: #f5f7fa;
+  border: 1px solid #e5e9f1 !important;
+  color: #475569;
+  font-size: 12px;
+}
+.selection-hint-btn:hover {
+  color: #2563eb;
+  border-color: #93b4f5 !important;
+  background: #eef4ff;
+}
+.message-row.selecting {
+  position: relative;
+  padding-left: 38px;
+}
+.msg-check {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 6px;
+  background: #fff;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.row-user.selecting .msg-check {
+  top: 14px;
+}
+.msg-check[aria-checked='true'] {
+  background: #2563eb;
+  border-color: #2563eb !important;
+}
+.msg-check:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.selection-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid #e5e9f1;
   background: #fff;
 }
-.favorite-question {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e293b;
-  line-height: 1.6;
-}
-.favorite-answer {
+.selection-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
   color: #475569;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  max-height: 180px;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
+  cursor: pointer;
 }
-.favorite-footer {
+.selection-all input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+}
+.selection-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+.selection-save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 18px;
+  border-radius: 10px;
+  background: transparent;
+  color: #2563eb;
+  font-size: 12px;
+}
+.selection-save:hover:not(:disabled) {
+  background: #eaf1ff;
+}
+.selection-save:disabled {
+  color: #cbd5e1;
+  cursor: default;
+}
+.selection-close {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 24px;
+  line-height: 1;
+}
+.selection-close:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+.favorites-page {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.favorites-page-header {
+  padding: 28px 36px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex-shrink: 0;
+}
+.favorites-page-header h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.3px;
+}
+.favorites-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 10px;
+  gap: 16px;
+}
+.favorites-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.favorites-tabs button {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+}
+.favorites-tabs button:hover {
+  color: #1e293b;
+  background: #f8fafc;
+}
+.favorites-tabs button.active {
+  background: #2563eb;
+  color: #fff;
+  font-weight: 500;
+}
+.favorites-manage-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid #e5e9f1 !important;
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+}
+.favorites-manage-btn:hover {
+  border-color: #93b4f5 !important;
+  color: #2563eb;
+}
+.favorites-page-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 36px 40px;
+}
+.favorites-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+.favorite-card {
+  position: relative;
+  border: 1px solid #e5e9f1;
+  border-radius: 14px;
+  padding: 18px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+  min-height: 158px;
+  display: flex;
+  flex-direction: column;
+}
+.favorite-card:hover {
+  border-color: #93b4f5;
+  box-shadow: 0 6px 20px #2563eb12;
+}
+.favorite-card.selected {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px #2563eb22;
+}
+.favorite-card-check {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 6px;
+  background: #fff;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+}
+.favorite-card-check[aria-checked='true'] {
+  background: #2563eb;
+  border-color: #2563eb !important;
+}
+.favorite-card-title {
+  margin: 0 0 8px;
+  padding-right: 26px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.favorite-card-preview {
+  margin: 0;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.7;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.favorite-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
   font-size: 11px;
   color: #94a3b8;
 }
-.favorite-delete {
-  padding: 4px 8px;
+.favorites-manage-bar {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 36px;
+  border-top: 1px solid #e5e9f1;
+  background: #fff;
+}
+.favorites-delete-selected {
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 13px;
+}
+.favorites-delete-selected:disabled {
+  background: #e2e8f0;
+  color: #94a3b8;
+  cursor: default;
+}
+.favorite-detail-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 28px;
+  flex-shrink: 0;
+}
+.favorite-back {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
   background: transparent;
+  color: #1e293b;
+  font-size: 20px;
+}
+.favorite-back:hover {
+  background: #f1f5f9;
+}
+.favorite-detail-actions {
+  display: flex;
+  gap: 10px;
+}
+.favorite-action-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid #e5e9f1 !important;
+  background: #fff;
+  color: #334155;
+  font-size: 12px;
+}
+.favorite-action-btn:hover:not(:disabled) {
+  border-color: #93b4f5 !important;
+  color: #2563eb;
+}
+.favorite-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.favorite-action-btn.danger {
   color: #dc2626;
-  font-size: 11px;
-  border-radius: 6px;
 }
-.favorite-delete:hover {
+.favorite-action-btn.danger:hover {
+  border-color: #fca5a5 !important;
   background: #fef2f2;
+  color: #dc2626;
 }
-@media (max-width: 640px) {
-  .favorites-panel {
-    width: 100%;
+.favorite-detail-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 36px 48px;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.favorite-detail-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.4;
+}
+.favorite-detail-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.favorite-rename-btn {
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #e5e9f1 !important;
+  background: #fff;
+  color: #64748b;
+  font-size: 11px;
+}
+.favorite-rename-btn:hover {
+  color: #2563eb;
+  border-color: #93b4f5 !important;
+}
+.favorite-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  max-width: 520px;
+}
+.favorite-rename-row input {
+  flex: 1;
+  border: 1px solid #dbe2ea;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #1e293b;
+  outline: none;
+}
+.favorite-rename-row input:focus {
+  border-color: #93b4f5;
+  box-shadow: 0 0 0 3px #2563eb12;
+}
+.favorite-rename-save {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 12px;
+}
+.favorite-rename-save:disabled {
+  background: #cbd5e1;
+  cursor: default;
+}
+.favorite-rename-cancel {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+}
+.favorite-detail-date {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+.favorite-detail-notice {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.favorite-detail-messages {
+  margin-top: 28px;
+}
+.favorite-save-dialog {
+  width: min(420px, 100%);
+  position: relative;
+  background: #fff;
+  border-radius: 18px;
+  padding: 26px 24px 22px;
+  box-shadow: 0 20px 60px #0f172a22;
+  display: grid;
+  gap: 12px;
+}
+.favorite-save-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #1e293b;
+}
+.favorite-save-dialog p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.6;
+}
+.favorite-save-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.favorite-save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.favorite-save-actions .dialog-secondary,
+.favorite-save-actions .dialog-primary {
+  width: auto;
+  margin-top: 0;
+  padding: 9px 16px;
+  font-size: 13px;
+}
+.favorite-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  z-index: 300;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 8px 24px #0f172a2a;
+}
+@media (max-width: 760px) {
+  .selection-bar {
+    padding-inline: 16px;
   }
-  .favorites-header {
-    padding: 16px 18px 14px;
+  .favorites-page-header {
+    padding: 22px 18px 0;
   }
-  .favorites-content {
-    padding: 14px 18px 22px;
+  .favorites-page-content {
+    padding: 18px 18px 30px;
+  }
+  .favorites-manage-bar {
+    padding: 12px 18px;
+  }
+  .favorite-detail-top {
+    padding: 14px 16px;
+  }
+  .favorite-detail-body {
+    padding: 8px 18px 36px;
+  }
+  .favorite-detail-heading h1 {
+    font-size: 20px;
+  }
+  .favorites-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

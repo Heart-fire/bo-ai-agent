@@ -163,13 +163,23 @@ export const deleteConversation = (id) =>
     .then((r) => r.data)
 export const getFavorites = () =>
   request.get('/ai/favorites').then((r) => r.data)
-export const addFavorite = (messageId) =>
+export const getFavorite = (id) =>
+  request.get(`/ai/favorites/${encodeURIComponent(id)}`).then((r) => r.data)
+export const createFavorite = (conversationId, messageIds, title) =>
   request
-    .post('/ai/favorites', { messageId }, { headers: csrfHeaders })
+    .post('/ai/favorites', { conversationId, messageIds, title }, { headers: csrfHeaders })
     .then((r) => r.data)
-export const removeFavorite = (messageId) =>
+export const renameFavorite = (id, title) =>
   request
-    .delete(`/ai/favorites/${encodeURIComponent(messageId)}`, { headers: csrfHeaders })
+    .patch(`/ai/favorites/${encodeURIComponent(id)}`, { title }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const removeFavorite = (id) =>
+  request
+    .delete(`/ai/favorites/${encodeURIComponent(id)}`, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const batchDeleteFavorites = (ids) =>
+  request
+    .post('/ai/favorites/batch-delete', { ids }, { headers: csrfHeaders })
     .then((r) => r.data)
 export const getFeedbacks = () =>
   request.get('/ai/feedback').then((r) => r.data)
@@ -195,8 +205,11 @@ export default {
   renameConversation,
   deleteConversation,
   getFavorites,
-  addFavorite,
+  getFavorite,
+  createFavorite,
+  renameFavorite,
   removeFavorite,
+  batchDeleteFavorites,
   getFeedbacks,
   submitFeedback
 }

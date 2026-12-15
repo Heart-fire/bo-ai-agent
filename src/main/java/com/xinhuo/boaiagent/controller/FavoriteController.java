@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,25 +25,45 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/ai/favorites")
 public class FavoriteController {
-    public record FavoriteRequest(UUID messageId) { }
+    public record CreateRequest(String conversationId, List<UUID> messageIds, String title) { }
+    public record RenameRequest(String title) { }
+    public record BatchDeleteRequest(List<UUID> ids) { }
 
     private final PolicyChatService chatService;
 
     public FavoriteController(PolicyChatService chatService) { this.chatService = chatService; }
 
     @GetMapping
-    public List<PolicyChatRepository.FavoriteView> list(HttpServletRequest request) {
+    public List<PolicyChatRepository.FavoriteSummary> list(HttpServletRequest request) {
         return chatService.listFavorites(userId(request));
     }
 
-    @PostMapping
-    public PolicyChatRepository.FavoriteView add(@RequestBody FavoriteRequest body, HttpServletRequest request) {
-        return chatService.addFavorite(userId(request), body == null ? null : body.messageId());
+    @GetMapping("/{id}")
+    public PolicyChatRepository.FavoriteDetail get(@PathVariable UUID id, HttpServletRequest request) {
+        return chatService.getFavorite(userId(request), id);
     }
 
-    @DeleteMapping("/{messageId}")
-    public Map<String, Object> remove(@PathVariable UUID messageId, HttpServletRequest request) {
-        return Map.of("removed", chatService.removeFavorite(userId(request), messageId));
+    @PostMapping
+    public PolicyChatRepository.FavoriteDetail create(@RequestBody CreateRequest body, HttpServletRequest request) {
+        if (body == null) throw new AuthFailure(400, "INVALID_REQUEST", "缺少收藏内容");
+        return chatService.createFavorite(userId(request), body.conversationId(), body.title(), body.messageIds());
+    }
+
+    @PatchMapping("/{id}")
+    public PolicyChatRepository.FavoriteSummary rename(@PathVariable UUID id, @RequestBody RenameRequest body,
+                                                       HttpServletRequest request) {
+        return chatService.renameFavorite(userId(request), id, body == null ? null : body.title());
+    }
+
+    @DeleteMapping("/{id}")
+    public Map<String, Object> delete(@PathVariable UUID id, HttpServletRequest request) {
+        return Map.of("deleted", chatService.deleteFavorites(userId(request), List.of(id)) > 0);
+    }
+
+    @PostMapping("/batch-delete")
+    public Map<String, Object> batchDelete(@RequestBody BatchDeleteRequest body, HttpServletRequest request) {
+        int deleted = chatService.deleteFavorites(userId(request), body == null ? List.of() : body.ids());
+        return Map.of("deleted", deleted);
     }
 
     private static UUID userId(HttpServletRequest request) {

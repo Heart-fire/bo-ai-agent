@@ -1,7 +1,6 @@
 package com.xinhuo.boaiagent.policy.chat;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.xinhuo.boaiagent.policy.auth.AuthFailure;
 import com.xinhuo.boaiagent.policy.document.CorpusFiles;
 import com.xinhuo.boaiagent.policy.ingestion.IngestTaskRepository.Connections;
@@ -9,16 +8,16 @@ import com.xinhuo.boaiagent.policy.ingestion.IngestTaskRepository.Connections;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** 账号会话历史、收藏与反馈的 PostgreSQL 存储；所有读写都限定 user_id 所有权。 */
+/** 账号会话历史、收藏集（多选消息快照）与反馈的 PostgreSQL 存储；所有读写都限定 user_id 所有权。 */
 public final class PolicyChatRepository {
     private final Connections connections;
     private volatile boolean schemaReady;
@@ -27,8 +26,11 @@ public final class PolicyChatRepository {
     public record MessageView(String id, String role, String mode, String content, JsonNode sources, int ordinal, String createdAt) { }
     public record ConversationDetail(ConversationSummary conversation, List<MessageView> messages) { }
     public record SavedTurn(String conversationId, String title, String userMessageId, String assistantMessageId) { }
-    public record FavoriteView(String id, String messageId, String conversationId, String question, String answer,
-                               JsonNode sources, String createdAt) { }
+    public record FavoriteSummary(String id, String title, String mode, String conversationId, String preview,
+                                  int messageCount, String createdAt) { }
+    public record FavoriteMessage(String id, String messageId, String role, String mode, String content,
+                                  JsonNode sources, int ordinal) { }
+    public record FavoriteDetail(FavoriteSummary summary, List<FavoriteMessage> messages) { }
     public record FeedbackView(String id, String messageId, String conversationId, int rating, String comment,
                                String createdAt, String updatedAt) { }
     public record ChatMessageRow(String role, String content) { }
@@ -47,9 +49,14 @@ public final class PolicyChatRepository {
     }
 
     public void initializeSchema() throws SQLException, IOException {
+        applyMigration(1, "/db/policy-chat/V001__create_chat.sql");
+        applyMigration(2, "/db/policy-chat/V002__favorite_collections.sql");
+    }
+
+    private void applyMigration(int version, String resource) throws SQLException, IOException {
         String script;
-        try (var input = getClass().getResourceAsStream("/db/policy-chat/V001__create_chat.sql")) {
-            if (input == null) throw new IOException("未找到会话迁移脚本");
+        try (var input = getClass().getResourceAsStream(resource)) {
+            if (input == null) throw new IOException("未找到会话迁移脚本：" + resource);
             script = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
         String checksum = CorpusFiles.hash(script.getBytes(StandardCharsets.UTF_8));
@@ -63,18 +70,23 @@ public final class PolicyChatRepository {
                         (version INTEGER PRIMARY KEY, checksum CHAR(64) NOT NULL,
                          applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())
                         """);
-                try (var statement = connection.prepareStatement("SELECT checksum FROM policy_chat.schema_migration WHERE version=1")) {
+                try (var statement = connection.prepareStatement(
+                        "SELECT checksum FROM policy_chat.schema_migration WHERE version=?")) {
+                    statement.setInt(1, version);
                     try (var result = statement.executeQuery()) {
                         if (result.next()) {
-                            if (!checksum.equals(result.getString(1))) throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
+                            if (!checksum.equals(result.getString(1)))
+                                throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
                             connection.commit();
                             return;
                         }
                     }
                 }
                 execute(connection, script);
-                try (var statement = connection.prepareStatement("INSERT INTO policy_chat.schema_migration(version,checksum) VALUES(1,?)")) {
-                    statement.setString(1, checksum);
+                try (var statement = connection.prepareStatement(
+                        "INSERT INTO policy_chat.schema_migration(version,checksum) VALUES(?,?)")) {
+                    statement.setInt(1, version);
+                    statement.setString(2, checksum);
                     statement.executeUpdate();
                 }
                 connection.commit();
@@ -276,109 +288,186 @@ public final class PolicyChatRepository {
         }
     }
 
-    public FavoriteView addFavorite(UUID userId, UUID messageId) {
+    public FavoriteDetail createFavorite(UUID userId, String conversationId, String requestedTitle,
+                                         List<UUID> requestedMessageIds) {
         ensureSchema();
+        if (conversationId == null || conversationId.isBlank() || conversationId.length() > 128)
+            throw new IllegalArgumentException("会话编号无效");
+        if (requestedMessageIds == null || requestedMessageIds.isEmpty())
+            throw new IllegalArgumentException("请至少选择一条消息");
+        LinkedHashSet<UUID> unique = new LinkedHashSet<>();
+        for (UUID id : requestedMessageIds) {
+            if (id == null) throw new IllegalArgumentException("消息编号不能为空");
+            unique.add(id);
+        }
+        if (unique.size() > 100) throw new IllegalArgumentException("单次最多收藏 100 条消息");
         try (Connection connection = connections.open()) {
             connection.setAutoCommit(false);
             try {
-                String conversationId;
-                String answer;
-                String sourcesJson;
-                int ordinal;
+                List<FavoriteMessage> selected = new ArrayList<>();
                 try (var statement = connection.prepareStatement("""
-                        SELECT conversation_id,content,sources,ordinal FROM policy_chat.t_message
-                        WHERE user_id=? AND id=? AND role='ASSISTANT'
-                        """)) {
-                    statement.setObject(1, userId);
-                    statement.setObject(2, messageId);
-                    try (var rs = statement.executeQuery()) {
-                        if (!rs.next()) throw new IllegalArgumentException("回答消息不存在或尚未保存");
-                        conversationId = rs.getString(1);
-                        answer = rs.getString(2);
-                        sourcesJson = rs.getString(3);
-                        ordinal = rs.getInt(4);
-                    }
-                }
-                String question = "";
-                try (var statement = connection.prepareStatement("""
-                        SELECT content FROM policy_chat.t_message WHERE user_id=? AND conversation_id=?
-                        AND ordinal < ? AND role='USER' ORDER BY ordinal DESC LIMIT 1
+                        SELECT id,role,mode,content,sources,ordinal FROM policy_chat.t_message
+                        WHERE user_id=? AND conversation_id=? AND id = ANY (?)
+                        ORDER BY ordinal, id
                         """)) {
                     statement.setObject(1, userId);
                     statement.setString(2, conversationId);
-                    statement.setInt(3, ordinal);
+                    statement.setArray(3, connection.createArrayOf("uuid", unique.toArray()));
                     try (var rs = statement.executeQuery()) {
-                        if (rs.next()) question = rs.getString(1);
+                        while (rs.next()) {
+                            String messageId = rs.getObject("id", UUID.class).toString();
+                            selected.add(new FavoriteMessage(messageId, messageId,
+                                    rs.getString("role"), rs.getString("mode"), rs.getString("content"),
+                                    CorpusFiles.JSON.readTree(rs.getString("sources")),
+                                    selected.size()));
+                        }
                     }
                 }
-                UUID favoriteId;
+                if (selected.size() != unique.size())
+                    throw new IllegalArgumentException("部分所选消息不存在或不属于当前会话");
+                String title = requestedTitle == null ? "" : requestedTitle.trim();
+                if (title.isEmpty()) title = defaultFavoriteTitle(selected);
+                if (title.length() > 100) throw new IllegalArgumentException("收藏标题不能超过 100 字");
+                UUID favoriteId = UUID.randomUUID();
                 try (var statement = connection.prepareStatement("""
-                        INSERT INTO policy_chat.t_favorite(id,user_id,message_id,conversation_id,question,answer,sources)
-                        VALUES(?,?,?,?,?,?,?::jsonb)
-                        ON CONFLICT(user_id,message_id) DO NOTHING
+                        INSERT INTO policy_chat.t_favorite_collection(id,user_id,conversation_id,title,mode)
+                        VALUES(?,?,?,?,?)
                         """)) {
-                    favoriteId = UUID.randomUUID();
                     statement.setObject(1, favoriteId);
                     statement.setObject(2, userId);
-                    statement.setObject(3, messageId);
-                    statement.setString(4, conversationId);
-                    statement.setString(5, question);
-                    statement.setString(6, answer);
-                    statement.setString(7, sourcesJson);
+                    statement.setString(3, conversationId);
+                    statement.setString(4, title);
+                    statement.setString(5, selected.getFirst().mode());
                     statement.executeUpdate();
                 }
-                FavoriteView view;
                 try (var statement = connection.prepareStatement("""
-                        SELECT id,message_id,conversation_id,question,answer,sources,created_at
-                        FROM policy_chat.t_favorite WHERE user_id=? AND message_id=?
+                        INSERT INTO policy_chat.t_favorite_item(id,favorite_id,user_id,message_id,role,mode,content,sources,ordinal)
+                        VALUES(?,?,?,?,?,?,?,?::jsonb,?)
                         """)) {
-                    statement.setObject(1, userId);
-                    statement.setObject(2, messageId);
-                    try (var rs = statement.executeQuery()) {
-                        rs.next();
-                        view = favoriteView(rs);
+                    for (int i = 0; i < selected.size(); i++) {
+                        FavoriteMessage item = selected.get(i);
+                        statement.setObject(1, UUID.randomUUID());
+                        statement.setObject(2, favoriteId);
+                        statement.setObject(3, userId);
+                        statement.setObject(4, UUID.fromString(item.messageId()));
+                        statement.setString(5, item.role());
+                        statement.setString(6, item.mode());
+                        statement.setString(7, item.content());
+                        statement.setString(8, item.sources() == null ? "[]" : item.sources().toString());
+                        statement.setInt(9, i);
+                        statement.executeUpdate();
                     }
                 }
                 connection.commit();
-                return view;
+                return findFavoriteDetail(userId, favoriteId)
+                        .orElseThrow(() -> new IllegalStateException("收藏创建后读取失败"));
             } catch (SQLException | RuntimeException e) {
                 connection.rollback();
                 throw e;
+            } catch (IOException e) {
+                connection.rollback();
+                throw new IllegalStateException("收藏来源数据读取失败", e);
             }
         } catch (SQLException e) {
             throw storageError(e);
-        } catch (IOException e) {
-            throw new IllegalStateException("收藏来源数据读取失败", e);
         }
     }
 
-    public List<FavoriteView> listFavorites(UUID userId) {
+    public List<FavoriteSummary> listFavoriteSummaries(UUID userId) {
         ensureSchema();
         try (Connection connection = connections.open();
              var statement = connection.prepareStatement("""
-                     SELECT id,message_id,conversation_id,question,answer,sources,created_at
-                     FROM policy_chat.t_favorite WHERE user_id=? ORDER BY created_at DESC, id LIMIT 200
+                     SELECT c.id,c.title,c.mode,c.conversation_id,c.created_at,
+                            COALESCE((SELECT LEFT(BTRIM(i.content), 160) FROM policy_chat.t_favorite_item i
+                                      WHERE i.favorite_id=c.id ORDER BY i.ordinal LIMIT 1), '') AS preview,
+                            (SELECT COUNT(*) FROM policy_chat.t_favorite_item i WHERE i.favorite_id=c.id) AS message_count
+                     FROM policy_chat.t_favorite_collection c
+                     WHERE c.user_id=? ORDER BY c.created_at DESC, c.id LIMIT 200
                      """)) {
             statement.setObject(1, userId);
-            List<FavoriteView> result = new ArrayList<>();
+            List<FavoriteSummary> result = new ArrayList<>();
             try (var rs = statement.executeQuery()) {
-                while (rs.next()) result.add(favoriteView(rs));
+                while (rs.next()) result.add(favoriteSummary(rs));
             }
             return result;
         } catch (SQLException e) {
             throw storageError(e);
-        } catch (IOException e) {
-            throw new IllegalStateException("收藏来源数据读取失败", e);
         }
     }
 
-    public boolean removeFavorite(UUID userId, UUID messageId) {
+    public Optional<FavoriteDetail> findFavoriteDetail(UUID userId, UUID favoriteId) {
         ensureSchema();
+        try (Connection connection = connections.open()) {
+            FavoriteSummary summary = null;
+            try (var statement = connection.prepareStatement("""
+                    SELECT c.id,c.title,c.mode,c.conversation_id,c.created_at,
+                           COALESCE((SELECT LEFT(BTRIM(i.content), 160) FROM policy_chat.t_favorite_item i
+                                     WHERE i.favorite_id=c.id ORDER BY i.ordinal LIMIT 1), '') AS preview,
+                           (SELECT COUNT(*) FROM policy_chat.t_favorite_item i WHERE i.favorite_id=c.id) AS message_count
+                    FROM policy_chat.t_favorite_collection c WHERE c.user_id=? AND c.id=?
+                    """)) {
+                statement.setObject(1, userId);
+                statement.setObject(2, favoriteId);
+                try (var rs = statement.executeQuery()) {
+                    if (rs.next()) summary = favoriteSummary(rs);
+                }
+            }
+            if (summary == null) return Optional.empty();
+            List<FavoriteMessage> messages = new ArrayList<>();
+            try (var statement = connection.prepareStatement("""
+                    SELECT id,message_id,role,mode,content,sources,ordinal
+                    FROM policy_chat.t_favorite_item WHERE favorite_id=? AND user_id=? ORDER BY ordinal, id
+                    """)) {
+                statement.setObject(1, favoriteId);
+                statement.setObject(2, userId);
+                try (var rs = statement.executeQuery()) {
+                    while (rs.next()) {
+                        UUID messageId = rs.getObject("message_id", UUID.class);
+                        messages.add(new FavoriteMessage(
+                                rs.getObject("id", UUID.class).toString(),
+                                messageId == null ? null : messageId.toString(),
+                                rs.getString("role"), rs.getString("mode"), rs.getString("content"),
+                                CorpusFiles.JSON.readTree(rs.getString("sources")),
+                                rs.getInt("ordinal")));
+                    }
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("收藏来源数据读取失败", e);
+            }
+            return Optional.of(new FavoriteDetail(summary, List.copyOf(messages)));
+        } catch (SQLException e) {
+            throw storageError(e);
+        }
+    }
+
+    public Optional<FavoriteSummary> renameFavorite(UUID userId, UUID favoriteId, String title) {
+        ensureSchema();
+        String clean = title == null ? "" : title.trim();
+        if (clean.isEmpty() || clean.length() > 100) throw new IllegalArgumentException("收藏标题需为 1-100 个字符");
         try (Connection connection = connections.open();
-             var statement = connection.prepareStatement("DELETE FROM policy_chat.t_favorite WHERE user_id=? AND message_id=?")) {
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_chat.t_favorite_collection SET title=?, updated_at=clock_timestamp() WHERE user_id=? AND id=?")) {
+            statement.setString(1, clean);
+            statement.setObject(2, userId);
+            statement.setObject(3, favoriteId);
+            if (statement.executeUpdate() == 0) return Optional.empty();
+        } catch (SQLException e) {
+            throw storageError(e);
+        }
+        return findFavoriteDetail(userId, favoriteId).map(FavoriteDetail::summary);
+    }
+
+    public int deleteFavorites(UUID userId, List<UUID> favoriteIds) {
+        ensureSchema();
+        if (favoriteIds == null || favoriteIds.isEmpty()) return 0;
+        Object[] ids = favoriteIds.stream().filter(Objects::nonNull).distinct().toArray();
+        if (ids.length == 0) return 0;
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "DELETE FROM policy_chat.t_favorite_collection WHERE user_id=? AND id = ANY (?)")) {
             statement.setObject(1, userId);
-            statement.setObject(2, messageId);
-            return statement.executeUpdate() > 0;
+            statement.setArray(2, connection.createArrayOf("uuid", ids));
+            return statement.executeUpdate();
         } catch (SQLException e) {
             throw storageError(e);
         }
@@ -463,11 +552,26 @@ public final class PolicyChatRepository {
                 instant(rs, "created_at"), instant(rs, "updated_at"));
     }
 
-    private static FavoriteView favoriteView(ResultSet rs) throws SQLException, IOException {
-        return new FavoriteView(rs.getObject("id", UUID.class).toString(),
-                rs.getObject("message_id", UUID.class).toString(),
-                rs.getString("conversation_id"), rs.getString("question"), rs.getString("answer"),
-                CorpusFiles.JSON.readTree(rs.getString("sources")), instant(rs, "created_at"));
+    private static FavoriteSummary favoriteSummary(ResultSet rs) throws SQLException {
+        String preview = rs.getString("preview");
+        preview = preview == null ? "" : preview.replaceAll("\\s+", " ").trim();
+        return new FavoriteSummary(rs.getObject("id", UUID.class).toString(), rs.getString("title"),
+                rs.getString("mode"), rs.getString("conversation_id"), preview,
+                rs.getInt("message_count"), instant(rs, "created_at"));
+    }
+
+    private static String defaultFavoriteTitle(List<FavoriteMessage> messages) {
+        String title = "";
+        for (FavoriteMessage message : messages) {
+            if ("USER".equals(message.role()) && message.content() != null && !message.content().isBlank()) {
+                title = message.content();
+                break;
+            }
+        }
+        if (title.isBlank() && !messages.isEmpty()) title = messages.getFirst().content();
+        title = title == null ? "" : title.replaceAll("\\s+", " ").trim();
+        if (title.isEmpty()) title = "收藏对话";
+        return title.length() > 40 ? title.substring(0, 40) : title;
     }
 
     private static FeedbackView feedbackView(ResultSet rs) throws SQLException {

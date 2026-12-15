@@ -45,18 +45,27 @@ public final class PolicyChatService {
             throw new AuthFailure(404, "NOT_FOUND", "会话不存在");
     }
 
-    public PolicyChatRepository.FavoriteView addFavorite(UUID userId, UUID messageId) {
-        if (messageId == null) throw new AuthFailure(400, "INVALID_REQUEST", "缺少回答消息编号");
-        return repository.addFavorite(userId, messageId);
+    public PolicyChatRepository.FavoriteDetail createFavorite(UUID userId, String conversationId, String title,
+                                                               List<UUID> messageIds) {
+        return repository.createFavorite(userId, conversationId, title, messageIds);
     }
 
-    public List<PolicyChatRepository.FavoriteView> listFavorites(UUID userId) {
-        return repository.listFavorites(userId);
+    public List<PolicyChatRepository.FavoriteSummary> listFavorites(UUID userId) {
+        return repository.listFavoriteSummaries(userId);
     }
 
-    public boolean removeFavorite(UUID userId, UUID messageId) {
-        if (messageId == null) throw new AuthFailure(400, "INVALID_REQUEST", "缺少回答消息编号");
-        return repository.removeFavorite(userId, messageId);
+    public PolicyChatRepository.FavoriteDetail getFavorite(UUID userId, UUID favoriteId) {
+        return repository.findFavoriteDetail(userId, favoriteId)
+                .orElseThrow(() -> new AuthFailure(404, "NOT_FOUND", "收藏不存在"));
+    }
+
+    public PolicyChatRepository.FavoriteSummary renameFavorite(UUID userId, UUID favoriteId, String title) {
+        return repository.renameFavorite(userId, favoriteId, title).orElseThrow(
+                () -> new AuthFailure(404, "NOT_FOUND", "收藏不存在"));
+    }
+
+    public int deleteFavorites(UUID userId, List<UUID> favoriteIds) {
+        return repository.deleteFavorites(userId, favoriteIds);
     }
 
     public PolicyChatRepository.FeedbackView submitFeedback(UUID userId, UUID messageId, Integer rating, String comment) {
