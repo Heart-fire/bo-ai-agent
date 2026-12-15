@@ -1,62 +1,116 @@
-# 北京政策问答与研究 Agent
+# 政策通 · 北京政策问答与写作助手
 
-基于 Java 21、Spring Boot、Spring AI 和 Vue 3，面向北京就业补贴、社保和企业开办的政策问答与查证。首页直接提问，回答带可点击引用、原文追溯和官方链接。游客使用临时会话；已实现账号注册/登录/退出，登录后可使用深度分析。
+基于 Java 21、Spring Boot 3、Spring AI、PostgreSQL + pgvector、Redis、MinIO 和 Vue 3 的政策问答与公文写作应用。
 
-## 先看文档
+## 功能特性
 
-| 文档 | 用途 |
+- **快速回答**：游客可用，基于已入库政策资料检索（pgvector 向量 + 关键词 RRF + 条款补充），回答附 `[E#]` 引用，可打开原文面板查看摘录、官方链接与追溯信息；无证据时不调用模型。
+- **深度思考**：登录后使用，基于同一知识库做条件、材料与风险分析；不调用联网搜索或通用工具循环，避免不可控输出。
+- **公文写作**：工具栏「写作」技能与文种选择（通用公文、通知、请示、报告、函、会议纪要、讲话稿），按公文规范起草，事实仅来自用户素材，缺失项标注【待补】。
+- **账号与会话安全**：PBKDF2 密码哈希、登录/注册 Redis Lua 限流、认证审计、CSRF 确认头、Spring Session Redis 分布式会话、路径登录拦截与游客/账号记忆隔离。
+- **模型路由**：配置驱动模型清单（通义千问系列 + DeepSeek），支持每请求模型切换，不修改共享默认配置。
+- **数据链路**：政策网页与附件限速采集、内容哈希原件写入 MinIO、清单校验、HTML 结构化解析、版本/片段/向量发布指针事务；PDF/OCR 持久解析为后续规划。
+- **运维基础**：Redis 互斥/并发名额/租约的运行控制、SSE 超时取消、traceId 日志与 Redis 运行指标、固定评测基线脚本。
+
+## 技术栈
+
+| 层 | 技术 |
 | --- | --- |
-| [启动流程](docs/policy-agent/启动流程.md) | 本机 PG/Redis/后端/前端/CLI 的启动、测试与常见问题 |
-| [数据存储与表结构](docs/policy-agent/数据存储与表结构.md) | 数据库表字段字典、向量库、Redis 键、文件/MinIO 存储链路 |
-| [变更记录](docs/policy-agent/变更记录.md) | 按日期记录代码、表结构、配置与文档变更 |
-| [系统架构图](docs/policy-agent/系统架构图.md) | 当前组件关系、存储分工和目标数据架构 |
-| [主流程图](docs/policy-agent/主流程图.md) | 完整执行顺序、颜色状态和真实代码映射 |
-| [功能清单与开发顺序](docs/policy-agent/功能清单与开发顺序.md) | 已有能力、尚缺功能和下一轮代码任务 |
-| [准备任务闭环](docs/policy-agent/准备任务闭环.md) | 清单生成、追问、显式确认、保存查询和材料进度 |
-| [验证记录](docs/policy-agent/验证记录.md) | 测试命令、结果与验证边界 |
-| [数据采集与入库](docs/policy-agent/数据采集与入库.md) | 采集计划、JSONL与原件格式、七张表、事务和运行步骤 |
-| [OCR与文档解析](docs/policy-agent/OCR与文档解析选型.md) | MinerU方案、接口适配和真实联调缺口 |
-| [远程MCP接入](docs/policy-agent/远程MCP接入.md) | 可选客户端、本地模块移除及远程工具边界 |
+| 后端 | Java 21、Spring Boot 3、Spring AI、Spring Session Redis |
+| 存储 | PostgreSQL 16 + pgvector、Redis 7、MinIO |
+| 前端 | Vue 3、Vite、Axios、marked、DOMPurify |
+| 测试 | JUnit 5、Mockito、Node Test Runner |
 
-每次代码和功能更新，一并核对架构、流程、功能清单及验证记录。
+## 本地启动
 
-## 当前实现
+### 1. 启动依赖服务
 
-- **问答主链**：原始问题与检索重写分离，返回证据编号与来源，无证据时停止生成。默认统一使用 PostgreSQL + pgvector 持久检索（旧内存向量库仅在显式 `policy.retrieval.store=memory` 时启用），已用真实政策资料验证向量化、问答和浏览器引用跳转。见 [首条真实政策验证](docs/policy-agent/首条真实政策验证.md)。
-- **政策研究**：按需加载业务Skill，再解锁少量执行工具；正常回答、步骤上限、错误和取消分开处理，报告按需生成。
-- **Redis运行控制**：同会话互斥、共享并发名额、租约续期和短期运行状态；数据库保存业务及持久任务事实。
-- **历史准备模块**：保留后端草稿、确认与任务接口，前端入口已撤下。普通问答直接回答政策条件和材料。
-- **采集验收**：清单、原件和附件完整性检查；数据库保存验收任务、重试与结果。
-- **HTML入库**：指定官方详情页采集原件／附件／清单，保存快照、版本和结构片段；固定模型空间、向量完整性校验后原子发布，返回证据版本与原件哈希。
-- **PDF解析适配**：已实现MinerU申请上传、上传和状态查询，并有模拟验证；真实解析效果及结果入库尚待完成。
-- **MCP扩展**：本地图片搜索子项目已移出工程；远程客户端通过可选构建启用，当前没有绑定远程服务。
-
-模型按请求参数选择现有DashScope或DeepSeek，不是自动故障切换。智谱用于现有搜索适配，不作为已接通的对话路由。输入检查为可配置能力，不据此承诺所有内容安全或答案正确。
-
-## 本机开发
-
-PostgreSQL 16＋pgvector 0.8.1、Redis 7.4.2、MinIO 使用独立配置（采集原件/附件/清单默认写入 MinIO）：
-
-```powershell
+```bash
 docker compose -f compose.policy-local.yml up -d
 ```
 
-Java和Vue在本机运行。模型与搜索凭据使用本机环境，`local,policy-local`组合使用本机数据源配置；还需准备会话表，完整应用首次启动及外部服务联调按验证记录进行。旧docker-compose.yml保留，不等同于当前开发环境一键完整部署。
+包含 PostgreSQL（`127.0.0.1:55432`）、Redis（`127.0.0.1:56379`）、MinIO（`127.0.0.1:9000`，控制台 `9001`）。
 
-核心测试：
+### 2. 配置环境变量
 
-```powershell
-$env:POLICY_INGEST_TEST_DB = 'true'
-$env:POLICY_REDIS_TEST = 'true'
-.\mvnw.cmd -Ppolicy-checks test
+在项目根目录创建 `.env`（不要提交到 Git），参考需要：
+
+```text
+DASHSCOPE_API_KEY=...
+DEEPSEEK_API_KEY=...
 ```
 
-数据库测试仅使用独立测试库。当前测试与前端构建记录见文档，不能替代真实政策语料和模型效果评测。
+可选账号安全配置：`POLICY_AUTH_REGISTER_ENABLED`、`POLICY_AUTH_LOGIN_MAX_FAILURES`、`POLICY_AUTH_LOCK_MINUTES`、`POLICY_AUTH_REGISTER_MAX_PER_HOUR`。
 
-## 下一步
+### 3. 启动后端
 
-HTML→PG问答和引用原文面板已有最小实现，当前优先政策适用性、多轮追问和固定评测，数据扩量暂缓。PDF、地域时效、账号与原会话授权、记忆一致性、持久研究恢复仍待完善；多Agent、远程MCP和MQ按需要增加。
+Git Bash 示例：
 
-## 当前页面与账号
+```bash
+cd bo-ai-agent
+export JAVA_HOME=/e/JDK21   # Windows 本机路径按实际调整
+set -a; . ./.env; set +a
+./mvnw -q -Dmaven.test.skip=true spring-boot:run \
+  -Dspring-boot.run.profiles=local,policy-local
+```
 
-打开首页即可问答，`/policy-chat`与`/research-agent`统一跳转首页。游客对话只在当前页面临时保留，刷新清空；后端短期记忆空闲30分钟后不可读。右上角可注册/登录账号，登录后可使用深度分析（`local,policy-local,policy-corpus` 启动）。收藏、反馈、政策匹配、账号历史与组织多租户仍待开发。
+后端地址：`http://127.0.0.1:8123/api`。
+
+### 4. 启动前端
+
+```bash
+cd bo-ai-agent-frontend
+npm install
+npx vite --host 0.0.0.0 --port 5173 --strictPort
+```
+
+打开 `http://127.0.0.1:5173/`。
+
+## 测试
+
+```bash
+# 后端核心测试（可选启用真实测试库/Redis/MinIO 集成）
+cd bo-ai-agent
+export JAVA_HOME=/e/JDK21
+./mvnw -q -Ppolicy-checks test
+
+# 前端测试与构建
+cd bo-ai-agent-frontend
+node --test src/api/*.test.js src/utils/*.test.js
+npm run build
+
+# 固定评测基线（需后端运行）
+cd ..
+node scripts/policy-eval.mjs --model deepseek-flash
+```
+
+## 项目结构
+
+```text
+src/main/java/com/xinhuo/boaiagent/
+  app/             PolicyApp 三模式 Skill 路由与流式回答
+  controller/      PolicyController / AuthController / ObservabilityController
+  config/          模型注册表、写作类型、访问拦截、CORS
+  policy/
+    auth/          账号、密码哈希、限流、审计、会话过滤
+    conversation/  对话记忆与归属隔离
+    document/      对象存储（MinIO/本地）、资料库访问
+    ingestion/     采集、清单校验、导入与 CLI
+    parsing/       HTML 解析与 MinerU 适配
+    retrieval/     证据检索与混合召回
+    runtime/       Redis 运行控制与 SSE 协调
+    observability/ 运行指标记录
+bo-ai-agent-frontend/  Vue 3 前端（首页问答、引用面板、写作模式）
+src/main/resources/
+  skills/         内置 Prompt Skill（问答/分析/公文写作）
+  db/             PostgreSQL 迁移脚本
+eval/             固定评测题集
+scripts/          评测脚本
+```
+
+## 说明与边界
+
+- 历史办事准备模块保留后端接口与数据，前端入口已撤下。
+- 登录会话与运行指标依赖 Redis；本地生成文件与日志在 `tmp/`（已忽略）。
+- 模型效果、OCR 解析与多租户权限仍在持续完善，不承诺生产级 SLA。
+- 第三方公文写作行业包不随仓库分发；如需商用请自行确认相应许可。
