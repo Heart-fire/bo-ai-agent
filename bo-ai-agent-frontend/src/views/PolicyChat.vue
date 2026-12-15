@@ -942,14 +942,6 @@
                 <option value="FEMALE">女</option>
               </select>
             </label>
-            <div class="profile-row readonly">
-              <span class="profile-label">用户名</span>
-              <span>{{ authUser?.username }}</span>
-            </div>
-            <div class="profile-row readonly">
-              <span class="profile-label">注册时间</span>
-              <span>{{ formatDateTime(authUser?.createdAt) }}</span>
-            </div>
             <p v-if="profileError" class="login-error" role="alert">
               {{ profileError }}
             </p>
@@ -962,55 +954,6 @@
             >
               {{ profileSaving ? '保存中…' : '保存修改' }}
             </button>
-          </div>
-          <div class="profile-password">
-            <h2>修改密码</h2>
-            <div class="profile-form">
-              <label class="profile-row">
-                <span class="profile-label">当前密码</span>
-                <input
-                  v-model="passwordForm.currentPassword"
-                  type="password"
-                  autocomplete="current-password"
-                  maxlength="128"
-                  placeholder="输入当前密码"
-                />
-              </label>
-              <label class="profile-row">
-                <span class="profile-label">新密码</span>
-                <input
-                  v-model="passwordForm.newPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  placeholder="6-128 位新密码"
-                />
-              </label>
-              <label class="profile-row">
-                <span class="profile-label">确认新密码</span>
-                <input
-                  v-model="passwordForm.confirmPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  maxlength="128"
-                  placeholder="再次输入新密码"
-                />
-              </label>
-              <p v-if="passwordError" class="login-error" role="alert">
-                {{ passwordError }}
-              </p>
-              <p v-if="passwordNotice" class="profile-notice">
-                {{ passwordNotice }}
-              </p>
-              <button
-                type="button"
-                class="profile-save"
-                :disabled="passwordSaving"
-                @click="savePassword"
-              >
-                {{ passwordSaving ? '提交中…' : '修改密码' }}
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1199,7 +1142,6 @@ import {
   apiUrl,
   getProfile,
   updateProfile,
-  changePassword,
   uploadAvatar,
   loginAccount,
   registerAccount,
@@ -1947,10 +1889,6 @@ const profileNotice = ref('')
 const profileSaving = ref(false)
 const avatarUploading = ref(false)
 const avatarInputRef = ref(null)
-const passwordForm = ref({ currentPassword: '', newPassword: '', confirmPassword: '' })
-const passwordError = ref('')
-const passwordNotice = ref('')
-const passwordSaving = ref(false)
 const loginFeature = ref('')
 const loginMode = ref('login')
 const loginForm = ref({ username: '', password: '' })
@@ -1985,19 +1923,6 @@ function onAvatarError(event) {
   if (event?.target) event.target.src = '/logo.svg'
 }
 
-function formatDateTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
 async function loadCurrentUser() {
   try {
     const data = await getCurrentUser()
@@ -2015,9 +1940,6 @@ function openProfileFromMenu() {
   profileView.value = true
   profileError.value = ''
   profileNotice.value = ''
-  passwordError.value = ''
-  passwordNotice.value = ''
-  passwordForm.value = { currentPassword: '', newPassword: '', confirmPassword: '' }
   profileForm.value = {
     displayName: displayNameOf(authUser.value),
     gender: authUser.value?.gender || 'UNKNOWN'
@@ -2052,8 +1974,6 @@ function closeProfile() {
   profileView.value = false
   profileError.value = ''
   profileNotice.value = ''
-  passwordError.value = ''
-  passwordNotice.value = ''
 }
 
 async function saveProfile() {
@@ -2122,36 +2042,6 @@ async function onAvatarSelected(event) {
       error?.response?.data?.message || '头像上传失败，请稍后重试。'
   } finally {
     avatarUploading.value = false
-  }
-}
-
-async function savePassword() {
-  if (passwordSaving.value) return
-  passwordError.value = ''
-  passwordNotice.value = ''
-  const { currentPassword, newPassword, confirmPassword } = passwordForm.value
-  if (!currentPassword || !newPassword) {
-    passwordError.value = '请填写当前密码和新密码'
-    return
-  }
-  if (newPassword !== confirmPassword) {
-    passwordError.value = '两次输入的新密码不一致'
-    return
-  }
-  if (newPassword.length < 6 || newPassword.length > 128) {
-    passwordError.value = '新密码长度需为 6-128 位'
-    return
-  }
-  passwordSaving.value = true
-  try {
-    await changePassword(currentPassword, newPassword)
-    passwordForm.value = { currentPassword: '', newPassword: '', confirmPassword: '' }
-    passwordNotice.value = '密码修改成功'
-  } catch (error) {
-    passwordError.value =
-      error?.response?.data?.message || '密码修改失败，请稍后重试。'
-  } finally {
-    passwordSaving.value = false
   }
 }
 
@@ -4648,10 +4538,14 @@ onBeforeUnmount(() => {
 .profile-content {
   flex: 1;
   overflow-y: auto;
+  scrollbar-width: none;
   padding: 4px 24px 48px;
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
+}
+.profile-content::-webkit-scrollbar {
+  display: none;
 }
 .profile-title {
   margin: 0 0 20px;
@@ -4757,17 +4651,6 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 12px;
   color: #16a34a;
-}
-.profile-password {
-  margin-top: 30px;
-  padding-top: 22px;
-  border-top: 1px solid #eef2f7;
-}
-.profile-password h2 {
-  margin: 0 0 12px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #1e293b;
 }
 @media (max-width: 760px) {
   .profile-content {
