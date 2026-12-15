@@ -87,10 +87,86 @@
         </p>
       </nav>
       <footer class="sidebar-footer">
-        <RouterLink to="/docs"
-          ><span aria-hidden="true">▤</span> 使用说明</RouterLink
-        >
-        <p>{{ authUser ? '账号历史已同步保存' : '临时对话，刷新页面后清空' }}</p>
+        <div ref="accountAreaRef" class="account-area">
+          <div
+            v-if="accountMenuOpen && authUser"
+            class="account-menu"
+            role="menu"
+            aria-label="账号菜单"
+          >
+            <button type="button" role="menuitem" @click="openProfileFromMenu">
+              <span aria-hidden="true">◯</span> 个人中心
+            </button>
+            <button type="button" role="menuitem" @click="openFavoritesFromMenu">
+              <span aria-hidden="true">☆</span> 我的收藏
+            </button>
+            <button
+              v-if="authUser.role === 'ADMIN'"
+              type="button"
+              role="menuitem"
+              @click="openAdmin"
+            >
+              <span aria-hidden="true">⚙</span> 管理后台
+            </button>
+            <RouterLink to="/docs" role="menuitem">
+              <span aria-hidden="true">▤</span> 使用说明
+            </RouterLink>
+            <div class="account-menu-divider"></div>
+            <button
+              type="button"
+              role="menuitem"
+              class="danger"
+              @click="logout"
+            >
+              <span aria-hidden="true">⎋</span> 退出登录
+            </button>
+          </div>
+          <button
+            v-if="authUser"
+            type="button"
+            class="account-card"
+            aria-haspopup="menu"
+            :aria-expanded="accountMenuOpen"
+            @click.stop="accountMenuOpen = !accountMenuOpen"
+          >
+            <img
+              class="account-avatar"
+              :src="avatarSrc(authUser)"
+              alt=""
+              @error="onAvatarError"
+            />
+            <span class="account-info">
+              <strong>{{ displayNameOf(authUser) }}</strong>
+              <small
+                >{{ authUser.role === 'ADMIN' ? '管理员 · ' : ''
+                }}{{ authUser.username }}</small
+              >
+            </span>
+            <span class="account-chevron" aria-hidden="true">{{
+              accountMenuOpen ? '⌄' : '⌃'
+            }}</span>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="account-card guest"
+            @click="requireLogin('账号登录')"
+          >
+            <span class="account-avatar guest-avatar" aria-hidden="true">
+              <img src="/logo.svg" alt="" />
+            </span>
+            <span class="account-info">
+              <strong>登录 / 注册</strong>
+              <small>保存历史对话与收藏</small>
+            </span>
+            <span class="account-chevron" aria-hidden="true">›</span>
+          </button>
+          <p class="account-note">
+            {{
+              authUser ? '账号数据已同步保存' : '临时对话，刷新页面后清空'
+            }}
+          </p>
+        </div>
       </footer>
     </aside>
     <main class="chat-workspace" :class="{ 'welcome-mode': !hasConversation }">
@@ -121,15 +197,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <RouterLink class="home-link" to="/docs">使用说明</RouterLink
-          ><template v-if="authUser"
-            ><span class="account-name" :title="authUser.username">{{
-              authUser.username
-            }}</span
-            ><button class="logout-button" @click="logout">退出</button></template
-          ><button v-else class="login-button" @click="requireLogin('账号登录')">
-            登录
-          </button>
+          <RouterLink class="home-link" to="/docs">使用说明</RouterLink>
         </div>
       </header>
       <div
@@ -820,6 +888,132 @@
           </div>
         </template>
       </div>
+      <div v-if="profileView" class="favorites-page profile-page">
+        <div class="favorite-detail-top">
+          <button
+            type="button"
+            class="favorite-back"
+            aria-label="返回对话"
+            @click="closeProfile"
+          >
+            ←
+          </button>
+        </div>
+        <div class="profile-content">
+          <h1 class="profile-title">个人资料</h1>
+          <div class="profile-avatar-wrap">
+            <img
+              class="profile-avatar"
+              :src="avatarSrc(authUser)"
+              alt="头像"
+              @error="onAvatarError"
+            />
+            <button
+              type="button"
+              class="profile-avatar-btn"
+              :disabled="avatarUploading"
+              @click="triggerAvatarUpload"
+            >
+              {{ avatarUploading ? '上传中…' : '更换头像' }}
+            </button>
+            <input
+              ref="avatarInputRef"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="profile-file-input"
+              @change="onAvatarSelected"
+            />
+            <p class="profile-avatar-hint">支持 JPG / PNG / WebP，不超过 2MB</p>
+          </div>
+          <div class="profile-form">
+            <label class="profile-row">
+              <span class="profile-label">名称</span>
+              <input
+                v-model.trim="profileForm.displayName"
+                maxlength="20"
+                placeholder="输入显示名称"
+              />
+            </label>
+            <label class="profile-row">
+              <span class="profile-label">性别</span>
+              <select v-model="profileForm.gender">
+                <option value="UNKNOWN">保密</option>
+                <option value="MALE">男</option>
+                <option value="FEMALE">女</option>
+              </select>
+            </label>
+            <div class="profile-row readonly">
+              <span class="profile-label">用户名</span>
+              <span>{{ authUser?.username }}</span>
+            </div>
+            <div class="profile-row readonly">
+              <span class="profile-label">注册时间</span>
+              <span>{{ formatDateTime(authUser?.createdAt) }}</span>
+            </div>
+            <p v-if="profileError" class="login-error" role="alert">
+              {{ profileError }}
+            </p>
+            <p v-if="profileNotice" class="profile-notice">{{ profileNotice }}</p>
+            <button
+              type="button"
+              class="profile-save"
+              :disabled="profileSaving"
+              @click="saveProfile"
+            >
+              {{ profileSaving ? '保存中…' : '保存修改' }}
+            </button>
+          </div>
+          <div class="profile-password">
+            <h2>修改密码</h2>
+            <div class="profile-form">
+              <label class="profile-row">
+                <span class="profile-label">当前密码</span>
+                <input
+                  v-model="passwordForm.currentPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  placeholder="输入当前密码"
+                />
+              </label>
+              <label class="profile-row">
+                <span class="profile-label">新密码</span>
+                <input
+                  v-model="passwordForm.newPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="6-128 位新密码"
+                />
+              </label>
+              <label class="profile-row">
+                <span class="profile-label">确认新密码</span>
+                <input
+                  v-model="passwordForm.confirmPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="再次输入新密码"
+                />
+              </label>
+              <p v-if="passwordError" class="login-error" role="alert">
+                {{ passwordError }}
+              </p>
+              <p v-if="passwordNotice" class="profile-notice">
+                {{ passwordNotice }}
+              </p>
+              <button
+                type="button"
+                class="profile-save"
+                :disabled="passwordSaving"
+                @click="savePassword"
+              >
+                {{ passwordSaving ? '提交中…' : '修改密码' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
     <Teleport to="body"
       ><div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
@@ -1002,6 +1196,11 @@ import {
   batchDeleteFavorites,
   getFeedbacks,
   submitFeedback,
+  apiUrl,
+  getProfile,
+  updateProfile,
+  changePassword,
+  uploadAvatar,
   loginAccount,
   registerAccount,
   logoutAccount
@@ -1261,6 +1460,8 @@ function rememberTemporarySession() {
 async function selectSession(session) {
   stopGenerate()
   favoritesView.value = ''
+  profileView.value = false
+  accountMenuOpen.value = false
   activeFavorite.value = null
   exitSelectionMode()
   if (authUser.value) {
@@ -1487,6 +1688,7 @@ function openFavorites() {
     return
   }
   exitSelectionMode()
+  profileView.value = false
   favoritesView.value = 'list'
   favoritesFilter.value = 'all'
   favoritesManageMode.value = false
@@ -1736,6 +1938,19 @@ function answerSources(message) {
 }
 
 const authUser = ref(null)
+const accountMenuOpen = ref(false)
+const accountAreaRef = ref(null)
+const profileView = ref(false)
+const profileForm = ref({ displayName: '', gender: 'UNKNOWN' })
+const profileError = ref('')
+const profileNotice = ref('')
+const profileSaving = ref(false)
+const avatarUploading = ref(false)
+const avatarInputRef = ref(null)
+const passwordForm = ref({ currentPassword: '', newPassword: '', confirmPassword: '' })
+const passwordError = ref('')
+const passwordNotice = ref('')
+const passwordSaving = ref(false)
 const loginFeature = ref('')
 const loginMode = ref('login')
 const loginForm = ref({ username: '', password: '' })
@@ -1746,15 +1961,208 @@ const loginDialog = ref(null)
 let loginTrigger = null
 const showLoginForm = computed(() => !authUser.value)
 
+function toAuthUser(data) {
+  return {
+    id: data.id,
+    username: data.username,
+    displayName: data.displayName || data.username,
+    gender: data.gender || 'UNKNOWN',
+    avatarUrl: data.avatarUrl || null,
+    role: data.role || 'USER',
+    createdAt: data.createdAt || null
+  }
+}
+
+function displayNameOf(user) {
+  return user?.displayName || user?.username || '用户'
+}
+
+function avatarSrc(user) {
+  return user?.avatarUrl ? apiUrl(user.avatarUrl) : '/logo.svg'
+}
+
+function onAvatarError(event) {
+  if (event?.target) event.target.src = '/logo.svg'
+}
+
+function formatDateTime(value) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
 async function loadCurrentUser() {
   try {
     const data = await getCurrentUser()
-    authUser.value = data?.authenticated
-      ? { id: data.id, username: data.username }
-      : null
+    authUser.value = data?.authenticated ? toAuthUser(data) : null
   } catch {
     authUser.value = null
   }
+}
+
+function openProfileFromMenu() {
+  accountMenuOpen.value = false
+  favoritesView.value = ''
+  activeFavorite.value = null
+  exitSelectionMode()
+  profileView.value = true
+  profileError.value = ''
+  profileNotice.value = ''
+  passwordError.value = ''
+  passwordNotice.value = ''
+  passwordForm.value = { currentPassword: '', newPassword: '', confirmPassword: '' }
+  profileForm.value = {
+    displayName: displayNameOf(authUser.value),
+    gender: authUser.value?.gender || 'UNKNOWN'
+  }
+  loadProfile()
+}
+
+async function loadProfile() {
+  try {
+    const profile = await getProfile()
+    if (authUser.value) {
+      authUser.value = {
+        ...authUser.value,
+        displayName: profile.displayName || profile.username,
+        gender: profile.gender || 'UNKNOWN',
+        avatarUrl: profile.avatarUrl || null,
+        role: profile.role || 'USER',
+        createdAt: profile.createdAt || authUser.value.createdAt
+      }
+    }
+    profileForm.value = {
+      displayName: profile.displayName || profile.username,
+      gender: profile.gender || 'UNKNOWN'
+    }
+  } catch (error) {
+    profileError.value =
+      error?.response?.data?.message || '加载个人资料失败，请稍后重试。'
+  }
+}
+
+function closeProfile() {
+  profileView.value = false
+  profileError.value = ''
+  profileNotice.value = ''
+  passwordError.value = ''
+  passwordNotice.value = ''
+}
+
+async function saveProfile() {
+  if (profileSaving.value) return
+  profileError.value = ''
+  profileNotice.value = ''
+  const name = profileForm.value.displayName.trim()
+  if (!name) {
+    profileError.value = '请输入名称'
+    return
+  }
+  profileSaving.value = true
+  try {
+    const profile = await updateProfile({
+      displayName: name,
+      gender: profileForm.value.gender
+    })
+    if (authUser.value) {
+      authUser.value = {
+        ...authUser.value,
+        displayName: profile.displayName,
+        gender: profile.gender,
+        avatarUrl: profile.avatarUrl || authUser.value.avatarUrl
+      }
+    }
+    profileNotice.value = '已保存'
+  } catch (error) {
+    profileError.value =
+      error?.response?.data?.message || '保存失败，请稍后重试。'
+  } finally {
+    profileSaving.value = false
+  }
+}
+
+function triggerAvatarUpload() {
+  if (!avatarUploading.value) avatarInputRef.value?.click()
+}
+
+async function onAvatarSelected(event) {
+  const file = event.target?.files?.[0]
+  if (event.target) event.target.value = ''
+  if (!file) return
+  profileError.value = ''
+  profileNotice.value = ''
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    profileError.value = '仅支持 JPG、PNG、WebP 图片'
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    profileError.value = '头像不能超过 2MB'
+    return
+  }
+  avatarUploading.value = true
+  try {
+    const profile = await uploadAvatar(file)
+    if (authUser.value) {
+      authUser.value = {
+        ...authUser.value,
+        avatarUrl: profile.avatarUrl || null,
+        displayName: profile.displayName || authUser.value.displayName
+      }
+    }
+    profileNotice.value = '头像已更新'
+  } catch (error) {
+    profileError.value =
+      error?.response?.data?.message || '头像上传失败，请稍后重试。'
+  } finally {
+    avatarUploading.value = false
+  }
+}
+
+async function savePassword() {
+  if (passwordSaving.value) return
+  passwordError.value = ''
+  passwordNotice.value = ''
+  const { currentPassword, newPassword, confirmPassword } = passwordForm.value
+  if (!currentPassword || !newPassword) {
+    passwordError.value = '请填写当前密码和新密码'
+    return
+  }
+  if (newPassword !== confirmPassword) {
+    passwordError.value = '两次输入的新密码不一致'
+    return
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    passwordError.value = '新密码长度需为 6-128 位'
+    return
+  }
+  passwordSaving.value = true
+  try {
+    await changePassword(currentPassword, newPassword)
+    passwordForm.value = { currentPassword: '', newPassword: '', confirmPassword: '' }
+    passwordNotice.value = '密码修改成功'
+  } catch (error) {
+    passwordError.value =
+      error?.response?.data?.message || '密码修改失败，请稍后重试。'
+  } finally {
+    passwordSaving.value = false
+  }
+}
+
+function openFavoritesFromMenu() {
+  accountMenuOpen.value = false
+  openFavorites()
+}
+
+function openAdmin() {
+  accountMenuOpen.value = false
+  window.open('/admin', '_blank', 'noopener')
 }
 
 function selectMode(mode) {
@@ -1904,7 +2312,7 @@ async function submitAuth() {
       loginMode.value === 'register'
         ? await registerAccount(username, password)
         : await loginAccount(username, password)
-    authUser.value = { id: data.id, username: data.username }
+    authUser.value = toAuthUser(data)
     const pending = loginFeature.value
     loginFeature.value = ''
     loginForm.value = { username: '', password: '' }
@@ -1930,6 +2338,8 @@ async function logout() {
     /* 网络异常也清理本地登录态，游客问答仍可用。 */
   }
   authUser.value = null
+  accountMenuOpen.value = false
+  profileView.value = false
   syncAccountData()
   if (selectedMode.value === 'research') selectedMode.value = 'qa'
   handleNewChat()
@@ -2205,6 +2615,8 @@ const copyMessage = async (msg, index) => {
 const handleNewChat = () => {
   stopGenerate()
   favoritesView.value = ''
+  profileView.value = false
+  accountMenuOpen.value = false
   activeFavorite.value = null
   exitSelectionMode()
   rememberTemporarySession()
@@ -2233,6 +2645,9 @@ function handleDocumentClick(event) {
   if (modeMenuOpen.value && !modePickerRef.value?.contains(event.target)) {
     modeMenuOpen.value = false
     modelSubmenuOpen.value = false
+  }
+  if (accountMenuOpen.value && !accountAreaRef.value?.contains(event.target)) {
+    accountMenuOpen.value = false
   }
 }
 
@@ -4116,5 +4531,254 @@ onBeforeUnmount(() => {
 .markdown-body :deep(.evidence-citation:hover) {
   background: #dbe7ff;
   color: #2563eb;
+}
+
+.account-area {
+  position: relative;
+}
+.account-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: #f5f7fa;
+  border: 1px solid transparent !important;
+  text-align: left;
+  color: #1e293b;
+  transition: background 0.15s, border-color 0.15s;
+}
+.account-card:hover {
+  background: #eef4ff;
+  border-color: #c7d7f5 !important;
+}
+.account-avatar {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #e5e9f1;
+  background: #eaf1ff;
+}
+.guest-avatar {
+  display: grid;
+  place-items: center;
+}
+.guest-avatar img {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.account-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.account-info strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.account-info small {
+  font-size: 10px;
+  color: #94a3b8;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.account-chevron {
+  flex-shrink: 0;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.account-note {
+  margin: 8px 0 0;
+  padding: 0 4px;
+  font-size: 10px;
+  color: #94a3b8;
+}
+.account-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 45;
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid #e5e9f1;
+  background: #fff;
+  box-shadow: 0 12px 30px #0f172a1a;
+}
+.account-menu button,
+.account-menu a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: none;
+}
+.account-menu button:hover,
+.account-menu a:hover {
+  background: #f8fafc;
+  color: #2563eb;
+}
+.account-menu button.danger {
+  color: #dc2626;
+}
+.account-menu-divider {
+  height: 1px;
+  background: #eef2f7;
+  margin: 5px 0;
+}
+.profile-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 24px 48px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.profile-title {
+  margin: 0 0 20px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.profile-avatar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+.profile-avatar {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #e5e9f1;
+  background: #eaf1ff;
+  box-shadow: 0 6px 18px #2563eb18;
+}
+.profile-avatar-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #eaf1ff;
+  color: #2563eb;
+  font-size: 12px;
+}
+.profile-avatar-btn:hover:not(:disabled) {
+  background: #dfe9ff;
+}
+.profile-avatar-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.profile-file-input {
+  display: none;
+}
+.profile-avatar-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+.profile-form {
+  display: grid;
+  gap: 12px;
+}
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  min-height: 48px;
+  border: 1px solid #e5e9f1;
+  border-radius: 10px;
+  background: #f5f7fa;
+}
+.profile-label {
+  width: 76px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.profile-row input,
+.profile-row select {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+  color: #1e293b;
+  font-family: inherit;
+}
+.profile-row select {
+  cursor: pointer;
+}
+.profile-row.readonly > span:last-child {
+  font-size: 13px;
+  color: #475569;
+}
+.profile-save {
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.profile-save:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.profile-save:disabled {
+  background: #cbd5e1;
+  cursor: default;
+}
+.profile-notice {
+  margin: 0;
+  font-size: 12px;
+  color: #16a34a;
+}
+.profile-password {
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid #eef2f7;
+}
+.profile-password h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+}
+@media (max-width: 760px) {
+  .profile-content {
+    padding: 4px 18px 36px;
+  }
+  .profile-row {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .profile-label {
+    width: 68px;
+  }
 }
 </style>

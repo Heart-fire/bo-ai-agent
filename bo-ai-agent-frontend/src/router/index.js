@@ -38,6 +38,15 @@ const routes = [
       title: '关于 - 政策通',
       description: '了解政策通：AI 驱动的政策咨询平台，让每个人都能读懂政策'
     }
+  },
+  {
+    path: '/admin',
+    name: 'Admin',
+    component: () => import('../views/Admin.vue'),
+    meta: {
+      title: '管理后台 - 政策通',
+      description: '政策通数据资源与存储管理后台（仅管理员）'
+    }
   }
 ]
 

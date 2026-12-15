@@ -29,10 +29,17 @@ public class AuthController {
 
     public record Credentials(String username, String password) { }
 
-    public record SessionView(boolean authenticated, String id, String username) {
-        static SessionView anonymous() { return new SessionView(false, null, null); }
+    public record SessionView(boolean authenticated, String id, String username, String displayName,
+                              String gender, String avatarUrl, String role, String createdAt) {
+        static SessionView anonymous() { return new SessionView(false, null, null, null, null, null, null, null); }
         static SessionView of(AuthService.PublicUser user) {
-            return new SessionView(true, user.id().toString(), user.username());
+            String displayName = user.displayName() == null || user.displayName().isBlank()
+                    ? user.username() : user.displayName();
+            String avatarUrl = user.avatarKey() == null || user.avatarKey().isBlank()
+                    ? null : "/ai/profile/avatar?v=" + Integer.toUnsignedString(user.avatarKey().hashCode());
+            return new SessionView(true, user.id().toString(), user.username(), displayName,
+                    user.gender() == null ? "UNKNOWN" : user.gender(), avatarUrl,
+                    user.role() == null ? "USER" : user.role(), user.createdAt());
         }
     }
 
@@ -53,7 +60,7 @@ public class AuthController {
     public SessionView me(HttpServletRequest request) {
         Principal principal = request.getUserPrincipal();
         if (principal instanceof AuthPrincipal auth) {
-            return new SessionView(true, auth.id(), auth.username());
+            return authService.findById(auth.id()).map(SessionView::of).orElse(SessionView.anonymous());
         }
         return SessionView.anonymous();
     }
@@ -133,7 +140,8 @@ public class AuthController {
         var session = request.getSession(true);
         // 防会话固定：登录成功后更换会话编号。
         request.changeSessionId();
-        session.setAttribute(AuthPrincipal.SESSION_KEY, new AuthPrincipal(user.id().toString(), user.username()));
+        session.setAttribute(AuthPrincipal.SESSION_KEY,
+                new AuthPrincipal(user.id().toString(), user.username(), user.role() == null ? "USER" : user.role()));
         session.setMaxInactiveInterval(SESSION_SECONDS);
     }
 

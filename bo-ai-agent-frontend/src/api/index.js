@@ -188,6 +188,34 @@ export const submitFeedback = (messageId, rating, comment) =>
     .post('/ai/feedback', { messageId, rating, comment }, { headers: csrfHeaders })
     .then((r) => r.data)
 
+// 基于当前 API 基地址拼接后端资源地址（头像、管理后台对象下载等）
+export const apiUrl = (path) => {
+  if (!path) return ''
+  if (/^https?:\/\//i.test(path)) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+// 个人资料与头像
+export const getProfile = () =>
+  request.get('/ai/profile').then((r) => r.data)
+export const updateProfile = (payload) =>
+  request.patch('/ai/profile', payload, { headers: csrfHeaders }).then((r) => r.data)
+export const changePassword = (currentPassword, newPassword) =>
+  request
+    .post('/ai/profile/password', { currentPassword, newPassword }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const uploadAvatar = (file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request
+    .post('/ai/profile/avatar', form, { headers: csrfHeaders })
+    .then((r) => r.data)
+}
+
+// 管理后台（仅管理员）
+export const getAdminOverview = () =>
+  request.get('/ai/admin/overview').then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -211,5 +239,11 @@ export default {
   removeFavorite,
   batchDeleteFavorites,
   getFeedbacks,
-  submitFeedback
+  submitFeedback,
+  apiUrl,
+  getProfile,
+  updateProfile,
+  changePassword,
+  uploadAvatar,
+  getAdminOverview
 }

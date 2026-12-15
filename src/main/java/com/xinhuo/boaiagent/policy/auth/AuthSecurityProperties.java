@@ -11,4 +11,14 @@ public class AuthSecurityProperties {
     private int loginMaxFailures = 5;
     private int lockMinutes = 15;
     private int registerMaxPerHour = 10;
+    /** 注册时授予管理员角色的用户名白名单（逗号分隔，默认空） */
+    private String adminUsernames = "";
+
+    public java.util.Set<String> adminUsernameSet() {
+        if (adminUsernames == null || adminUsernames.isBlank()) return java.util.Set.of();
+        return java.util.Arrays.stream(adminUsernames.split(","))
+                .map(String::trim).filter(s -> !s.isBlank())
+                .map(s -> s.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+    }
 }

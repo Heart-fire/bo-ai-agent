@@ -16,8 +16,8 @@ public class AuthConfiguration {
 
     @Bean PasswordHasher passwordHasher() { return new PasswordHasher(); }
 
-    @Bean AuthService authService(AuthStore store, PasswordHasher hasher) {
-        return new AuthService(store, hasher);
+    @Bean AuthService authService(AuthStore store, PasswordHasher hasher, AuthSecurityProperties properties) {
+        return new AuthService(store, hasher, properties.adminUsernameSet());
     }
 
     @Bean LoginRateLimiter loginRateLimiter(StringRedisTemplate redis, AuthSecurityProperties properties) {

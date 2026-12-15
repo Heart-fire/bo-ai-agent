@@ -40,6 +40,8 @@ public final class AuthSessionFilter extends OncePerRequestFilter {
         public String getRemoteUser() { return principal.getName(); }
 
         @Override
-        public boolean isUserInRole(String role) { return "USER".equals(role); }
+        public boolean isUserInRole(String role) {
+            return role != null && role.equalsIgnoreCase(principal.role());
+        }
     }
 }
