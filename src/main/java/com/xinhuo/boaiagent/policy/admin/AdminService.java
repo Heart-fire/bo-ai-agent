@@ -428,13 +428,46 @@ public class AdminService {
 
     private List<Map<String, Object>> captures() {
         List<Map<String, Object>> result = new ArrayList<>();
+        Map<String, Map<String, Object>> realAttachments = new LinkedHashMap<>();
         try {
             jdbc.query("""
-                    SELECT source_id, batch_id, url, observed_at, dataset_root, manifest_entry, status, error_message
+                    SELECT a.id, v.origin_capture_id, a.attachment_url, a.status, a.parser_recipe, a.mime_type,
+                           a.version_id, a.document_id, a.error_message, a.metadata::text AS metadata,
+                           a.updated_at, a.raw_sha256
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_policy_version v ON v.id = a.parent_version_id
+                    ORDER BY a.updated_at DESC
+                    """, rs -> {
+                Map<String, Object> info = new LinkedHashMap<>();
+                info.put("attachmentId", rs.getObject("id", UUID.class).toString());
+                info.put("status", rs.getString("status"));
+                info.put("parserRecipe", nonNull(rs.getString("parser_recipe")));
+                info.put("mimeType", nonNull(rs.getString("mime_type")));
+                UUID versionId = rs.getObject("version_id", UUID.class);
+                info.put("versionId", versionId == null ? null : versionId.toString());
+                UUID documentId = rs.getObject("document_id", UUID.class);
+                info.put("documentId", documentId == null ? null : documentId.toString());
+                info.put("errorMessage", nonNull(rs.getString("error_message")));
+                info.put("rawSha256", rs.getString("raw_sha256"));
+                Timestamp updated = rs.getTimestamp("updated_at");
+                info.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                String metadata = rs.getString("metadata");
+                info.put("metadata", metadata);
+                realAttachments.putIfAbsent(rs.getObject("origin_capture_id", UUID.class) + "|"
+                        + rs.getString("attachment_url"), info);
+            });
+        } catch (RuntimeException ignored) {
+            // 旧库未迁移 V002 时保持只展示清单状态。
+        }
+        try {
+            jdbc.query("""
+                    SELECT id, source_id, batch_id, url, observed_at, dataset_root, manifest_entry, status, error_message
                     FROM policy_corpus.t_source_capture ORDER BY observed_at DESC
                     """, rs -> {
                 Map<String, Object> row = new LinkedHashMap<>();
                 String datasetRoot = rs.getString("dataset_root");
+                UUID captureId = rs.getObject("id", UUID.class);
+                String datasetRootForLinks = datasetRoot;
                 row.put("sourceId", rs.getString("source_id"));
                 row.put("batchId", rs.getString("batch_id"));
                 row.put("pageUrl", rs.getString("url"));
@@ -461,18 +494,38 @@ public class AdminService {
                     List<Map<String, Object>> attachments = new ArrayList<>();
                     for (JsonNode link : entry.path("links")) {
                         String linkPath = link.path("raw_path").asText("");
+                        String linkUrl = link.path("url").asText("");
                         boolean linkAvailable = available(datasetRoot, linkPath);
                         Map<String, Object> item = new LinkedHashMap<>();
-                        item.put("url", link.path("url").asText(""));
+                        item.put("url", linkUrl);
                         item.put("contentType", link.path("content_type").asText(""));
                         item.put("downloadStatus", link.path("download_status").asText(""));
                         item.put("parseStatus", link.path("parse_status").asText(""));
+                        item.put("parseSource", "manifest");
                         item.put("anchorText", link.path("anchor_text").asText(""));
                         item.put("key", linkPath);
                         item.put("size", link.path("raw_bytes").asLong(0));
                         item.put("available", linkAvailable);
                         item.put("downloadUrl", linkAvailable ? "/ai/admin/objects?key=" + encode(linkPath) : null);
                         if (!linkAvailable && !linkPath.isBlank()) item.put("missingReason", "本地路径未迁移或文件缺失");
+                        Map<String, Object> real = captureId == null ? null : realAttachments.get(captureId + "|" + linkUrl);
+                        if (real != null) {
+                            item.put("parseStatus", real.get("status"));
+                            item.put("parseSource", "attachment");
+                            item.put("attachmentId", real.get("attachmentId"));
+                            item.put("parserRecipe", real.get("parserRecipe"));
+                            item.put("mimeType", real.get("mimeType"));
+                            item.put("versionId", real.get("versionId"));
+                            item.put("documentId", real.get("documentId"));
+                            item.put("errorMessage", real.get("errorMessage"));
+                            item.put("updatedAt", real.get("updatedAt"));
+                            String metadataJson = (String) real.get("metadata");
+                            String markdownKey = metadataString(metadataJson, "markdownKey");
+                            if (markdownKey != null && !markdownKey.isBlank() && available(datasetRootForLinks, markdownKey)) {
+                                item.put("markdownKey", markdownKey);
+                                item.put("markdownUrl", "/ai/admin/objects?key=" + encode(markdownKey));
+                            }
+                        }
                         attachments.add(item);
                     }
                     row.put("attachments", attachments);
@@ -486,6 +539,20 @@ public class AdminService {
             return List.of();
         }
         return result;
+    }
+
+    private static String nonNull(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String metadataString(String metadataJson, String field) {
+        if (metadataJson == null || metadataJson.isBlank()) return null;
+        try {
+            JsonNode node = CorpusFiles.JSON.readTree(metadataJson).path(field);
+            return node.isTextual() ? node.asText() : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private boolean available(String datasetRoot, String key) {

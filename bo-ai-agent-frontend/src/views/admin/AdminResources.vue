@@ -92,7 +92,15 @@
                 {{ attachment.contentType || '未知类型' }} ·
                 {{ formatBytes(attachment.size || 0) }} · 下载{{
                   attachment.downloadStatus || '未知'
-                }} · 解析{{ attachment.parseStatus || '待定' }}
+                }} ·
+                <span
+                  class="ad-badge"
+                  :class="parseBadgeClass(attachment.parseStatus)"
+                  >解析 {{ attachment.parseStatus || '待定' }}</span
+                >
+                <template v-if="attachment.parserRecipe">
+                  · 配方 {{ attachment.parserRecipe }}
+                </template>
               </span>
               <a
                 class="ad-inline-link"
@@ -101,6 +109,13 @@
                 rel="noopener noreferrer"
                 >{{ attachment.url }} ↗</a
               >
+              <p
+                v-if="attachment.errorMessage"
+                class="ad-warning"
+                style="margin: 4px 0 0"
+              >
+                {{ attachment.errorMessage }}
+              </p>
             </div>
             <div class="ad-resource-actions">
               <template v-if="attachment.available">
@@ -112,7 +127,12 @@
                 >
                 <a :href="downloadUrl(attachment.downloadUrl)">下载</a>
               </template>
-              <span v-else class="ad-warning">{{
+              <a
+                v-if="attachment.markdownUrl"
+                :href="downloadUrl(attachment.markdownUrl)"
+                >解析 Markdown</a
+              >
+              <span v-else-if="!attachment.available" class="ad-warning">{{
                 attachment.missingReason || '未保存原件'
               }}</span>
             </div>
@@ -150,6 +170,14 @@ function formatBytes(bytes) {
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${(value / 1024 / 1024).toFixed(2)} MB`
+}
+
+function parseBadgeClass(status) {
+  if (status === 'INDEXED') return 'green'
+  if (status === 'PARSED') return 'purple'
+  if (status === 'NEEDS_EXTERNAL_PARSE') return 'amber'
+  if (status === 'REJECTED' || status === 'FAILED') return 'red'
+  return 'slate'
 }
 
 function formatDate(value) {
