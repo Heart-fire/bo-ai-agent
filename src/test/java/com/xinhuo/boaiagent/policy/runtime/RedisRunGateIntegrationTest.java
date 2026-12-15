@@ -122,7 +122,7 @@ class RedisRunGateIntegrationTest {
             var registry = org.mockito.Mockito.mock(com.xinhuo.boaiagent.config.ChatModelRegistry.class);
             org.mockito.Mockito.when(registry.resolve(org.mockito.ArgumentMatchers.isNull())).thenReturn(
                     new com.xinhuo.boaiagent.config.ChatModelRegistry.Resolved("deepseek-flash", model, null));
-            var controller = new com.xinhuo.boaiagent.controller.PolicyController(app, coordinator, registry, org.mockito.Mockito.mock(com.xinhuo.boaiagent.config.WritingTypeCatalog.class), provider);
+            var controller = new com.xinhuo.boaiagent.controller.PolicyController(app, coordinator, registry, org.mockito.Mockito.mock(com.xinhuo.boaiagent.config.WritingTypeCatalog.class), org.mockito.Mockito.mock(com.xinhuo.boaiagent.policy.chat.PolicyChatService.class), provider);
             var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
             var initial = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/ai/policy_app/chat/sse").param("message", "question").param("chatId", "mvc-chat"))

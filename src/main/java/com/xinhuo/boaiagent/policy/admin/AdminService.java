@@ -1,0 +1,627 @@
+package com.xinhuo.boaiagent.policy.admin;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.xinhuo.boaiagent.policy.auth.AuthFailure;
+import com.xinhuo.boaiagent.policy.document.CorpusFiles;
+import com.xinhuo.boaiagent.policy.document.ObjectStore;
+import com.xinhuo.boaiagent.policy.observability.RunMetricsRecorder;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** 管理后台数据资源查询：只读统计、知识库文档、采集快照与附件、MinIO 对象读取。 */
+@Service
+public class AdminService {
+    public record ObjectRead(byte[] bytes, String contentType, String filename, boolean inline) { }
+
+    private final JdbcTemplate jdbc;
+    private final ObjectStore corpusStore;
+    private final RunMetricsRecorder runMetrics;
+    private final String endpoint;
+    private final String consoleUrl;
+    private final String bucket;
+    private final String corpusPrefix;
+
+    public AdminService(JdbcTemplate jdbc, @Qualifier("corpusObjectStore") ObjectStore corpusStore,
+                        RunMetricsRecorder runMetrics,
+                        @Value("${policy.storage.minio-endpoint:http://127.0.0.1:9000}") String endpoint,
+                        @Value("${policy.storage.minio-console-url:http://127.0.0.1:9001}") String consoleUrl,
+                        @Value("${policy.storage.minio-bucket:policy-corpus}") String bucket,
+                        @Value("${policy.storage.minio-corpus-prefix:corpus}") String corpusPrefix) {
+        this.jdbc = jdbc;
+        this.corpusStore = corpusStore;
+        this.runMetrics = runMetrics;
+        this.endpoint = endpoint;
+        this.consoleUrl = consoleUrl;
+        this.bucket = bucket;
+        this.corpusPrefix = corpusPrefix;
+    }
+
+    public Map<String, Object> overview() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("stats", stats());
+        result.put("storage", storageInfo());
+        result.put("documents", documents());
+        result.put("captures", captures());
+        return result;
+    }
+
+    /** 概览页：核心统计 + 近 N 天会话/消息趋势 + 反馈好评率 + Redis 累计运行指标。 */
+    public Map<String, Object> dashboard(int days) {
+        int window = days == 30 ? 30 : 7;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("days", window);
+        result.put("stats", stats());
+        result.put("trends", trends(window));
+        result.put("feedback", feedbackSummary());
+        result.put("runs", runsSummary());
+        return result;
+    }
+
+    private List<Map<String, Object>> trends(int days) {
+        LocalDate start = LocalDate.now().minusDays(days - 1L);
+        Timestamp from = Timestamp.from(start.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        Map<LocalDate, Long> conversations = dailyCounts(
+                "SELECT created_at::date AS d, count(*) AS c FROM policy_chat.t_conversation WHERE created_at >= ? GROUP BY created_at::date",
+                from, "c");
+        Map<LocalDate, long[]> messageStats = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT created_at::date AS d, count(*) AS messages, count(DISTINCT user_id) AS active_users
+                    FROM policy_chat.t_message WHERE created_at >= ? GROUP BY created_at::date
+                    """, rs -> {
+                messageStats.put(rs.getDate("d").toLocalDate(),
+                        new long[]{rs.getLong("messages"), rs.getLong("active_users")});
+            }, from);
+        } catch (RuntimeException ignored) { }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (LocalDate date = start; !date.isAfter(LocalDate.now()); date = date.plusDays(1)) {
+            long[] ms = messageStats.getOrDefault(date, new long[]{0, 0});
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", date.toString());
+            row.put("conversations", conversations.getOrDefault(date, 0L));
+            row.put("messages", ms[0]);
+            row.put("activeUsers", ms[1]);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Map<LocalDate, Long> dailyCounts(String sql, Timestamp from, String countColumn) {
+        Map<LocalDate, Long> out = new LinkedHashMap<>();
+        try {
+            jdbc.query(sql, rs -> {
+                out.put(rs.getDate("d").toLocalDate(), rs.getLong(countColumn));
+            }, from);
+        } catch (RuntimeException ignored) { }
+        return out;
+    }
+
+    private Map<String, Object> feedbackSummary() {
+        long up = 0;
+        long down = 0;
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT rating, count(*) AS c FROM policy_chat.t_feedback GROUP BY rating");
+            for (Map<String, Object> row : rows) {
+                long c = row.get("c") == null ? 0 : ((Number) row.get("c")).longValue();
+                int rating = row.get("rating") == null ? 0 : ((Number) row.get("rating")).intValue();
+                if (rating > 0) up += c;
+                else if (rating < 0) down += c;
+            }
+        } catch (RuntimeException ignored) { }
+        long total = up + down;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", total);
+        out.put("up", up);
+        out.put("down", down);
+        out.put("positiveRate", total > 0 ? round1(up * 100.0 / total) : null);
+        return out;
+    }
+
+    private Map<String, Object> runsSummary() {
+        Map<String, Object> raw = new LinkedHashMap<>();
+        try { raw.putAll(runMetrics.stats()); }
+        catch (RuntimeException ignored) { }
+        Map<String, Object> out = new LinkedHashMap<>();
+        long total = number(raw.get("runs:total"));
+        long completed = number(raw.get("runs:status:COMPLETED"));
+        long durationSum = number(raw.get("duration:sum_ms"));
+        out.put("total", total);
+        out.put("completed", completed);
+        out.put("failed", number(raw.get("runs:status:FAILED")));
+        out.put("cancelled", number(raw.get("runs:status:CANCELLED")));
+        out.put("rejected", number(raw.get("runs:rejected")));
+        out.put("successRate", total > 0 ? round1(completed * 100.0 / total) : null);
+        out.put("durationSumMs", durationSum);
+        out.put("avgDurationMs", total > 0 ? Math.round(durationSum / (double) total) : null);
+        out.put("outputChars", number(raw.get("chars:output:sum")));
+        out.put("statuses", namedCounts(raw, "runs:status:"));
+        out.put("models", namedCounts(raw, "models:"));
+        out.put("modes", namedCounts(raw, "modes:"));
+        out.put("writingTypes", namedCounts(raw, "writing-types:"));
+        out.put("endpoints", namedCounts(raw, "endpoints:"));
+        out.put("rejects", namedCounts(raw, "rejects:"));
+        Object collectedAt = raw.get("collectedAt");
+        out.put("collectedAt", collectedAt == null ? null : collectedAt.toString());
+        out.put("scopeNote", "Redis 累计计数（未按天重置，重启 Redis 后清零）");
+        return out;
+    }
+
+    private List<Map<String, Object>> namedCounts(Map<String, Object> raw, String prefix) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map.Entry<String, Object> entry : raw.entrySet()) {
+            String key = entry.getKey();
+            if (!key.startsWith(prefix)) continue;
+            String name = key.substring(prefix.length());
+            if (name.isBlank()) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", name.replace('_', '/'));
+            row.put("count", number(entry.getValue()));
+            rows.add(row);
+        }
+        rows.sort(Comparator.comparingLong((Map<String, Object> r) -> (Long) r.get("count")).reversed());
+        if (rows.size() > 20) return new ArrayList<>(rows.subList(0, 20));
+        return rows;
+    }
+
+    private static long number(Object value) {
+        if (value == null) return 0;
+        if (value instanceof Number n) return n.longValue();
+        try { return Long.parseLong(value.toString().trim()); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    private static double round1(double value) {
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    /** 文档片段钻取：按版本 ID 返回文档元信息与片段列表。 */
+    public Map<String, Object> documentChunks(String versionIdRaw) {
+        UUID versionId;
+        try { versionId = UUID.fromString(versionIdRaw); }
+        catch (RuntimeException e) { throw new AuthFailure(400, "INVALID_REQUEST", "文档标识无效"); }
+        List<Map<String, Object>> docs = jdbc.query("""
+                SELECT v.id, v.title, v.parser_recipe, v.created_at, d.source_id,
+                       COALESCE(s.manifest_entry->>'final_url', s.url) AS url
+                FROM policy_corpus.t_policy_version v
+                JOIN policy_corpus.t_policy_document d ON d.id=v.document_id
+                LEFT JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
+                WHERE v.id=?
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("versionId", rs.getObject("id", UUID.class).toString());
+            row.put("title", rs.getString("title"));
+            row.put("sourceId", rs.getString("source_id"));
+            row.put("parserRecipe", rs.getString("parser_recipe"));
+            row.put("url", rs.getString("url"));
+            Timestamp created = rs.getTimestamp("created_at");
+            row.put("createdAt", created == null ? null : created.toInstant().toString());
+            return row;
+        }, versionId);
+        if (docs.isEmpty()) throw new AuthFailure(404, "DOCUMENT_NOT_FOUND", "文档不存在");
+        List<Map<String, Object>> chunks = jdbc.query("""
+                SELECT id, ordinal, block_id, kind, location, text
+                FROM policy_corpus.t_policy_chunk
+                WHERE version_id=? ORDER BY ordinal LIMIT 1000
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", rs.getObject("id", UUID.class).toString());
+            row.put("ordinal", rs.getInt("ordinal"));
+            row.put("blockId", rs.getString("block_id"));
+            row.put("kind", rs.getString("kind"));
+            row.put("location", rs.getString("location"));
+            row.put("text", rs.getString("text"));
+            return row;
+        }, versionId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("document", docs.get(0));
+        result.put("chunks", chunks);
+        return result;
+    }
+
+    /** 用户列表（只读，不返回密码哈希）。 */
+    public List<Map<String, Object>> users() {
+        try {
+            return jdbc.query("""
+                    SELECT u.username, u.display_name, u.gender, u.role, u.created_at, u.updated_at,
+                           (SELECT count(*) FROM policy_chat.t_conversation c WHERE c.user_id=u.id) AS conversations,
+                           (SELECT count(*) FROM policy_chat.t_message m WHERE m.user_id=u.id) AS messages,
+                           (SELECT count(*) FROM policy_chat.t_favorite_collection f WHERE f.user_id=u.id) AS favorites,
+                           (SELECT count(*) FROM policy_chat.t_feedback fb WHERE fb.user_id=u.id) AS feedback
+                    FROM policy_auth.t_user u ORDER BY u.created_at DESC
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("username", rs.getString("username"));
+                row.put("displayName", rs.getString("display_name"));
+                row.put("gender", rs.getString("gender"));
+                row.put("role", rs.getString("role"));
+                row.put("conversations", rs.getLong("conversations"));
+                row.put("messages", rs.getLong("messages"));
+                row.put("favorites", rs.getLong("favorites"));
+                row.put("feedback", rs.getLong("feedback"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                Timestamp updated = rs.getTimestamp("updated_at");
+                row.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                return row;
+            });
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** 认证审计事件（只读，最近 N 条）。 */
+    public List<Map<String, Object>> authEvents(int limit) {
+        int max = Math.max(1, Math.min(limit <= 0 ? 100 : limit, 200));
+        try {
+            return jdbc.query("""
+                    SELECT event_type, username, ip, detail, created_at
+                    FROM policy_auth.t_auth_event ORDER BY created_at DESC LIMIT ?
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("eventType", rs.getString("event_type"));
+                row.put("username", rs.getString("username"));
+                row.put("ip", rs.getString("ip"));
+                row.put("detail", rs.getString("detail"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                return row;
+            }, max);
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** 运行与模型页：Redis 累计运行指标 + 向量模型配置 + 最近入库任务。 */
+    public Map<String, Object> runs() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("runs", runsSummary());
+        List<Map<String, Object>> profiles = new ArrayList<>();
+        try {
+            jdbc.query("""
+                    SELECT id, provider, model, revision, dimensions
+                    FROM policy_corpus.t_embedding_profile ORDER BY id
+                    """, rs -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getString("id"));
+                row.put("provider", rs.getString("provider"));
+                row.put("model", rs.getString("model"));
+                row.put("revision", rs.getString("revision"));
+                row.put("dimensions", rs.getInt("dimensions"));
+                profiles.add(row);
+            });
+        } catch (RuntimeException ignored) { }
+        result.put("embeddingProfiles", profiles);
+        List<Map<String, Object>> tasks = new ArrayList<>();
+        try {
+            jdbc.query("""
+                    SELECT id, task_type, operation_key, status, attempts, max_attempts,
+                           last_error_code, created_at, updated_at
+                    FROM policy_ingestion.t_policy_ingest_task ORDER BY created_at DESC LIMIT 50
+                    """, rs -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getObject("id", UUID.class).toString());
+                row.put("taskType", rs.getString("task_type"));
+                row.put("operationKey", rs.getString("operation_key"));
+                row.put("status", rs.getString("status"));
+                row.put("attempts", rs.getInt("attempts"));
+                row.put("maxAttempts", rs.getInt("max_attempts"));
+                row.put("lastErrorCode", rs.getString("last_error_code"));
+                Timestamp created = rs.getTimestamp("created_at");
+                row.put("createdAt", created == null ? null : created.toInstant().toString());
+                Timestamp updated = rs.getTimestamp("updated_at");
+                row.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                tasks.add(row);
+            });
+        } catch (RuntimeException ignored) { }
+        result.put("ingestTasks", tasks);
+        return result;
+    }
+
+    private Map<String, Object> stats() {
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("documents", count("SELECT count(*) FROM policy_corpus.t_policy_document"));
+        stats.put("versions", count("SELECT count(*) FROM policy_corpus.t_policy_version"));
+        stats.put("chunks", count("SELECT count(*) FROM policy_corpus.t_policy_chunk"));
+        stats.put("embeddings", count("SELECT count(*) FROM policy_corpus.t_policy_embedding"));
+        stats.put("captures", count("SELECT count(*) FROM policy_corpus.t_source_capture"));
+        stats.put("indexedDocuments", count("SELECT count(*) FROM policy_corpus.t_document_index"));
+        stats.put("users", count("SELECT count(*) FROM policy_auth.t_user"));
+        stats.put("authEvents", count("SELECT count(*) FROM policy_auth.t_auth_event"));
+        stats.put("conversations", count("SELECT count(*) FROM policy_chat.t_conversation"));
+        stats.put("messages", count("SELECT count(*) FROM policy_chat.t_message"));
+        stats.put("favoriteCollections", count("SELECT count(*) FROM policy_chat.t_favorite_collection"));
+        stats.put("favoriteItems", count("SELECT count(*) FROM policy_chat.t_favorite_item"));
+        stats.put("feedback", count("SELECT count(*) FROM policy_chat.t_feedback"));
+        stats.put("ingestTasks", count("SELECT count(*) FROM policy_ingestion.t_policy_ingest_task"));
+        return stats;
+    }
+
+    private long count(String sql) {
+        try {
+            Long value = jdbc.queryForObject(sql, Long.class);
+            return value == null ? 0 : value;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    private Map<String, Object> storageInfo() {
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("endpoint", endpoint);
+        info.put("consoleUrl", consoleUrl);
+        info.put("bucket", bucket);
+        info.put("corpusPrefix", corpusPrefix);
+        info.put("objectPrefix", "minio://" + bucket + "/" + corpusPrefix);
+        List<Map<String, Object>> objects = new ArrayList<>();
+        long totalBytes = 0;
+        boolean available = true;
+        String error = null;
+        try {
+            for (ObjectStore.StoredObject item : corpusStore.list("")) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("key", item.key());
+                row.put("size", item.size());
+                row.put("downloadUrl", "/ai/admin/objects?key=" + encode(item.key()));
+                objects.add(row);
+                totalBytes += item.size();
+            }
+        } catch (IOException | RuntimeException e) {
+            available = false;
+            error = "MinIO 不可用或桶不存在";
+        }
+        info.put("available", available);
+        info.put("error", error);
+        info.put("objectCount", objects.size());
+        info.put("totalBytes", totalBytes);
+        info.put("objects", objects);
+        return info;
+    }
+
+    private List<Map<String, Object>> documents() {
+        try {
+            return jdbc.query("""
+                    SELECT v.id AS version_id, v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,
+                           s.status, s.batch_id, s.dataset_root,
+                           COALESCE(s.manifest_entry->>'published_at_raw', '') AS published_at,
+                           (SELECT count(*) FROM policy_corpus.t_policy_chunk c WHERE c.version_id=v.id) AS chunks
+                    FROM policy_corpus.t_document_index i
+                    JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
+                    JOIN policy_corpus.t_policy_document d ON d.id=v.document_id
+                    JOIN policy_corpus.t_source_capture s ON s.id=i.capture_id
+                    ORDER BY d.source_id, v.title
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("versionId", rs.getObject("version_id", UUID.class).toString());
+                row.put("title", rs.getString("title"));
+                row.put("sourceId", rs.getString("source_id"));
+                row.put("url", rs.getString("url"));
+                row.put("status", rs.getString("status"));
+                row.put("publishedAt", rs.getString("published_at"));
+                row.put("chunks", rs.getInt("chunks"));
+                row.put("batchId", rs.getString("batch_id"));
+                row.put("datasetRoot", rs.getString("dataset_root"));
+                return row;
+            });
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private List<Map<String, Object>> captures() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        Map<String, Map<String, Object>> realAttachments = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT a.id, v.origin_capture_id, a.attachment_url, a.status, a.parser_recipe, a.mime_type,
+                           a.version_id, a.document_id, a.error_message, a.metadata::text AS metadata,
+                           a.updated_at, a.raw_sha256
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_policy_version v ON v.id = a.parent_version_id
+                    ORDER BY a.updated_at DESC
+                    """, rs -> {
+                Map<String, Object> info = new LinkedHashMap<>();
+                info.put("attachmentId", rs.getObject("id", UUID.class).toString());
+                info.put("status", rs.getString("status"));
+                info.put("parserRecipe", nonNull(rs.getString("parser_recipe")));
+                info.put("mimeType", nonNull(rs.getString("mime_type")));
+                UUID versionId = rs.getObject("version_id", UUID.class);
+                info.put("versionId", versionId == null ? null : versionId.toString());
+                UUID documentId = rs.getObject("document_id", UUID.class);
+                info.put("documentId", documentId == null ? null : documentId.toString());
+                info.put("errorMessage", nonNull(rs.getString("error_message")));
+                info.put("rawSha256", rs.getString("raw_sha256"));
+                Timestamp updated = rs.getTimestamp("updated_at");
+                info.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                String metadata = rs.getString("metadata");
+                info.put("metadata", metadata);
+                realAttachments.putIfAbsent(rs.getObject("origin_capture_id", UUID.class) + "|"
+                        + rs.getString("attachment_url"), info);
+            });
+        } catch (RuntimeException ignored) {
+            // 旧库未迁移 V002 时保持只展示清单状态。
+        }
+        try {
+            jdbc.query("""
+                    SELECT id, source_id, batch_id, url, observed_at, dataset_root, manifest_entry, status, error_message
+                    FROM policy_corpus.t_source_capture ORDER BY observed_at DESC
+                    """, rs -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                String datasetRoot = rs.getString("dataset_root");
+                UUID captureId = rs.getObject("id", UUID.class);
+                String datasetRootForLinks = datasetRoot;
+                row.put("sourceId", rs.getString("source_id"));
+                row.put("batchId", rs.getString("batch_id"));
+                row.put("pageUrl", rs.getString("url"));
+                row.put("status", rs.getString("status"));
+                row.put("datasetRoot", datasetRoot);
+                row.put("errorMessage", rs.getString("error_message"));
+                java.sql.Timestamp observed = rs.getTimestamp("observed_at");
+                row.put("observedAt", observed == null ? null : observed.toInstant().toString());
+                JsonNode entry = null;
+                try { entry = CorpusFiles.JSON.readTree(rs.getString("manifest_entry")); }
+                catch (Exception ignored) { }
+                row.put("title", entry == null ? "" : entry.path("title_raw").asText(""));
+                if (entry != null) {
+                    Map<String, Object> origin = new LinkedHashMap<>();
+                    String rawPath = entry.path("raw_path").asText("");
+                    boolean originAvailable = available(datasetRoot, rawPath);
+                    origin.put("key", rawPath);
+                    origin.put("contentType", entry.path("content_type").asText(""));
+                    origin.put("size", entry.path("raw_bytes").asLong(0));
+                    origin.put("sha256", entry.path("raw_sha256").asText(""));
+                    origin.put("available", originAvailable);
+                    origin.put("downloadUrl", originAvailable ? "/ai/admin/objects?key=" + encode(rawPath) : null);
+                    row.put("origin", origin);
+                    List<Map<String, Object>> attachments = new ArrayList<>();
+                    for (JsonNode link : entry.path("links")) {
+                        String linkPath = link.path("raw_path").asText("");
+                        String linkUrl = link.path("url").asText("");
+                        boolean linkAvailable = available(datasetRoot, linkPath);
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("url", linkUrl);
+                        item.put("contentType", link.path("content_type").asText(""));
+                        item.put("downloadStatus", link.path("download_status").asText(""));
+                        item.put("parseStatus", link.path("parse_status").asText(""));
+                        item.put("parseSource", "manifest");
+                        item.put("anchorText", link.path("anchor_text").asText(""));
+                        item.put("key", linkPath);
+                        item.put("size", link.path("raw_bytes").asLong(0));
+                        item.put("available", linkAvailable);
+                        item.put("downloadUrl", linkAvailable ? "/ai/admin/objects?key=" + encode(linkPath) : null);
+                        if (!linkAvailable && !linkPath.isBlank()) item.put("missingReason", "本地路径未迁移或文件缺失");
+                        Map<String, Object> real = captureId == null ? null : realAttachments.get(captureId + "|" + linkUrl);
+                        if (real != null) {
+                            item.put("parseStatus", real.get("status"));
+                            item.put("parseSource", "attachment");
+                            item.put("attachmentId", real.get("attachmentId"));
+                            item.put("parserRecipe", real.get("parserRecipe"));
+                            item.put("mimeType", real.get("mimeType"));
+                            item.put("versionId", real.get("versionId"));
+                            item.put("documentId", real.get("documentId"));
+                            item.put("errorMessage", real.get("errorMessage"));
+                            item.put("updatedAt", real.get("updatedAt"));
+                            String metadataJson = (String) real.get("metadata");
+                            String markdownKey = metadataString(metadataJson, "markdownKey");
+                            if (markdownKey != null && !markdownKey.isBlank() && available(datasetRootForLinks, markdownKey)) {
+                                item.put("markdownKey", markdownKey);
+                                item.put("markdownUrl", "/ai/admin/objects?key=" + encode(markdownKey));
+                            }
+                        }
+                        attachments.add(item);
+                    }
+                    row.put("attachments", attachments);
+                } else {
+                    row.put("origin", null);
+                    row.put("attachments", List.of());
+                }
+                result.add(row);
+            });
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return result;
+    }
+
+    private static String nonNull(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String metadataString(String metadataJson, String field) {
+        if (metadataJson == null || metadataJson.isBlank()) return null;
+        try {
+            JsonNode node = CorpusFiles.JSON.readTree(metadataJson).path(field);
+            return node.isTextual() ? node.asText() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean available(String datasetRoot, String key) {
+        if (datasetRoot == null || !datasetRoot.startsWith("minio://") || key == null || key.isBlank()) return false;
+        try { return corpusStore.exists(key); } catch (IOException | RuntimeException e) { return false; }
+    }
+
+    public ObjectRead readObject(String key, boolean download) {
+        String safeKey;
+        try { safeKey = CorpusFiles.normalizeKey(key); }
+        catch (IllegalArgumentException e) { throw new AuthFailure(400, "INVALID_REQUEST", "对象键无效"); }
+        byte[] bytes;
+        try { bytes = corpusStore.get(safeKey); }
+        catch (IOException | RuntimeException e) { throw new AuthFailure(404, "OBJECT_NOT_FOUND", "对象不存在或无法读取"); }
+        ObjectMeta meta = findMeta(safeKey);
+        String contentType = meta.contentType();
+        String filename = meta.filename();
+        boolean html = safeKey.toLowerCase(Locale.ROOT).endsWith(".html");
+        String responseType = html ? "text/plain; charset=utf-8" : contentType;
+        boolean inline = !download && (responseType.startsWith("image/") || html);
+        return new ObjectRead(bytes, responseType, filename, inline);
+    }
+
+    private record ObjectMeta(String contentType, String filename) { }
+
+    private ObjectMeta findMeta(String key) {
+        try {
+            List<ObjectMeta> found = jdbc.query("""
+                    SELECT manifest_entry, url FROM policy_corpus.t_source_capture ORDER BY observed_at DESC
+                    """, (rs, rowNum) -> {
+                String pageUrl = rs.getString("url");
+                JsonNode entry;
+                try { entry = CorpusFiles.JSON.readTree(rs.getString("manifest_entry")); }
+                catch (Exception ignored) { return null; }
+                if (key.equals(entry.path("raw_path").asText(""))) {
+                    return new ObjectMeta(entry.path("content_type").asText("application/octet-stream"),
+                            filenameFromUrl(entry.path("final_url").asText(pageUrl), "document.html"));
+                }
+                for (JsonNode link : entry.path("links")) {
+                    if (key.equals(link.path("raw_path").asText(""))) {
+                        return new ObjectMeta(link.path("content_type").asText("application/octet-stream"),
+                                filenameFromUrl(link.path("url").asText(""), "attachment"));
+                    }
+                }
+                return null;
+            });
+            for (ObjectMeta meta : found) if (meta != null) return meta;
+        } catch (Exception ignored) { }
+        String lower = key.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".html")) return new ObjectMeta("text/plain; charset=utf-8", "document.html");
+        if (lower.endsWith(".png")) return new ObjectMeta("image/png", "image.png");
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return new ObjectMeta("image/jpeg", "image.jpg");
+        if (lower.endsWith(".pdf")) return new ObjectMeta("application/pdf", "document.pdf");
+        if (lower.endsWith(".doc")) return new ObjectMeta("application/msword", "document.doc");
+        if (lower.endsWith(".docx")) return new ObjectMeta("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document.docx");
+        return new ObjectMeta("application/octet-stream", "object.bin");
+    }
+
+    private static String filenameFromUrl(String url, String fallback) {
+        if (url == null || url.isBlank()) return fallback;
+        try {
+            String path = URI.create(url).getPath();
+            String name = path == null || path.isBlank() ? fallback : path.substring(path.lastIndexOf('/') + 1);
+            name = URLDecoder.decode(name, StandardCharsets.UTF_8);
+            return name.isBlank() ? fallback : name.replaceAll("[\\\\/\\r\\n\"]", "_");
+        } catch (RuntimeException e) { return fallback; }
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+}

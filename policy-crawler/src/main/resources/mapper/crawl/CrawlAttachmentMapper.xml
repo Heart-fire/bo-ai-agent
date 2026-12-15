@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlAttachmentMapper">
+    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Attachment" resultType="long">
+        INSERT INTO policy_crawl.crawl_attachment
+          (run_id, guide_id, site_code, attachment_id, placeholder, anchor_text, original_url, final_url,
+           relation_hint, download_status, created_at, updated_at)
+        VALUES (#{runId}, #{guideId}, #{siteCode}, #{attachmentId}, #{placeholder}, #{anchorText},
+                #{originalUrl}, #{finalUrl}, #{relationHint}, #{downloadStatus}, #{createdAt}, #{updatedAt})
+        RETURNING id
+    </select>
+
+    <update id="markSuccess">
+        UPDATE policy_crawl.crawl_attachment
+        SET download_status = 'SUCCESS', raw_key = #{rawKey}, raw_sha256 = #{rawSha256}, size_bytes = #{sizeBytes},
+            content_type = #{contentType}, downloaded_at = #{downloadedAt}, error_message = NULL,
+            updated_at = clock_timestamp()
+        WHERE id = #{id}
+    </update>
+
+    <update id="markFailed">
+        UPDATE policy_crawl.crawl_attachment
+        SET download_status = 'FAILED', retry_count = #{retryCount}, error_message = #{errorMessage},
+            updated_at = clock_timestamp()
+        WHERE id = #{id}
+    </update>
+
+    <select id="statsByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$AttachmentStats">
+        SELECT count(*) AS total,
+               count(DISTINCT COALESCE(raw_sha256, original_url)) AS distinct_count,
+               count(*) FILTER (WHERE download_status = 'SUCCESS') AS success,
+               count(*) FILTER (WHERE download_status = 'FAILED') AS failed
+        FROM policy_crawl.crawl_attachment
+        WHERE run_id = #{runId}
+    </select>
+
+    <select id="listByGuide" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Attachment">
+        SELECT id, run_id, guide_id, site_code, attachment_id, placeholder, anchor_text, original_url,
+               final_url, relation_hint, raw_key, raw_sha256, size_bytes, content_type, download_status,
+               retry_count, error_message, downloaded_at, created_at, updated_at
+        FROM policy_crawl.crawl_attachment
+        WHERE guide_id = #{guideId} ORDER BY created_at, attachment_id
+    </select>
+</mapper>

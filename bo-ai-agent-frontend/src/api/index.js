@@ -148,6 +148,86 @@ export const getAvailableModels = () =>
 export const getWritingTypes = () =>
   request.get('/ai/writing/types').then((r) => r.data)
 
+// 账号会话历史 / 收藏 / 反馈（写接口携带 CSRF 确认头）
+export const getConversations = () =>
+  request.get('/ai/conversations').then((r) => r.data)
+export const getConversation = (id) =>
+  request.get(`/ai/conversations/${encodeURIComponent(id)}`).then((r) => r.data)
+export const renameConversation = (id, title) =>
+  request
+    .patch(`/ai/conversations/${encodeURIComponent(id)}`, { title }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const deleteConversation = (id) =>
+  request
+    .delete(`/ai/conversations/${encodeURIComponent(id)}`, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const getFavorites = () =>
+  request.get('/ai/favorites').then((r) => r.data)
+export const getFavorite = (id) =>
+  request.get(`/ai/favorites/${encodeURIComponent(id)}`).then((r) => r.data)
+export const createFavorite = (conversationId, messageIds, title) =>
+  request
+    .post('/ai/favorites', { conversationId, messageIds, title }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const renameFavorite = (id, title) =>
+  request
+    .patch(`/ai/favorites/${encodeURIComponent(id)}`, { title }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const removeFavorite = (id) =>
+  request
+    .delete(`/ai/favorites/${encodeURIComponent(id)}`, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const batchDeleteFavorites = (ids) =>
+  request
+    .post('/ai/favorites/batch-delete', { ids }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const getFeedbacks = () =>
+  request.get('/ai/feedback').then((r) => r.data)
+export const submitFeedback = (messageId, rating, comment) =>
+  request
+    .post('/ai/feedback', { messageId, rating, comment }, { headers: csrfHeaders })
+    .then((r) => r.data)
+
+// 基于当前 API 基地址拼接后端资源地址（头像、管理后台对象下载等）
+export const apiUrl = (path) => {
+  if (!path) return ''
+  if (/^https?:\/\//i.test(path)) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+// 个人资料与头像
+export const getProfile = () =>
+  request.get('/ai/profile').then((r) => r.data)
+export const updateProfile = (payload) =>
+  request.patch('/ai/profile', payload, { headers: csrfHeaders }).then((r) => r.data)
+export const changePassword = (currentPassword, newPassword) =>
+  request
+    .post('/ai/profile/password', { currentPassword, newPassword }, { headers: csrfHeaders })
+    .then((r) => r.data)
+export const uploadAvatar = (file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request
+    .post('/ai/profile/avatar', form, { headers: csrfHeaders })
+    .then((r) => r.data)
+}
+
+// 管理后台（仅管理员）
+export const getAdminOverview = () =>
+  request.get('/ai/admin/overview').then((r) => r.data)
+export const getAdminDashboard = (days = 7) =>
+  request.get('/ai/admin/dashboard', { params: { days } }).then((r) => r.data)
+export const getAdminDocumentChunks = (versionId) =>
+  request
+    .get(`/ai/admin/documents/${encodeURIComponent(versionId)}/chunks`)
+    .then((r) => r.data)
+export const getAdminUsers = () =>
+  request.get('/ai/admin/users').then((r) => r.data)
+export const getAdminAuthEvents = (limit = 100) =>
+  request.get('/ai/admin/auth-events', { params: { limit } }).then((r) => r.data)
+export const getAdminRuns = () =>
+  request.get('/ai/admin/runs').then((r) => r.data)
+
 export default {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -159,5 +239,23 @@ export default {
   registerAccount,
   logoutAccount,
   getAvailableModels,
-  getWritingTypes
+  getWritingTypes,
+  getConversations,
+  getConversation,
+  renameConversation,
+  deleteConversation,
+  getFavorites,
+  getFavorite,
+  createFavorite,
+  renameFavorite,
+  removeFavorite,
+  batchDeleteFavorites,
+  getFeedbacks,
+  submitFeedback,
+  apiUrl,
+  getProfile,
+  updateProfile,
+  changePassword,
+  uploadAvatar,
+  getAdminOverview
 }

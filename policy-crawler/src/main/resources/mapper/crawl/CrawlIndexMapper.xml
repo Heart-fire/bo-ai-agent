@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlIndexMapper">
+    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Index" resultType="long">
+        INSERT INTO policy_crawl.crawl_index
+          (run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category, status,
+           created_at, updated_at)
+        VALUES (#{runId}, #{rootId}, #{externalId}, #{itemId}, #{itemMd5}, #{title}, #{url},
+                #{publishTime}, #{category}, #{status}, #{createdAt}, #{updatedAt})
+        ON CONFLICT (run_id, item_md5) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findById" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+        SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
+               status, error_code, created_at, updated_at
+        FROM policy_crawl.crawl_index WHERE id = #{id}
+    </select>
+
+    <select id="findByRunAndItemMd5" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+        SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
+               status, error_code, created_at, updated_at
+        FROM policy_crawl.crawl_index WHERE run_id = #{runId} AND item_md5 = #{itemMd5}
+    </select>
+
+    <select id="listByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+        SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
+               status, error_code, created_at, updated_at
+        FROM policy_crawl.crawl_index WHERE run_id = #{runId} ORDER BY id
+    </select>
+
+    <select id="listPendingByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+        SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
+               status, error_code, created_at, updated_at
+        FROM policy_crawl.crawl_index
+        WHERE run_id = #{runId} AND status = 'PENDING'
+        ORDER BY id LIMIT #{limit}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE policy_crawl.crawl_index SET status = #{status}, error_code = #{errorCode}, updated_at = clock_timestamp()
+        WHERE id = #{id}
+    </update>
+
+    <select id="countByStatus" resultType="com.xinhuo.policycrawler.domain.CrawlModels$StatusCount">
+        SELECT status, count(*) AS count
+        FROM policy_crawl.crawl_index
+        WHERE run_id = #{runId}
+        GROUP BY status
+    </select>
+
+    <update id="markIgnoredDuplicates">
+        UPDATE policy_crawl.crawl_index i
+        SET status = 'IGNORED', updated_at = clock_timestamp()
+        WHERE i.run_id = #{runId} AND i.status = 'PENDING'
+          AND EXISTS (
+            SELECT 1 FROM policy_crawl.crawl_index k
+            WHERE k.run_id = i.run_id AND k.item_md5 = i.item_md5
+              AND (k.created_at &lt; i.created_at OR (k.created_at = i.created_at AND k.id &lt; i.id))
+          )
+    </update>
+</mapper>

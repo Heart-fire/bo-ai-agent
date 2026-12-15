@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlPolicyMapper">
+    <sql id="columns">
+        id, site_code, external_id, title, document_no, publish_time, validity_status, content_md5, fingerprint,
+        snapshot::text AS snapshot_json, latest_change_type, latest_run_id, latest_guide_id, first_seen_at,
+        last_seen_at, last_changed_at, created_at, updated_at
+    </sql>
+
+    <select id="findBySiteAndExternalForUpdate" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Policy">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_policy
+        WHERE site_code = #{siteCode} AND external_id = #{externalId}
+        FOR UPDATE
+    </select>
+
+    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Policy" resultType="long">
+        INSERT INTO policy_crawl.crawl_policy
+          (site_code, external_id, title, document_no, publish_time, validity_status, content_md5, fingerprint,
+           snapshot, latest_change_type, latest_run_id, latest_guide_id, first_seen_at, last_seen_at,
+           last_changed_at, created_at, updated_at)
+        VALUES (#{siteCode}, #{externalId}, #{title}, #{documentNo}, #{publishTime}, #{validityStatus},
+                #{contentMd5}, #{fingerprint}, CAST(#{snapshotJson} AS jsonb), #{latestChangeType},
+                #{latestRunId}, #{latestGuideId}, clock_timestamp(), clock_timestamp(), clock_timestamp(),
+                clock_timestamp(), clock_timestamp())
+        RETURNING id
+    </select>
+
+    <update id="update">
+        UPDATE policy_crawl.crawl_policy
+        SET title = #{title}, document_no = #{documentNo}, publish_time = #{publishTime},
+            validity_status = #{validityStatus}, content_md5 = #{contentMd5}, fingerprint = #{fingerprint},
+            snapshot = CAST(#{snapshotJson} AS jsonb), latest_change_type = #{changeType},
+            latest_run_id = #{runId}, latest_guide_id = #{guideId}, last_seen_at = clock_timestamp(),
+            last_changed_at = CASE WHEN #{changeType} IN ('NEW', 'CHANGED') THEN clock_timestamp() ELSE last_changed_at END,
+            updated_at = clock_timestamp()
+        WHERE id = #{id}
+    </update>
+
+    <select id="countBySite" resultType="int">
+        SELECT count(*) FROM policy_crawl.crawl_policy WHERE site_code = #{siteCode}
+    </select>
+
+    <select id="listBySite" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Policy">
+        SELECT <include refid="columns"/> FROM policy_crawl.crawl_policy
+        WHERE site_code = #{siteCode}
+        ORDER BY publish_time DESC NULLS LAST, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

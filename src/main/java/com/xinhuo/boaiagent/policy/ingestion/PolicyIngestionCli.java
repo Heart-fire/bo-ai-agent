@@ -17,7 +17,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -41,6 +41,8 @@ public final class PolicyIngestionCli {
             return DriverManager.getConnection(url, properties);
         });
         var corpus = new PolicyCorpusRepository(() -> DriverManager.getConnection(url, user, password));
+        var attachmentCorpus = new com.xinhuo.boaiagent.policy.document.AttachmentCorpusRepository(
+                () -> DriverManager.getConnection(url, user, password));
         Object output;
         switch (args[0]) {
             case "init" -> {
@@ -49,7 +51,7 @@ public final class PolicyIngestionCli {
                 corpus.initializeSchema();
                 new com.xinhuo.boaiagent.policy.preparation.PreparationRepository(
                         () -> DriverManager.getConnection(url, user, password)).initializeSchema();
-                output = java.util.Map.of("schemas", java.util.List.of("policy_ingestion", "policy_corpus", "policy_preparation"), "version", 1);
+                output = java.util.Map.of("schemas", java.util.List.of("policy_ingestion", "policy_corpus", "policy_preparation"), "version", 2);
             }
             case "fetch" -> {
                 requireArgs(args, 3);
@@ -79,6 +81,19 @@ public final class PolicyIngestionCli {
                 requireArgs(args, 4);
                 var input = ManifestValidationInput.capture(Path.of(args[2]), Path.of(args[3]));
                 output = view(repository.submit(args[1], mapper.writeValueAsString(input), 3));
+            }
+            case "enqueue-attachments" -> {
+                requireArgs(args, 3);
+                output = enqueueAttachments(args[1], args[2], attachmentCorpus, repository, mapper);
+            }
+            case "work-attachments" -> {
+                if (args.length > 3) {
+                    throw new IllegalArgumentException("用法：work-attachments [任务上限，默认100] [并发数，默认1]");
+                }
+                int limit = args.length > 1 ? Integer.parseInt(args[1]) : 100;
+                int concurrency = args.length > 2 ? Integer.parseInt(args[2]) : 1;
+                output = new AttachmentParseWorker(repository, attachmentCorpus, publisherFromEnv(), mineruFromEnv())
+                        .runAvailable(limit, concurrency);
             }
             case "work" -> {
                 if (args.length > 3) {
@@ -130,6 +145,99 @@ public final class PolicyIngestionCli {
             default -> throw new IllegalArgumentException("命令不存在");
         }
         System.out.println(mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output));
+    }
+
+    private static AttachmentParseWorker.Publisher publisherFromEnv() {
+        DashScopeEncoder encoder = DashScopeEncoder.fromEnv();
+        if (encoder == null) {
+            return new AttachmentParseWorker.Publisher(null, null);
+        }
+        String profileId = env("POLICY_EMBEDDING_PROFILE", "dashscope-v4-1024-title-v1");
+        String revision = env("POLICY_EMBEDDING_REVISION", "provider-default-v1");
+        var profile = new PolicyCorpusRepository.Profile(profileId, "dashscope", encoder.model(),
+                revision, encoder.dimensions(), "title-text-v1");
+        return new AttachmentParseWorker.Publisher(profile, encoder);
+    }
+
+    /** 配置 MINERU_API_TOKEN 时启用扫描/混合 PDF 的整份 MinerU 解析；轮询参数可用环境变量覆盖。 */
+    private static AttachmentParseWorker.MineruSupport mineruFromEnv() {
+        String token = env("MINERU_API_TOKEN", "");
+        if (token.isBlank()) {
+            return null;
+        }
+        long interval = Long.parseLong(env("MINERU_POLL_INTERVAL_MS", "5000"));
+        long timeout = Long.parseLong(env("MINERU_POLL_TIMEOUT_SECONDS", "600"));
+        return new AttachmentParseWorker.MineruSupport(
+                new com.xinhuo.boaiagent.policy.parsing.MineruClient(token),
+                java.time.Duration.ofMillis(interval), java.time.Duration.ofSeconds(timeout));
+    }
+
+    /** 读取清单并为本批次已登记的附件关联提交解析任务；操作键包含原件哈希与向量档位，重复提交幂等。 */
+    private static Object enqueueAttachments(String location, String manifestArg,
+                                             com.xinhuo.boaiagent.policy.document.AttachmentCorpusRepository attachments,
+                                             IngestTaskRepository tasks, ObjectMapper mapper) throws Exception {
+        byte[] manifestBytes;
+        if (location.startsWith("minio://")) {
+            var store = ObjectStores.fromLocation(location);
+            var report = new CorpusManifestValidator().validate(store, manifestArg);
+            if (!report.valid()) {
+                throw new IllegalArgumentException("采集清单未通过验收：" + report.issues());
+            }
+            manifestBytes = store.get(manifestArg);
+        } else {
+            Path root = Path.of(location);
+            Path manifest = Path.of(manifestArg);
+            if (!manifest.isAbsolute()) {
+                manifest = root.resolve(manifest);
+            }
+            var report = new CorpusManifestValidator().validate(root, manifest);
+            if (!report.valid()) {
+                throw new IllegalArgumentException("采集清单未通过验收：" + report.issues());
+            }
+            manifestBytes = java.nio.file.Files.readAllBytes(manifest);
+        }
+        var publisher = publisherFromEnv();
+        String profileId = publisher.profile() == null ? null : publisher.profile().id();
+        int entries = 0;
+        int found = 0;
+        int submitted = 0;
+        var statuses = new LinkedHashMap<String, Integer>();
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.ByteArrayInputStream(manifestBytes), java.nio.charset.StandardCharsets.UTF_8))) {
+            String line;
+            int lineNumber = 0;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (lineNumber == 1 && line.startsWith("\uFEFF")) {
+                    line = line.substring(1);
+                }
+                if (line.isBlank()) {
+                    continue;
+                }
+                entries++;
+                var entry = mapper.readTree(line);
+                var observed = java.time.OffsetDateTime.parse(entry.path("fetched_at").asText());
+                UUID captureId = CorpusFiles.id(entry.path("source_id").asText() + "\n" + entry.path("batch_id").asText()
+                        + "\n" + entry.path("url").asText() + "\n" + observed.toInstant());
+                for (var record : attachments.listByCapture(captureId)) {
+                    found++;
+                    statuses.merge(record.status(), 1, Integer::sum);
+                    String payload = mapper.writeValueAsString(new AttachmentTaskInput(
+                            AttachmentTaskInput.RECIPE, record.id(), profileId));
+                    String operationKey = AttachmentTaskInput.operationKey(record.id(), record.rawSha256(), profileId);
+                    tasks.submit(IngestTaskRepository.TASK_PARSE_ATTACHMENT, operationKey, payload, 3);
+                    submitted++;
+                }
+            }
+        }
+        var result = new LinkedHashMap<String, Object>();
+        result.put("location", location);
+        result.put("entries", entries);
+        result.put("attachments", found);
+        result.put("tasks", submitted);
+        result.put("scope", profileId == null ? "parse-only" : profileId);
+        result.put("attachmentStatuses", statuses);
+        return result;
     }
 
     private static java.util.Map<String, Object> view(IngestTask task) throws Exception {

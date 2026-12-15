@@ -6,27 +6,25 @@ import com.xinhuo.boaiagent.policy.ingestion.IngestTaskRepository.Connections;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-/** PostgreSQL 账号存储；首次使用时建表，避免游客功能依赖数据库初始化。 */
+/** PostgreSQL 账号存储；首次使用时建表/迁移，避免游客功能依赖数据库初始化。 */
 public final class PolicyAuthRepository implements AuthStore {
     private final Connections connections;
     private volatile boolean schemaReady;
 
-    public PolicyAuthRepository(Connections connections) {
-        this.connections = connections;
-    }
+    public PolicyAuthRepository(Connections connections) { this.connections = connections; }
 
     private void ensureSchema() {
         if (schemaReady) return;
         synchronized (this) {
             if (schemaReady) return;
-            try {
-                initializeSchema();
-                schemaReady = true;
-            } catch (SQLException | IOException e) {
+            try { initializeSchema(); schemaReady = true; }
+            catch (SQLException | IOException e) {
                 throw new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
             }
         }
@@ -35,6 +33,7 @@ public final class PolicyAuthRepository implements AuthStore {
     public void initializeSchema() throws SQLException, IOException {
         applyMigration(1, "/db/policy-auth/V001__create_auth.sql");
         applyMigration(2, "/db/policy-auth/V002__create_auth_events.sql");
+        applyMigration(3, "/db/policy-auth/V003__profile_and_role.sql");
     }
 
     private void applyMigration(int version, String resource) throws SQLException, IOException {
@@ -55,14 +54,12 @@ public final class PolicyAuthRepository implements AuthStore {
                          applied_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp())
                         """);
                 try (var statement = connection.prepareStatement(
-                        "SELECT checksum FROM policy_auth.schema_migration WHERE version=?");
-                     ) {
+                        "SELECT checksum FROM policy_auth.schema_migration WHERE version=?")) {
                     statement.setInt(1, version);
                     try (var result = statement.executeQuery()) {
                         if (result.next()) {
-                            if (!checksum.equals(result.getString(1))) {
+                            if (!checksum.equals(result.getString(1)))
                                 throw new IllegalStateException("已执行脚本不可修改，请新增迁移");
-                            }
                             connection.commit();
                             return;
                         }
@@ -86,58 +83,86 @@ public final class PolicyAuthRepository implements AuthStore {
     @Override
     public Optional<AuthUser> findByUsername(String usernameNorm) {
         ensureSchema();
-        try (Connection connection = connections.open();
-             var statement = connection.prepareStatement(
-                     "SELECT id, username, password_hash FROM policy_auth.t_user WHERE username_norm=?")) {
-            statement.setString(1, usernameNorm);
-            try (var result = statement.executeQuery()) {
-                if (!result.next()) return Optional.empty();
-                return Optional.of(new AuthUser(
-                        result.getObject(1, UUID.class),
-                        result.getString(2),
-                        result.getString(3)));
-            }
-        } catch (SQLException e) {
-            throw new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
-        }
+        return queryOne("SELECT " + COLUMNS + " FROM policy_auth.t_user WHERE username_norm=?", usernameNorm);
     }
 
     @Override
     public Optional<AuthUser> findById(UUID id) {
         ensureSchema();
-        try (Connection connection = connections.open();
-             var statement = connection.prepareStatement(
-                     "SELECT id, username, password_hash FROM policy_auth.t_user WHERE id=?")) {
-            statement.setObject(1, id);
-            try (var result = statement.executeQuery()) {
-                if (!result.next()) return Optional.empty();
-                return Optional.of(new AuthUser(
-                        result.getObject(1, UUID.class),
-                        result.getString(2),
-                        result.getString(3)));
-            }
-        } catch (SQLException e) {
-            throw new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
-        }
+        return queryOne("SELECT " + COLUMNS + " FROM policy_auth.t_user WHERE id=?", id);
     }
 
     @Override
     public void insert(AuthUser user) {
         ensureSchema();
         try (Connection connection = connections.open();
-             var statement = connection.prepareStatement(
-                     "INSERT INTO policy_auth.t_user(id, username, username_norm, password_hash) VALUES(?,?,?,?)")) {
+             var statement = connection.prepareStatement("""
+                     INSERT INTO policy_auth.t_user(id,username,username_norm,password_hash,display_name,gender,avatar_key,role,created_at)
+                     VALUES(?,?,?,?,?,?,?,?,clock_timestamp())
+                     """)) {
             statement.setObject(1, user.id());
             statement.setString(2, user.username());
-            statement.setString(3, user.username().toLowerCase(java.util.Locale.ROOT));
+            statement.setString(3, user.username().toLowerCase(Locale.ROOT));
             statement.setString(4, user.passwordHash());
+            statement.setString(5, user.displayName());
+            statement.setString(6, user.gender() == null ? "UNKNOWN" : user.gender());
+            statement.setString(7, user.avatarKey());
+            statement.setString(8, user.role() == null ? "USER" : user.role());
             statement.executeUpdate();
         } catch (SQLException e) {
-            if ("23505".equals(e.getSQLState())) {
+            if ("23505".equals(e.getSQLState()))
                 throw new AuthFailure(409, "USERNAME_TAKEN", "用户名已被注册");
-            }
             throw new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
         }
+    }
+
+    @Override
+    public void updateProfile(UUID id, String displayName, String gender) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_auth.t_user SET display_name=?, gender=?, updated_at=clock_timestamp() WHERE id=?")) {
+            statement.setString(1, displayName);
+            statement.setString(2, gender);
+            statement.setObject(3, id);
+            if (statement.executeUpdate() == 0) throw new AuthFailure(404, "NOT_FOUND", "账号不存在");
+        } catch (SQLException e) { throw authUnavailable(); }
+    }
+
+    @Override
+    public void updateAvatar(UUID id, String avatarKey) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_auth.t_user SET avatar_key=?, updated_at=clock_timestamp() WHERE id=?")) {
+            statement.setString(1, avatarKey);
+            statement.setObject(2, id);
+            if (statement.executeUpdate() == 0) throw new AuthFailure(404, "NOT_FOUND", "账号不存在");
+        } catch (SQLException e) { throw authUnavailable(); }
+    }
+
+    @Override
+    public void updatePassword(UUID id, String passwordHash) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_auth.t_user SET password_hash=?, updated_at=clock_timestamp() WHERE id=?")) {
+            statement.setString(1, passwordHash);
+            statement.setObject(2, id);
+            if (statement.executeUpdate() == 0) throw new AuthFailure(404, "NOT_FOUND", "账号不存在");
+        } catch (SQLException e) { throw authUnavailable(); }
+    }
+
+    @Override
+    public void updateRole(UUID id, String role) {
+        ensureSchema();
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(
+                     "UPDATE policy_auth.t_user SET role=?, updated_at=clock_timestamp() WHERE id=?")) {
+            statement.setString(1, role);
+            statement.setObject(2, id);
+            if (statement.executeUpdate() == 0) throw new AuthFailure(404, "NOT_FOUND", "账号不存在");
+        } catch (SQLException e) { throw authUnavailable(); }
     }
 
     @Override
@@ -157,9 +182,38 @@ public final class PolicyAuthRepository implements AuthStore {
         }
     }
 
+    private static final String COLUMNS =
+            "id,username,password_hash,display_name,gender,avatar_key,role,created_at";
+
+    private Optional<AuthUser> queryOne(String sql, Object parameter) {
+        try (Connection connection = connections.open();
+             var statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, parameter);
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) return Optional.empty();
+                return Optional.of(map(result));
+            }
+        } catch (SQLException e) { throw authUnavailable(); }
+    }
+
+    private static AuthUser map(ResultSet result) throws SQLException {
+        java.sql.Timestamp created = result.getTimestamp("created_at");
+        return new AuthUser(
+                result.getObject("id", UUID.class),
+                result.getString("username"),
+                result.getString("password_hash"),
+                result.getString("display_name"),
+                result.getString("gender"),
+                result.getString("avatar_key"),
+                result.getString("role"),
+                created == null ? null : created.toInstant().toString());
+    }
+
+    private static AuthFailure authUnavailable() {
+        return new AuthFailure(503, "AUTH_UNAVAILABLE", "账号服务暂时不可用，请稍后再试");
+    }
+
     private static void execute(Connection connection, String sql) throws SQLException {
-        try (var statement = connection.createStatement()) {
-            statement.execute(sql);
-        }
+        try (var statement = connection.createStatement()) { statement.execute(sql); }
     }
 }

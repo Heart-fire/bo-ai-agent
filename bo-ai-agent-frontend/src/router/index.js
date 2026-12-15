@@ -38,6 +38,56 @@ const routes = [
       title: '关于 - 政策通',
       description: '了解政策通：AI 驱动的政策咨询平台，让每个人都能读懂政策'
     }
+  },
+  {
+    path: '/admin',
+    component: () => import('../views/admin/AdminLayout.vue'),
+    meta: {
+      title: '管理后台 - 政策通',
+      description: '政策通数据资源与存储管理后台（仅管理员）'
+    },
+    children: [
+      {
+        path: '',
+        redirect: '/admin/dashboard'
+      },
+      {
+        path: 'dashboard',
+        name: 'AdminDashboard',
+        component: () => import('../views/admin/AdminDashboard.vue'),
+        meta: { title: '概览 - 管理后台 - 政策通', adminTitle: '概览' }
+      },
+      {
+        path: 'knowledge',
+        name: 'AdminKnowledge',
+        component: () => import('../views/admin/AdminKnowledge.vue'),
+        meta: { title: '知识库 - 管理后台 - 政策通', adminTitle: '知识库' }
+      },
+      {
+        path: 'resources',
+        name: 'AdminResources',
+        component: () => import('../views/admin/AdminResources.vue'),
+        meta: { title: '采集与资源 - 管理后台 - 政策通', adminTitle: '采集与资源' }
+      },
+      {
+        path: 'storage',
+        name: 'AdminStorage',
+        component: () => import('../views/admin/AdminStorage.vue'),
+        meta: { title: '对象存储 - 管理后台 - 政策通', adminTitle: '对象存储' }
+      },
+      {
+        path: 'users',
+        name: 'AdminUsers',
+        component: () => import('../views/admin/AdminUsers.vue'),
+        meta: { title: '用户与审计 - 管理后台 - 政策通', adminTitle: '用户与审计' }
+      },
+      {
+        path: 'runs',
+        name: 'AdminRuns',
+        component: () => import('../views/admin/AdminRuns.vue'),
+        meta: { title: '运行与模型 - 管理后台 - 政策通', adminTitle: '运行与模型' }
+      }
+    ]
   }
 ]
 

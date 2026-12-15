@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlErrorMapper">
+    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Error" resultType="long">
+        INSERT INTO policy_crawl.crawl_error
+          (run_id, site_code, stage, item_md5, item_url, error_code, error_type, message, detail, created_at)
+        VALUES (#{runId}, #{siteCode}, #{stage}, #{itemMd5}, #{itemUrl}, #{errorCode}, #{errorType},
+                #{message}, CAST(#{detailJson} AS jsonb), #{createdAt})
+        RETURNING id
+    </select>
+
+    <select id="listByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Error">
+        SELECT id, run_id, site_code, stage, item_md5, item_url, error_code, error_type, message,
+               detail::text AS detail_json, created_at
+        FROM policy_crawl.crawl_error
+        WHERE run_id = #{runId}
+        <if test="stage != null and stage != ''">AND stage = #{stage}</if>
+        ORDER BY created_at DESC, id LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

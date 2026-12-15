@@ -4,6 +4,10 @@ spring:
   profiles:
     # 默认使用 local 配置，使用者复制项目后只需要配置 application-local.yml 或环境变量。
     active: local
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
   ai:
     dashscope:
       embedding:
@@ -20,11 +24,22 @@ spring:
 
 # 问答统一使用 PostgreSQL + pgvector 资料库，不再默认落回旧内存向量库。
 policy:
+  storage:
+    corpus-location: ${POLICY_CORPUS_STORAGE:minio://policy-corpus/corpus}
+    avatar-location: ${POLICY_AVATAR_STORAGE:minio://policy-corpus/avatars}
+    minio-endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+    minio-console-url: ${MINIO_CONSOLE_URL:http://127.0.0.1:9001}
+    minio-bucket: ${MINIO_BUCKET:policy-corpus}
+    minio-corpus-prefix: ${MINIO_PREFIX:corpus}
+    minio-avatar-prefix: ${MINIO_AVATAR_PREFIX:avatars}
   auth:
     register-enabled: ${POLICY_AUTH_REGISTER_ENABLED:true}
     login-max-failures: ${POLICY_AUTH_LOGIN_MAX_FAILURES:5}
     lock-minutes: ${POLICY_AUTH_LOCK_MINUTES:15}
     register-max-per-hour: ${POLICY_AUTH_REGISTER_MAX_PER_HOUR:10}
+    admin-usernames: ${POLICY_AUTH_ADMIN_USERNAMES:}
+    default-admin-username: ${POLICY_AUTH_DEFAULT_ADMIN_USERNAME:}
+    default-admin-password: ${POLICY_AUTH_DEFAULT_ADMIN_PASSWORD:}
   retrieval:
     store: ${POLICY_RETRIEVAL_STORE:pgvector}
   chat-models:
@@ -88,6 +103,17 @@ policy:
       dimensions: ${POLICY_EMBEDDING_DIMENSIONS:1024}
     import:
       enabled: false
+  attachments:
+    worker:
+      enabled: ${POLICY_ATTACHMENT_WORKER_ENABLED:false}
+      interval-ms: ${POLICY_ATTACHMENT_WORKER_INTERVAL_MS:30000}
+      initial-delay-ms: ${POLICY_ATTACHMENT_WORKER_INITIAL_DELAY_MS:10000}
+      limit: ${POLICY_ATTACHMENT_WORKER_LIMIT:20}
+      concurrency: ${POLICY_ATTACHMENT_WORKER_CONCURRENCY:2}
+      auto-enqueue: ${POLICY_ATTACHMENT_WORKER_AUTO_ENQUEUE:true}
+    mineru:
+      poll-interval-ms: ${MINERU_POLL_INTERVAL_MS:5000}
+      poll-timeout-seconds: ${MINERU_POLL_TIMEOUT_SECONDS:600}
 
 server:
   port: 8123

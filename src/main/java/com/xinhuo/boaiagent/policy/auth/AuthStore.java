@@ -11,4 +11,12 @@ public interface AuthStore {
     void insert(AuthUser user);
 
     default void recordEvent(AuthEvent event) { }
+
+    default void updateProfile(UUID id, String displayName, String gender) { }
+
+    default void updateAvatar(UUID id, String avatarKey) { }
+
+    default void updatePassword(UUID id, String passwordHash) { }
+
+    default void updateRole(UUID id, String role) { }
 }

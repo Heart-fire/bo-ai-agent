@@ -52,7 +52,7 @@ public final class ManifestValidationWorker {
                 List<Future<Boolean>> wave = new ArrayList<>();
                 // 有空闲工作位才领取任务。
                 for (int i = 0; i < concurrency && claimed < maxTasks; i++) {
-                    var task = repository.claim(lease);
+                    var task = repository.claim(IngestTaskRepository.TASK_VALIDATE_MANIFEST, lease);
                     if (task.isEmpty()) {
                         break;
                     }
