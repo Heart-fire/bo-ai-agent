@@ -54,11 +54,14 @@ class AuthTest {
     }
 
     @Test void loginExposesPrincipalAndUnlocksProtectedResearch() throws Exception {
-        var service = new AuthService(new MemoryStore(), new PasswordHasher());
-        var controller = new AuthController(service);
+        var store = new MemoryStore();
+        var service = new AuthService(store, new PasswordHasher());
+        var limiter = org.mockito.Mockito.mock(LoginRateLimiter.class);
+        var controller = new AuthController(service, limiter, new AuthAuditLogger(store), new AuthSecurityProperties());
         service.register("tester", "secret123");
 
         var request = new MockHttpServletRequest();
+        request.addHeader("X-Policy-Request", "1");
         assertFalse(controller.me(request).authenticated());
         assertEquals(401, rejectedByResearchGate(request));
 
@@ -69,6 +72,7 @@ class AuthTest {
 
         // 模拟后续请求携带同一会话，经过过滤器后应看到 Principal 并可访问深度分析。
         var next = new MockHttpServletRequest();
+        next.addHeader("X-Policy-Request", "1");
         next.setSession((MockHttpSession) request.getSession(false));
         var chain = new MockFilterChain();
         new AuthSessionFilter().doFilter(next, new MockHttpServletResponse(), chain);
@@ -105,6 +109,28 @@ class AuthTest {
         assertTrue(guestScope.startsWith("guest:"));
         assertNotEquals(firstScope, guestScope);
         assertNotEquals(guestScope, GuestConversationIdentity.scope(new MockHttpServletRequest(), "same-conversation"));
+    }
+
+    @Test void stateChangingAuthRequestsRequireCsrfHeaderAndRegistrationSwitch() {
+        var store = new MemoryStore();
+        var service = new AuthService(store, new PasswordHasher());
+        var limiter = org.mockito.Mockito.mock(LoginRateLimiter.class);
+        var properties = new AuthSecurityProperties();
+        var controller = new AuthController(service, limiter, new AuthAuditLogger(store), properties);
+        var noHeader = new MockHttpServletRequest();
+        var csrf = assertThrows(AuthFailure.class, () ->
+                controller.login(new AuthController.Credentials("tester", "secret123"), noHeader));
+        assertEquals(403, csrf.status());
+        assertEquals("CSRF_CHECK_FAILED", csrf.code());
+
+        properties.setRegisterEnabled(false);
+        var request = new MockHttpServletRequest();
+        request.addHeader("X-Policy-Request", "1");
+        var disabled = assertThrows(AuthFailure.class, () ->
+                controller.register(new AuthController.Credentials("new_user", "secret123"), request));
+        assertEquals(403, disabled.status());
+        assertEquals("REGISTER_DISABLED", disabled.code());
+        assertTrue(store.users.isEmpty());
     }
 
     private static int rejectedByResearchGate(MockHttpServletRequest request) throws Exception {

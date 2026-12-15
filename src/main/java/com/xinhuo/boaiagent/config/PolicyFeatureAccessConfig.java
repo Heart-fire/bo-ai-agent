@@ -12,7 +12,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class PolicyFeatureAccessConfig implements WebMvcConfigurer {
     @Override public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new LoginRequired())
-                .addPathPatterns("/ai/research/**", "/ai/preparation/**", "/ai/files/**");
+                .addPathPatterns("/ai/research/**", "/ai/preparation/**", "/ai/files/**", "/ai/observability/**");
     }
 
     public static final class LoginRequired implements HandlerInterceptor {

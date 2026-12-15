@@ -128,12 +128,17 @@ export const generatePreparation = (input, model) => {
 // 账号登录（HttpOnly 会话 Cookie，由浏览器自动携带）
 export const getCurrentUser = () =>
   request.get('/ai/auth/me').then((r) => r.data)
+const csrfHeaders = { 'X-Policy-Request': '1' }
 export const loginAccount = (username, password) =>
-  request.post('/ai/auth/login', { username, password }).then((r) => r.data)
+  request
+    .post('/ai/auth/login', { username, password }, { headers: csrfHeaders })
+    .then((r) => r.data)
 export const registerAccount = (username, password) =>
-  request.post('/ai/auth/register', { username, password }).then((r) => r.data)
+  request
+    .post('/ai/auth/register', { username, password }, { headers: csrfHeaders })
+    .then((r) => r.data)
 export const logoutAccount = () =>
-  request.post('/ai/auth/logout').then((r) => r.data)
+  request.post('/ai/auth/logout', null, { headers: csrfHeaders }).then((r) => r.data)
 
 // 可选模型清单（后端配置驱动）
 export const getAvailableModels = () =>

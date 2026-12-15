@@ -20,6 +20,11 @@ spring:
 
 # 问答统一使用 PostgreSQL + pgvector 资料库，不再默认落回旧内存向量库。
 policy:
+  auth:
+    register-enabled: ${POLICY_AUTH_REGISTER_ENABLED:true}
+    login-max-failures: ${POLICY_AUTH_LOGIN_MAX_FAILURES:5}
+    lock-minutes: ${POLICY_AUTH_LOCK_MINUTES:15}
+    register-max-per-hour: ${POLICY_AUTH_REGISTER_MAX_PER_HOUR:10}
   retrieval:
     store: ${POLICY_RETRIEVAL_STORE:pgvector}
   chat-models:

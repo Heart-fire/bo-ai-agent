@@ -62,10 +62,18 @@ public class PolicyController {
         validateMessage(message);
         var selected = resolveModel(model);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        return runs.open(conversation, Duration.ofMinutes(3), context -> {
+        var attributes = Map.of("mode", "qa", "model", selected.id(), "endpoint", "/ai/policy_app/chat/sse");
+        var outputChars = new java.util.concurrent.atomic.AtomicLong();
+        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
             if (blocked(message, context)) return "REJECTED";
             policyApp.streamAnswer(message, conversation, selected.chatModel(), guestMemory, selected.options())
-                    .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
+                    .doOnNext(event -> {
+                        context.emit(event.event(), event.data());
+                        if (event.event() == null && event.data() != null)
+                            outputChars.addAndGet(event.data().toString().length());
+                    })
+                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
+                    .blockLast();
             return "COMPLETED";
         });
     }
@@ -75,10 +83,18 @@ public class PolicyController {
         validateMessage(message);
         var selected = resolveModel(model);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        return runs.open(conversation, Duration.ofMinutes(3), context -> {
+        var attributes = Map.of("mode", "research", "model", selected.id(), "endpoint", "/ai/research/chat");
+        var outputChars = new java.util.concurrent.atomic.AtomicLong();
+        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
             if (blocked(message, context)) return "REJECTED";
             policyApp.streamAnalysis(message, conversation, selected.chatModel(), guestMemory, selected.options())
-                    .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
+                    .doOnNext(event -> {
+                        context.emit(event.event(), event.data());
+                        if (event.event() == null && event.data() != null)
+                            outputChars.addAndGet(event.data().toString().length());
+                    })
+                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
+                    .blockLast();
             return "COMPLETED";
         });
     }
@@ -90,10 +106,22 @@ public class PolicyController {
         var selected = resolveModel(model);
         String typeLabel = resolveWritingType(writingType);
         String conversation = GuestConversationIdentity.scope(request, conversationId(chatId));
-        return runs.open(conversation, Duration.ofMinutes(3), context -> {
+        var attributes = new java.util.HashMap<String, String>();
+        attributes.put("mode", "writing");
+        attributes.put("model", selected.id());
+        attributes.put("endpoint", "/ai/writing/chat/sse");
+        if (typeLabel != null) attributes.put("writingType", writingType == null ? "unknown" : writingType.trim().toLowerCase(Locale.ROOT));
+        var outputChars = new java.util.concurrent.atomic.AtomicLong();
+        return runs.open(conversation, Duration.ofMinutes(3), attributes, context -> {
             if (blocked(message, context)) return "REJECTED";
             policyApp.streamWriting(message, conversation, selected.chatModel(), guestMemory, selected.options(), typeLabel)
-                    .doOnNext(event -> context.emit(event.event(), event.data())).blockLast();
+                    .doOnNext(event -> {
+                        context.emit(event.event(), event.data());
+                        if (event.event() == null && event.data() != null)
+                            outputChars.addAndGet(event.data().toString().length());
+                    })
+                    .doFinally(signal -> context.attribute("outputChars", String.valueOf(outputChars.get())))
+                    .blockLast();
             return "COMPLETED";
         });
     }

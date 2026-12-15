@@ -12,7 +12,7 @@
       <div class="top-bar-left">
         <div class="brand-icon">
           <div class="brand-icon">
-            <img src="/logo.png" width="25" height="25" alt="政策通" />
+            <img src="/logo.svg" width="25" height="25" alt="政策通" />
           </div>
         </div>
         <span class="brand-name">政策通</span>

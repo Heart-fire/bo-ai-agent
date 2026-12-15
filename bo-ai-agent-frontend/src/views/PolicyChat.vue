@@ -17,7 +17,7 @@
           aria-label="政策通，新建对话"
           @click="handleNewChat"
         >
-          <img class="brand-logo" src="/logo.png" alt="" /><span
+          <img class="brand-logo" src="/logo.svg" alt="" /><span
             ><strong>政策通</strong><small>北京政策助手</small></span
           ></button
         ><button
@@ -116,9 +116,30 @@
           class="welcome"
           aria-labelledby="welcome-title"
         >
-          <div class="welcome-symbol" aria-hidden="true"><img src="/logo.png" alt="" /></div>
-          <h1 id="welcome-title">你好，<span>今天想了解什么政策？</span></h1>
-          <p>就业补贴、社保、企业开办，一起从官方原文找到答案。</p>
+          <div class="welcome-heading">
+            <img
+              class="welcome-logo"
+              src="/logo.svg"
+              alt=""
+              width="50"
+              height="50"
+            />
+            <h1 id="welcome-title">今天能帮你做什么？</h1>
+          </div>
+          <p class="welcome-sub">
+            基于已入库政策原文回答，答案附引用可查证。
+          </p>
+          <div class="prompt-pills" aria-label="推荐问题">
+            <button
+              v-for="suggestion in suggestions"
+              :key="suggestion"
+              type="button"
+              class="prompt-pill"
+              @click="askSuggestion(suggestion)"
+            >
+              {{ suggestion }}
+            </button>
+          </div>
         </section>
         <div
           v-else
@@ -438,21 +459,6 @@
             ↻ 重新生成</button
           ><span>临时对话 · 刷新后清空 · 点击引用查看官方原文</span>
         </div>
-        <div v-else-if="selectedMode !== 'writing'" class="suggestion-grid">
-          <button
-            v-for="suggestion in suggestions"
-            :key="suggestion.title"
-            class="suggestion"
-            @click="askSuggestion(suggestion.question)"
-          >
-            <span class="suggestion-icon" aria-hidden="true">{{
-              suggestion.icon
-            }}</span
-            ><strong>{{ suggestion.title }}</strong
-            ><small>{{ suggestion.description }}</small
-            ><span class="suggestion-arrow" aria-hidden="true">↗</span>
-          </button>
-        </div>
       </div>
     </main>
     <Teleport to="body"
@@ -473,7 +479,7 @@
             @click="closeLogin"
           >
             ×</button
-          ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.png" alt="" /></span>
+          ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
           <template v-if="showLoginForm">
             <h2 id="login-title">
               {{ loginMode === 'register' ? '注册账号' : '登录账号' }}
@@ -740,26 +746,10 @@ const hasConversation = computed(() =>
   messages.value.some((message) => message.isUser)
 )
 const suggestions = [
-  {
-    title: '办事要带什么',
-    description: '查材料、办理地点和流程',
-    question:
-      '海淀区鼓励登记失业人员灵活就业社会保险补贴，线下办理要带什么材料？',
-    icon: '▤'
-  },
-  {
-    title: '我是否符合条件',
-    description: '结合个人情况了解申请要求',
-    question: '我是一名女性，已登记失业，能申请海淀区灵活就业社保补贴吗？',
-    icon: '✓'
-  },
-  {
-    title: '政策有什么变化',
-    description: '查新旧规定与过渡安排',
-    question:
-      '海淀区灵活就业社保补贴旧办法废止后，已经领取补贴的人还能继续领吗？',
-    icon: '↗'
-  }
+  '海淀区灵活就业社保补贴，线下办理要带什么材料？',
+  '我是女性、已登记失业，能申请海淀区灵活就业社保补贴吗？',
+  '旧办法废止后，已经领取的补贴还能继续领吗？',
+  '灵活就业社保补贴的申请条件有哪些？'
 ]
 
 function rememberTemporarySession() {
@@ -1380,20 +1370,6 @@ onBeforeUnmount(() => {
 .header-title small {
   color: #94a3b8;
   font-size: 10px;
-}
-.welcome h1 {
-  font-size: clamp(28px, 2.6vw, 40px);
-  letter-spacing: -0.6px;
-}
-.welcome h1 span {
-  color: #2563eb;
-}
-.welcome-symbol img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  border-radius: 13px;
-  object-fit: cover;
 }
 .messages-inner {
   width: min(100%, 1380px);
@@ -2290,97 +2266,87 @@ onBeforeUnmount(() => {
 .welcome-mode .conversation-scroll {
   flex: 1;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
 }
 .welcome {
   width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
   text-align: center;
-  padding: 40px 20px 36px;
+  padding: 28px 24px 24px;
 }
-.welcome-symbol {
-  width: 43px;
-  height: 43px;
-  border-radius: 13px;
-  margin: 0 auto 24px;
-  overflow: hidden;
+.welcome-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.welcome-logo {
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  box-shadow: 0 8px 22px #2563eb26;
 }
 .welcome h1 {
-  font-size: clamp(30px, 3vw, 48px);
-  font-weight: 600;
-  letter-spacing: -1px;
-  color: #1e293b;
-  line-height: 1.5;
+  margin: 0;
+  font-size: clamp(28px, 3vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  color: #0f172a;
+  line-height: 1.35;
 }
-.welcome h1 span {
-  color: var(--accent);
-}
-.welcome p {
-  margin-top: 13px;
-  color: #94a3b8;
+.welcome-sub {
+  margin: 8px 0 0;
+  color: #64748b;
   font-size: 13px;
+  line-height: 1.6;
+}
+.prompt-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 12px;
+  margin: 26px auto 0;
+  max-width: 820px;
+}
+.prompt-pill {
+  max-width: 100%;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: #f5f7fa;
+  border: 1px solid transparent !important;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.prompt-pill:hover {
+  background: #eef4ff;
+  border-color: #c7d7f5 !important;
+  color: #2563eb;
 }
 .welcome-mode .composer-area {
-  flex: 1;
-  width: min(100%, 1040px);
+  flex: 0 0 auto;
+  width: min(100%, 920px);
   background: transparent;
-  padding-top: 0;
+  padding: 0 24px 28px;
+  margin: 0 auto;
 }
 .welcome-mode .composer {
-  padding: 22px 22px 14px;
-  border-color: #c7d7f5;
-  box-shadow: 0 8px 35px #2563eb0b;
+  padding: 18px 20px 12px;
+  border-color: #dbe2ea;
+  box-shadow: 0 8px 28px #0f172a0f;
 }
 .welcome-mode textarea {
-  min-height: 62px;
-}
-.suggestion-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 38px;
-}
-.suggestion {
-  position: relative;
-  text-align: left;
-  background: #fff;
-  padding: 18px 15px;
-  border-radius: 12px;
-  border: 1px solid #edf1f7 !important;
-  color: #334155;
-}
-.suggestion:hover {
-  border-color: #93b4f5 !important;
-  box-shadow: 0 4px 15px #2563eb08;
-}
-.suggestion-icon {
-  width: 29px;
-  height: 29px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 9px;
-  background: #eaf1ff;
-  color: #2563eb;
-  float: left;
-  margin-right: 10px;
-}
-.suggestion strong {
-  display: block;
-  font-size: 12px;
-  line-height: 29px;
-  font-weight: 550;
-}
-.suggestion small {
-  display: block;
-  color: #94a3b8;
-  font-size: 10px;
-  margin-top: 12px;
-}
-.suggestion-arrow {
-  position: absolute;
-  top: 24px;
-  right: 12px;
-  color: #94a3b8;
-  font-size: 11px;
+  min-height: 54px;
 }
 .chat-shell button:focus-visible,
 .chat-shell a:focus-visible {
@@ -2409,15 +2375,6 @@ onBeforeUnmount(() => {
   }
   .composer-area {
     padding-inline: 6%;
-  }
-  .suggestion-grid {
-    gap: 8px;
-  }
-  .suggestion {
-    padding: 13px 10px;
-  }
-  .suggestion small {
-    line-height: 1.7;
   }
 }
 @media (max-width: 760px) {
@@ -2485,34 +2442,34 @@ onBeforeUnmount(() => {
     margin-left: auto;
   }
   .welcome {
-    padding-bottom: 26px;
+    padding: 20px 16px 16px;
+  }
+  .welcome-heading {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .welcome-logo {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
   }
   .welcome h1 {
-    font-size: 29px;
+    font-size: 25px;
   }
-  .welcome p {
-    font-size: 11px;
+  .welcome-sub {
+    font-size: 12px;
   }
-  .welcome-symbol {
-    margin-bottom: 20px;
-  }
-  .welcome-mode .composer-area {
-    padding-inline: 20px;
-  }
-  .suggestion-grid {
-    grid-template-columns: 1fr;
-    margin-top: 22px;
+  .prompt-pills {
+    margin-top: 20px;
     gap: 8px;
   }
-  .suggestion {
-    padding: 10px 13px;
+  .prompt-pill {
+    padding: 8px 14px;
+    font-size: 12px;
+    text-align: center;
   }
-  .suggestion small {
-    margin-top: 0;
-    padding-left: 39px;
-  }
-  .suggestion-arrow {
-    top: 23px;
+  .welcome-mode .composer-area {
+    padding: 0 14px max(16px, env(safe-area-inset-bottom));
   }
   .composer-meta {
     font-size: 9px;
@@ -2524,20 +2481,22 @@ onBeforeUnmount(() => {
 }
 @media (max-height: 680px) {
   .welcome-mode .conversation-scroll {
-    flex: 0 0 auto;
+    align-items: flex-start;
+    overflow-y: auto;
   }
   .welcome {
-    padding-top: 18px;
-    padding-bottom: 18px;
+    padding-top: 16px;
+    padding-bottom: 14px;
   }
-  .welcome-symbol {
-    display: none;
+  .welcome-logo {
+    width: 40px;
+    height: 40px;
   }
-  .suggestion-grid {
-    margin-top: 18px;
+  .prompt-pills {
+    margin-top: 16px;
   }
   .welcome-mode .composer-area {
-    overflow-y: auto;
+    padding-bottom: 14px;
   }
 }
 </style>

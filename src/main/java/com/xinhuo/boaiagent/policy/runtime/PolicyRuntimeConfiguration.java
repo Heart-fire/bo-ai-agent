@@ -16,7 +16,8 @@ public class PolicyRuntimeConfiguration {
     }
 
     @Bean
-    SseRunCoordinator policyRunCoordinator(RedisRunGate gate) {
-        return new SseRunCoordinator(gate, 4);
+    SseRunCoordinator policyRunCoordinator(RedisRunGate gate,
+                                           com.xinhuo.boaiagent.policy.observability.RunMetricsRecorder metrics) {
+        return new SseRunCoordinator(gate, 4, metrics);
     }
 }
