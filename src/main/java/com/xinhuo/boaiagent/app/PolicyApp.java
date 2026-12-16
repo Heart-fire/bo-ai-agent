@@ -124,6 +124,16 @@ public class PolicyApp {
                 source.put("chunkId", item.chunkId()); source.put("versionId", item.versionId());
                 source.put("captureId", item.captureId()); source.put("rawSha256", item.rawSha256());
                 source.put("publishedAt", item.publishedAt());
+                source.put("documentNo", item.documentNo());
+                source.put("issuingOrgans", item.issuingOrgans());
+                source.put("region", item.region());
+                source.put("category", item.category());
+                source.put("writtenDate", item.writtenDate());
+                source.put("publishDate", item.publishDate());
+                source.put("implementationDate", item.implementationDate());
+                source.put("abolitionDate", item.abolitionDate());
+                source.put("validityStatus", item.validityStatus());
+                source.put("validityRaw", item.validityRaw());
                 return source;
             }).toList();
             Flux<StreamEvent> sourceEvent = Flux.just(new StreamEvent("sources", sources));

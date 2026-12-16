@@ -64,7 +64,12 @@ class PolicyCorpusIntegrationTest {
         var entry = CorpusFiles.JSON.createObjectNode().put("schema_version", "1.0").put("source_id", "synthetic-source")
                 .put("batch_id", batch).put("external_id", "guide-one").put("url", URL).put("content_type", "text/html")
                 .put("fetched_at", date).put("http_status", 200).put("raw_path", key).put("raw_sha256", CorpusFiles.hash(raw))
-                .put("raw_bytes", raw.length).put("content_selector", "article");
+                .put("raw_bytes", raw.length).put("content_selector", "article")
+                .put("document_no", "京测〔2026〕1号").put("region", "北京市").put("category", "通知")
+                .put("written_time", "2026-12-01").put("publish_time", "2026-12-02")
+                .put("implementation_date", "2026-12-10").put("abolition_date", "2027-12-31")
+                .put("validity_status", "VALID").put("validity_raw", "现行有效");
+        entry.putArray("issuing_organs").add("合成市人力资源和社会保障局").add("合成市财政局");
         Path path = root.resolve(batch + ".jsonl");
         Files.writeString(path, entry.toString() + "\n");
         return path;
@@ -223,5 +228,108 @@ class PolicyCorpusIntegrationTest {
         assertFalse(expanded.stream().anyMatch(document -> document.getText().contains("第十三条")));
         index(manifest("hybrid-new", "2026-12-15T10:00:00+08:00", "新版本已替换旧内容，此处仅用于验证发布指针隔离。"));
         assertTrue(repository.searchKeywords(PROFILE, new String[]{"原享受期未满"}, 3).isEmpty());
+    }
+
+    @Test void keywordRankingWeightsRareTermsAndIsDeterministic() throws Exception {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            if (i > 0) body.append("</p><p>");
+            body.append("合成规则段落").append(i).append("：本条仅用于构造高频词。");
+        }
+        body.append("</p><p>合成特例：仅此短片段出现独有词。");
+        index(manifest("rare", "2026-12-14T10:00:00+08:00", body.toString()));
+        var first = repository.searchKeywords(PROFILE, new String[]{"规则", "特例"}, 5);
+        var second = repository.searchKeywords(PROFILE, new String[]{"规则", "特例"}, 5);
+        assertEquals(first.stream().map(Document::getId).toList(), second.stream().map(Document::getId).toList());
+        assertFalse(first.isEmpty());
+        assertTrue(first.getFirst().getText().contains("特例"));
+    }
+
+    @Test void documentBoundaryChunksAreAddedOnlyForBoundaryIntent() throws Exception {
+        Path manifest = manifest("boundary", "2026-12-14T10:00:00+08:00",
+                "第一条 合成规则说明甲。</p><p>第二条 合成规则说明乙，内容稍长。</p><p>海淀区人力资源和社会保障局办公室 2025年1月2日印发。");
+        index(manifest);
+        var store = new CorpusVectorStore(repository, PROFILE, text -> new float[]{0, 1, 0});
+        var withoutIntent = store.hybridSearch("合成规则是什么", SearchRequest.builder().query("合成规则").topK(3).similarityThreshold(0.6).build());
+        assertFalse(withoutIntent.stream().anyMatch(document -> document.getText().contains("2025年1月2日印发")));
+        var withIntent = store.hybridSearch("合成规则的版记是什么", SearchRequest.builder().query("版记").topK(3).similarityThreshold(0.6).build());
+        assertTrue(withIntent.stream().anyMatch(document -> document.getText().contains("2025年1月2日印发")));
+        var clauseOnly = repository.searchKeywords(PROFILE, new String[]{"第一条"}, 3);
+        var expandedClause = repository.expandSections(PROFILE, clauseOnly, 12);
+        assertFalse(expandedClause.stream().anyMatch(document -> document.getText().contains("2025年1月2日印发")));
+    }
+
+    @Test void clauseReferencingPriorArticlePullsInTheDefiningArticle() throws Exception {
+        index(manifest("reference", "2026-12-14T10:00:00+08:00",
+                "第二条 合成对象为甲类人员。</p><p>第三条 上述人员符合下列条件的，可以申请补贴。</p><p>第四条 其他无关内容。"));
+        var third = repository.searchKeywords(PROFILE, new String[]{"上述人员"}, 1);
+        assertEquals(1, third.size());
+        var expanded = repository.expandSections(PROFILE, third, 12);
+        assertTrue(expanded.stream().anyMatch(document -> document.getText().contains("合成对象为甲类人员")));
+        assertFalse(expanded.stream().anyMatch(document -> document.getText().contains("其他无关内容")));
+    }
+
+    @Test void versionMetadataIsPersistedFromManifestEntry() throws Exception {
+        index(manifest("metadata", "2026-12-14T10:00:00+08:00", "合成元数据测试正文，仅用于验证版本元数据落库。"));
+        try (var connection = connections.open(); var statement = connection.prepareStatement("""
+                SELECT document_no, issuing_organs::text AS organs, region, category,
+                       written_date::text AS written, publish_date::text AS published,
+                       implementation_date::text AS implementation, abolition_date::text AS abolition,
+                       validity_status, validity_raw
+                FROM policy_corpus.t_policy_version LIMIT 1
+                """);
+             var result = statement.executeQuery()) {
+            assertTrue(result.next());
+            assertEquals("京测〔2026〕1号", result.getString("document_no"));
+            assertTrue(result.getString("organs").contains("合成市人力资源和社会保障局"));
+            assertTrue(result.getString("organs").contains("合成市财政局"));
+            assertEquals("北京市", result.getString("region"));
+            assertEquals("通知", result.getString("category"));
+            assertEquals("2026-12-01", result.getString("written"));
+            assertEquals("2026-12-02", result.getString("published"));
+            assertEquals("2026-12-10", result.getString("implementation"));
+            assertEquals("2027-12-31", result.getString("abolition"));
+            assertEquals("VALID", result.getString("validity_status"));
+            assertEquals("现行有效", result.getString("validity_raw"));
+        }
+        var docs = query();
+        assertFalse(docs.isEmpty());
+        var meta = docs.getFirst().getMetadata();
+        assertEquals("京测〔2026〕1号", meta.get("document_no"));
+        assertEquals("VALID", meta.get("validity_status"));
+        assertEquals("北京市", meta.get("region"));
+        assertEquals("2026-12-10", meta.get("implementation_date"));
+        assertTrue(String.valueOf(meta.get("issuing_organs")).contains("合成市人力资源和社会保障局"));
+    }
+
+    @Test void retrievalEvidenceMetadataFlowsIntoPromptContextAndSourceEvents() throws Exception {
+        index(manifest("meta-flow", "2026-12-20T10:00:00+08:00", "合成元数据检索正文，用于验证元数据进入提示词与来源事件。"));
+        var store = new CorpusVectorStore(repository, PROFILE, text -> new float[]{1, 0, 0});
+        var rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var service = new PolicyEvidenceService(store, rewriter, 5, 0.6);
+        var bundle = service.retrieve("合成元数据检索正文");
+        assertFalse(bundle.evidence().isEmpty());
+        var first = bundle.evidence().getFirst();
+        assertEquals("京测〔2026〕1号", first.documentNo());
+        assertEquals("合成市人力资源和社会保障局、合成市财政局", first.issuingOrgans());
+        assertEquals("北京市", first.region());
+        assertEquals("VALID", first.validityStatus());
+        assertEquals("2026-12-10", first.implementationDate());
+        String context = bundle.context();
+        assertTrue(context.contains("文号 京测〔2026〕1号"));
+        assertTrue(context.contains("发文机关 合成市人力资源和社会保障局、合成市财政局"));
+        assertFalse(context.contains("来源清单标注的效力为"));
+        assertFalse(context.contains("清单标注的效力"));
+
+        ChatModel model = mock(ChatModel.class);
+        when(model.stream(any(org.springframework.ai.chat.prompt.Prompt.class))).thenReturn(Flux.just(new ChatResponse(List.of(new Generation(new AssistantMessage("合成回答 [E1]"))))));
+        var app = new PolicyApp(model, MessageWindowChatMemory.builder().build(), service);
+        var events = app.streamAnswer("合成元数据检索正文", "meta-flow-chat", model).collectList().block();
+        assertNotNull(events);
+        String sourcesJson = String.valueOf(events.getFirst().data());
+        assertTrue(sourcesJson.contains("documentNo=京测〔2026〕1号"));
+        assertTrue(sourcesJson.contains("validityStatus=VALID"));
+        verify(model).stream(any(org.springframework.ai.chat.prompt.Prompt.class));
     }
 }
