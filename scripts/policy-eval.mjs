@@ -3,8 +3,10 @@
  * 政策通固定评测基线脚本
  * 用法：node scripts/policy-eval.mjs [--case id] [--category 类别] [--model deepseek-flash] [--out file]
  * 每题支持：expectedKeywordGroups（每组至少命中一个）、forbiddenPatterns（不得命中的正则）、
- * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、requireCitations。
- * 报告保存完整 answer 与 sourceList，供人工复核语义正确性。
+ * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、
+ * expectedEffectiveStatusAnyOf（命中来源的时效状态至少一个匹配）、requireCitations、
+ * asOf（可选基准日 YYYY-MM-DD）。
+ * 引用校验：回答中的 [E#] 必须存在于 sources；报告保存完整 answer 与 sourceList，供人工复核语义正确性。
  * 研究模式需要登录：设置 EVAL_USERNAME / EVAL_PASSWORD 环境变量。
  */
 import fs from 'node:fs'
@@ -55,6 +57,7 @@ async function runCase(c, cookie) {
   const started = Date.now()
   const params = new URLSearchParams({ message: c.question, chatId: `eval-${c.id}-${Date.now()}`, model })
   if (c.mode === 'writing' && c.writingType) params.set('writingType', c.writingType)
+  if (c.asOf) params.set('asOf', c.asOf)
   const res = await fetch(`${baseUrl}${endpointFor(c)}?${params}`, {
     headers: cookie ? { Cookie: cookie } : {}
   })
@@ -114,6 +117,9 @@ async function runCase(c, cookie) {
   }
   const latencyMs = Date.now() - started
   const citations = (text.match(/[\[［]E\d+/g) || []).length
+  const citationIds = [...new Set([...text.matchAll(/[\[［](E\d+)[\]］]/g)].map((m) => m[1]))]
+  const sourceIds = new Set((Array.isArray(sources) ? sources : []).map((s) => s.id))
+  const invalidCitations = citationIds.filter((id) => !sourceIds.has(id))
   const keywordGroups = c.expectedKeywordGroups || (c.expectedKeywords || []).map((k) => [k])
   const groupResults = keywordGroups.map((group) => {
     const hitBy = group.find((k) => text.includes(k)) || null
@@ -135,22 +141,35 @@ async function runCase(c, cookie) {
   }
   const sourceList = Array.isArray(sources) ? sources.map((s) => ({
     id: s.id, title: s.title || '', url: s.url || null, location: s.location || null,
+    effectiveAsOf: s.effectiveAsOf || null, effectiveStatus: s.effectiveStatus || null,
+    effectiveBasis: s.effectiveBasis || null, documentNo: s.documentNo || null,
+    issuingOrgans: s.issuingOrgans || null, publishDate: s.publishDate || null,
+    implementationDate: s.implementationDate || null, abolitionDate: s.abolitionDate || null,
+    validityStatus: s.validityStatus || null,
+    text: String(s.text || ''),
     textPreview: String(s.text || '').replace(/\s+/g, ' ').slice(0, 80)
   })) : []
   const sourceExpected = c.expectedSourceAnyOf || []
+  const sourceHay = (s) => [s.title, s.url, s.text].filter(Boolean).join('\n')
   let sourceMatched = null
   if (sourceExpected.length) {
-    sourceMatched = Array.isArray(sources) && sources.some((s) => {
-      const hay = [s.title, s.url, s.text].filter(Boolean).join('\n')
-      return sourceExpected.some((marker) => hay.includes(marker))
-    })
+    sourceMatched = Array.isArray(sources) && sources.some((s) =>
+      sourceExpected.some((marker) => sourceHay(s).includes(marker)))
+  }
+  let effectiveStatusMatched = null
+  if (c.expectedEffectiveStatusAnyOf?.length) {
+    const candidates = (Array.isArray(sources) ? sources : []).filter((s) =>
+      !sourceExpected.length || sourceExpected.some((marker) => sourceHay(s).includes(marker)))
+    effectiveStatusMatched = candidates.some((s) => c.expectedEffectiveStatusAnyOf.includes(s.effectiveStatus))
   }
   const completed = ['COMPLETED', 'FINISHED'].includes(doneStatus) && !errorMessage && text.trim().length > 0
-  const evidenceOk = !c.requireCitations || (citations > 0 && sourceList.length > 0)
-  const pass = completed && missing.length === 0 && forbiddenHits.length === 0 && evidenceOk && sourceMatched !== false
+  const evidenceOk = !c.requireCitations || (citations > 0 && sourceList.length > 0 && invalidCitations.length === 0)
+  const pass = completed && missing.length === 0 && forbiddenHits.length === 0 && evidenceOk
+    && sourceMatched !== false && effectiveStatusMatched !== false
   return {
-    id: c.id, category: c.category, mode: c.mode, model, pass, completed, doneStatus, error: errorMessage || null,
-    keywordHits: hits, keywordMissing: missing, forbiddenHits, sourceMatched, citations, sources: sourceList.length,
+    id: c.id, category: c.category, mode: c.mode, model, asOf: c.asOf || null, pass, completed, doneStatus, error: errorMessage || null,
+    keywordHits: hits, keywordMissing: missing, forbiddenHits, sourceMatched, effectiveStatusMatched,
+    citations, citationIds, invalidCitations, sources: sourceList.length,
     textChars: text.length, latencyMs, answer: text, sourceList
   }
 }
@@ -165,7 +184,7 @@ for (const c of cases) {
   try {
     const r = await runCase(c, cookie)
     results.push(r)
-    const detail = `完成=${r.completed} 引用=${r.citations}/${r.sources} 缺失关键词组=${(r.keywordMissing || []).join(' ; ') || '-'} 禁用命中=${(r.forbiddenHits || []).join(' ; ') || '-'}${r.sourceMatched === null ? '' : ` 来源匹配=${r.sourceMatched}`} 耗时=${r.latencyMs}ms`
+    const detail = `完成=${r.completed} 引用=${r.citations}/${r.sources} 无效引用=${(r.invalidCitations || []).length} 缺失关键词组=${(r.keywordMissing || []).join(' ; ') || '-'} 禁用命中=${(r.forbiddenHits || []).join(' ; ') || '-'}${r.sourceMatched === null ? '' : ` 来源匹配=${r.sourceMatched}`}${r.effectiveStatusMatched === null ? '' : ` 时效状态匹配=${r.effectiveStatusMatched}`} 耗时=${r.latencyMs}ms`
     console.log(`${r.pass ? 'PASS' : r.skipped ? 'SKIP' : 'FAIL'} ${r.id} [${c.category || r.mode}/${r.mode}] ${r.skipped ? r.reason : detail}`)
   } catch (e) {
     results.push({ id: c.id, category: c.category, mode: c.mode, model, pass: false, error: String(e?.message || e) })

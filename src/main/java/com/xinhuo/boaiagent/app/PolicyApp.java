@@ -23,6 +23,10 @@ public class PolicyApp {
     private static final String ANSWER_SKILL = loadSkill("beijing-policy-answer");
     private static final String ANALYSIS_SKILL = loadSkill("beijing-policy-analysis");
     private static final String WRITING_SKILL = loadSkill("gongwen-writing");
+    private static final String EFFECTIVENESS_RULE = "时效判断规则：证据中的「时效标注（截至 基准日）」由库内收录的实施日期、废止日期与来源页面有效性标注计算。"
+            + "标注为已废止或尚未施行的文件不得作为当前可办理、可申领或继续享受的依据，只能用于说明历史规定或生效时间；"
+            + "标注为「" + com.xinhuo.boaiagent.policy.retrieval.PolicyEffectiveness.Status.UNKNOWN.label() + "」时，"
+            + "不得根据发布日期、文号年份或常识推断其仍然有效或已经失效，回答该文件是否有效时须说明库内未收录明确时效信息、以官方原文或主管部门认定为准。";
 
     private final ChatModel defaultModel;
     private final ChatMemory chatMemory;
@@ -57,7 +61,13 @@ public class PolicyApp {
 
     public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model,
                                           ChatMemory memory, ChatOptions options) {
-        return streamWithEvidence(question, conversationId, model, memory, options, ANSWER_SKILL, true);
+        return streamAnswer(question, conversationId, model, memory, options, null);
+    }
+
+    /** 指定基准日（为空则按北京时间当天），用于时效问答与评测。 */
+    public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model,
+                                          ChatMemory memory, ChatOptions options, LocalDate asOf) {
+        return streamWithEvidence(question, conversationId, model, memory, options, ANSWER_SKILL, true, asOf);
     }
 
     /** 深度分析：同样只基于已入库资料，不使用联网搜索或外部工具。 */
@@ -67,7 +77,12 @@ public class PolicyApp {
 
     public Flux<StreamEvent> streamAnalysis(String question, String conversationId, ChatModel model,
                                             ChatMemory memory, ChatOptions options) {
-        return streamWithEvidence(question, conversationId, model, memory, options, ANALYSIS_SKILL, true);
+        return streamAnalysis(question, conversationId, model, memory, options, null);
+    }
+
+    public Flux<StreamEvent> streamAnalysis(String question, String conversationId, ChatModel model,
+                                            ChatMemory memory, ChatOptions options, LocalDate asOf) {
+        return streamWithEvidence(question, conversationId, model, memory, options, ANALYSIS_SKILL, true, asOf);
     }
 
     /** 公文写作：按公文写作 Skill 起草，不强制要求知识库命中证据。 */
@@ -102,7 +117,7 @@ public class PolicyApp {
 
     private Flux<StreamEvent> streamWithEvidence(String question, String conversationId, ChatModel model,
                                                  ChatMemory memory, ChatOptions options, String skill,
-                                                 boolean requireEvidence) {
+                                                 boolean requireEvidence, LocalDate asOf) {
         // 重写与检索在工作线程执行。
         return Flux.defer(() -> {
             var history = memory.get(conversationId).stream()
@@ -114,7 +129,8 @@ public class PolicyApp {
                 previous = previous.substring(Math.max(0, previous.length() - 4000));
                 retrievalInput = "本轮问题：" + question + "\n此前用户补充（仅用于理解本轮问题）：\n" + previous;
             }
-            var bundle = evidenceService.retrieve(retrievalInput);
+            LocalDate requestDate = asOf == null ? todayDate() : asOf;
+            var bundle = evidenceService.retrieve(retrievalInput, requestDate);
             var sources = bundle.evidence().stream().map(item -> {
                 var source = new java.util.LinkedHashMap<String, Object>();
                 source.put("id", item.id()); source.put("documentId", item.documentId());
@@ -134,6 +150,9 @@ public class PolicyApp {
                 source.put("abolitionDate", item.abolitionDate());
                 source.put("validityStatus", item.validityStatus());
                 source.put("validityRaw", item.validityRaw());
+                source.put("effectiveAsOf", bundle.asOf().toString());
+                source.put("effectiveStatus", item.effectiveStatus());
+                source.put("effectiveBasis", item.effectiveBasis());
                 return source;
             }).toList();
             Flux<StreamEvent> sourceEvent = Flux.just(new StreamEvent("sources", sources));
@@ -143,7 +162,8 @@ public class PolicyApp {
             }
             ChatClient client = client(model, memory, skill);
             var spec = client.prompt()
-                    .system(skill + "\n本次请求日期（北京时间）：" + today() + "\n\n本次证据：\n" + bundle.context())
+                    .system(skill + "\n本次请求日期（北京时间）：" + bundle.asOf() + "\n" + EFFECTIVENESS_RULE
+                            + "\n\n本次证据：\n" + bundle.context())
                     .user(question)
                     .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
             if (options != null) spec = spec.options(options);
@@ -158,8 +178,12 @@ public class PolicyApp {
                 .build();
     }
 
+    private static LocalDate todayDate() {
+        return LocalDate.now(ZoneId.of("Asia/Shanghai"));
+    }
+
     private static String today() {
-        return LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
+        return todayDate().toString();
     }
 
     public Flux<String> doChatByStream(String question, String conversationId, ChatModel model) {
