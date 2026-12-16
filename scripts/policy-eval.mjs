@@ -142,8 +142,10 @@ async function runCase(c, cookie) {
   const sourceList = Array.isArray(sources) ? sources.map((s) => ({
     id: s.id, title: s.title || '', url: s.url || null, location: s.location || null,
     effectiveAsOf: s.effectiveAsOf || null, effectiveStatus: s.effectiveStatus || null,
-    effectiveBasis: s.effectiveBasis || null, implementationDate: s.implementationDate || null,
-    abolitionDate: s.abolitionDate || null, validityStatus: s.validityStatus || null,
+    effectiveBasis: s.effectiveBasis || null, documentNo: s.documentNo || null,
+    issuingOrgans: s.issuingOrgans || null, publishDate: s.publishDate || null,
+    implementationDate: s.implementationDate || null, abolitionDate: s.abolitionDate || null,
+    validityStatus: s.validityStatus || null,
     text: String(s.text || ''),
     textPreview: String(s.text || '').replace(/\s+/g, ' ').slice(0, 80)
   })) : []

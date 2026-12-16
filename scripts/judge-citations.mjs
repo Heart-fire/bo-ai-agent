@@ -40,7 +40,8 @@ const onlyCase = opt('--case', '')
 const limit = Number(opt('--limit', '0'))
 const concurrency = Math.max(1, Number(opt('--concurrency', '2')) || 2)
 const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'))
-let cases = (report.results || []).filter((r) => !r.skipped && r.answer && !r.error && (!onlyCase || r.id === onlyCase))
+// 写作模式不检索证据，不参与引用支持度评审
+let cases = (report.results || []).filter((r) => !r.skipped && r.mode !== 'writing' && r.answer && !r.error && (!onlyCase || r.id === onlyCase))
 if (limit > 0) cases = cases.slice(0, limit)
 if (!cases.length) {
   console.error('没有可评审的用例（需要带 answer 的评测报告）')
@@ -67,8 +68,16 @@ function buildUserPrompt(item) {
   const evidence = citedIds.map((id) => sourceMap.get(id)).filter(Boolean).slice(0, 12)
   const blocks = evidence.map((s) => {
     const text = String(s.text || s.textPreview || '').replace(/\s+/g, ' ').slice(0, 3500)
-    const meta = [s.title, s.sourceUrl || s.url, s.effectiveAsOf ? `时效截至${s.effectiveAsOf}:${s.effectiveStatus}` : null]
-      .filter(Boolean).join(' | ')
+    const meta = [
+      s.title, s.sourceUrl || s.url,
+      s.documentNo ? `文号:${s.documentNo}` : null,
+      s.issuingOrgans ? `发文机关:${s.issuingOrgans}` : null,
+      s.publishDate ? `发布日期:${s.publishDate}` : null,
+      s.implementationDate ? `实施日期:${s.implementationDate}` : null,
+      s.abolitionDate ? `废止日期:${s.abolitionDate}` : null,
+      s.validityStatus ? `来源有效性:${s.validityStatus}` : null,
+      s.effectiveAsOf ? `时效截至${s.effectiveAsOf}:${s.effectiveStatus}(${s.effectiveBasis || ''})` : null
+    ].filter(Boolean).join(' | ')
     return `[${s.id}] ${meta}\n${text}`
   }).join('\n\n')
   return `问题：${item.question || '(见评测题集)'}\n基准日 asOf：${item.asOf || '默认当天'}\n\n回答：\n${item.answer}\n\n回答引用的证据：\n${blocks || '(回答未引用任何证据)'}\n\n请输出 JSON。`
