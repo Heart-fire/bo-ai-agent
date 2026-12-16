@@ -21,7 +21,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；apply-update <数据集目录或minio://bucket/prefix> <changes.json 键或路径>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；apply-update <数据集目录或minio://bucket/prefix> <changes.json 键或路径> [结果报告路径]；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -94,8 +94,10 @@ public final class PolicyIngestionCli {
                 }
             }
             case "apply-update" -> {
-                requireArgs(args, 3);
-                output = applyUpdate(args[1], args[2], corpus);
+                if (args.length != 3 && args.length != 4) {
+                    throw new IllegalArgumentException("用法：apply-update <location> <changes.json 键或路径> [结果报告路径]");
+                }
+                output = applyUpdate(args[1], args[2], args.length == 4 ? Path.of(args[3]) : null, corpus, mapper);
             }
             case "submit" -> {
                 requireArgs(args, 4);
@@ -193,7 +195,8 @@ public final class PolicyIngestionCli {
     }
 
     /** 消费 changes.json，仅导入 NEW/CHANGED 条目，返回导入结果摘要；同批重跑由入库幂等约束保证不重复建版本。 */
-    private static Object applyUpdate(String location, String changesArg, PolicyCorpusRepository corpus) throws Exception {
+    private static Object applyUpdate(String location, String changesArg, Path reportPath,
+                                      PolicyCorpusRepository corpus, ObjectMapper mapper) throws Exception {
         ObjectStore store = null;
         Path root = null;
         String changesKey;
@@ -221,9 +224,24 @@ public final class PolicyIngestionCli {
         result.put("changedCount", plan.changedCount());
         result.put("unchangedCount", plan.unchangedCount());
         result.put("targetExternalIds", targets);
+        List<Map<String, Object>> itemViews = new ArrayList<>();
+        for (var item : plan.items()) {
+            if (!"NEW".equals(item.changeType()) && !"CHANGED".equals(item.changeType())) continue;
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("external_id", item.externalId());
+            view.put("url", item.url());
+            view.put("title", item.title());
+            view.put("document_no", item.documentNo());
+            view.put("change_type", item.changeType());
+            view.put("content_md5", item.contentMd5());
+            view.put("changed_fields", item.changedFields());
+            itemViews.add(view);
+        }
+        result.put("items", itemViews);
         if (targets.isEmpty()) {
             result.put("skipped", true);
             result.put("message", "本批无 NEW/CHANGED 条目，跳过导入");
+            writeUpdateReport(reportPath, result, mapper);
             return result;
         }
         var publisher = publisherFromEnv();
@@ -241,7 +259,14 @@ public final class PolicyIngestionCli {
         result.put("failed", outcomes.size() - imported);
         result.put("states", states);
         result.put("outcomes", outcomes);
+        writeUpdateReport(reportPath, result, mapper);
         return result;
+    }
+
+    private static void writeUpdateReport(Path reportPath, Map<String, Object> result, ObjectMapper mapper) throws Exception {
+        if (reportPath == null) return;
+        if (reportPath.getParent() != null) Files.createDirectories(reportPath.getParent());
+        Files.writeString(reportPath, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(result));
     }
 
     /** 读取清单并为本批次已登记的附件关联提交解析任务；操作键包含原件哈希与向量档位，重复提交幂等。 */

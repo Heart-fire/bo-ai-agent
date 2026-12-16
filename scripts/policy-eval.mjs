@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 政策通固定评测基线脚本
- * 用法：node scripts/policy-eval.mjs [--case id] [--category 类别] [--model deepseek-flash] [--concurrency 2] [--out file]
+ * 用法：node scripts/policy-eval.mjs [--case id] [--cases id1,id2] [--category 类别] [--model deepseek-flash] [--concurrency 2] [--out file]
  * --concurrency 默认 2，需不超过后端 policy.runtime.max-concurrent-runs（本地配置为 2），否则多余请求会被限流拒绝。
  * 每题支持：expectedKeywordGroups（每组至少命中一个）、forbiddenPatterns（不得命中的正则）、
  * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、
@@ -23,11 +23,14 @@ const opt = (name, fallback) => {
 const baseUrl = (process.env.POLICY_EVAL_BASE_URL || 'http://127.0.0.1:8123/api').replace(/\/$/, '')
 const model = opt('--model', process.env.POLICY_EVAL_MODEL || 'deepseek-flash')
 const onlyCase = opt('--case', '')
+const onlyCases = opt('--cases', '').split(',').map((s) => s.trim()).filter(Boolean)
 const onlyCategory = opt('--category', '')
 const dataset = JSON.parse(fs.readFileSync(path.join(root, 'eval', 'policy-eval-set.json'), 'utf8'))
-const cases = dataset.cases.filter((c) => (!onlyCase || c.id === onlyCase) && (!onlyCategory || c.category === onlyCategory))
+const cases = dataset.cases.filter((c) => (!onlyCase || c.id === onlyCase)
+  && (!onlyCases.length || onlyCases.includes(c.id))
+  && (!onlyCategory || c.category === onlyCategory))
 if (!cases.length) {
-  console.error(`未找到评测用例：case=${onlyCase || '*'} category=${onlyCategory || '*'}`)
+  console.error(`未找到评测用例：case=${onlyCase || '*' } cases=${onlyCases.join(',') || '*'} category=${onlyCategory || '*'}`)
   process.exit(2)
 }
 
