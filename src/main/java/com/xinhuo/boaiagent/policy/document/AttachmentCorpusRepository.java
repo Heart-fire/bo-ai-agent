@@ -361,11 +361,9 @@ public final class AttachmentCorpusRepository {
                                        ParsedAttachment parsed, PolicyCorpusRepository.Profile profile,
                                        List<float[]> vectors, String identityKey) throws SQLException, IOException {
         UUID versionId = CorpusFiles.id(documentId + "\n" + parsed.recipe() + "\n" + parsed.contentHash());
-        execute(connection, """
-                INSERT INTO policy_corpus.t_policy_version(id,document_id,normalized_sha256,parser_recipe,origin_capture_id,title,blocks)
-                VALUES(?,?,?,?,?,?,?::jsonb) ON CONFLICT DO NOTHING
-                """, versionId, documentId, parsed.contentHash(), parsed.recipe(), record.parentCaptureId(),
-                parsed.title(), CorpusFiles.JSON.writeValueAsString(parsed.blocks()));
+        var metadata = inheritedMetadata(connection, record.parentCaptureId());
+        PolicyCorpusRepository.insertVersion(connection, versionId, documentId, parsed.contentHash(), parsed.recipe(),
+                record.parentCaptureId(), parsed.title(), CorpusFiles.JSON.writeValueAsString(parsed.blocks()), metadata);
         for (int i = 0; i < parsed.blocks().size(); i++) {
             HtmlPolicyParser.Block block = parsed.blocks().get(i);
             UUID chunkId = CorpusFiles.id(versionId + "\n" + i);
@@ -383,6 +381,20 @@ public final class AttachmentCorpusRepository {
             }
         }
         return versionId;
+    }
+
+    private static PolicyCorpusRepository.VersionMetadata inheritedMetadata(Connection connection, UUID captureId)
+            throws SQLException, IOException {
+        if (captureId == null) return PolicyCorpusRepository.VersionMetadata.empty();
+        try (var statement = connection.prepareStatement(
+                "SELECT manifest_entry::text FROM policy_corpus.t_source_capture WHERE id=?")) {
+            statement.setObject(1, captureId);
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) return PolicyCorpusRepository.VersionMetadata.empty();
+                return PolicyCorpusRepository.VersionMetadata.fromManifest(
+                        CorpusFiles.JSON.readTree(result.getString(1)), false);
+            }
+        }
     }
 
     private static boolean lockLease(Connection connection, IngestTask task) throws SQLException {

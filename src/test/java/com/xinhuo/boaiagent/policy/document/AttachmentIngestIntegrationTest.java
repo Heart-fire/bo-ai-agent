@@ -112,6 +112,23 @@ class AttachmentIngestIntegrationTest {
         Map<String, AttachmentCorpusRepository.AttachmentRecord> byAnchor = new java.util.LinkedHashMap<>();
         fixture.attachments().forEach(a -> byAnchor.put(a.anchorText(), a));
         assertEquals("INDEXED", attachments.find(byAnchor.get("Word 附件").id()).orElseThrow().status());
+        var wordRecord = attachments.find(byAnchor.get("Word 附件").id()).orElseThrow();
+        try (var connection = connections.open(); var statement = connection.prepareStatement("""
+                SELECT document_no, region, validity_status, validity_raw, publish_date::text AS published,
+                       issuing_organs::text AS organs
+                FROM policy_corpus.t_policy_version WHERE id=?
+                """)) {
+            statement.setObject(1, wordRecord.versionId());
+            try (var result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals("", result.getString("document_no"), "附件不继承父文号");
+                assertEquals("北京市", result.getString("region"));
+                assertEquals("VALID", result.getString("validity_status"));
+                assertEquals("现行有效", result.getString("validity_raw"));
+                assertEquals("2026-12-02", result.getString("published"));
+                assertTrue(result.getString("organs").contains("合成市人力资源和社会保障局"));
+            }
+        }
         assertEquals("INDEXED", attachments.find(byAnchor.get("标准表").id()).orElseThrow().status());
         assertEquals("INDEXED", attachments.find(byAnchor.get("文本 PDF").id()).orElseThrow().status());
         var scan = attachments.find(byAnchor.get("扫描 PDF").id()).orElseThrow();
@@ -131,7 +148,10 @@ class AttachmentIngestIntegrationTest {
                 && String.valueOf(d.getMetadata().get("title")).contains("附件：Word 附件")));
         assertTrue(hits.stream().anyMatch(d -> d.getText().contains("最高补贴(万元)")
                 && String.valueOf(d.getMetadata().get("title")).contains("附件：标准表")));
-        assertTrue(hits.stream().anyMatch(d -> d.getMetadata().get("source_url").equals("https://zyk.bjhd.gov.cn/files/notice.docx")));
+        assertTrue(hits.stream().anyMatch(d -> d.getMetadata().get("source_url").equals("https://zyk.bjhd.gov.cn/files/notice.docx")
+                && "VALID".equals(d.getMetadata().get("validity_status"))
+                && "北京市".equals(d.getMetadata().get("region"))
+                && "".equals(d.getMetadata().get("document_no"))));
         assertTrue(hits.stream().noneMatch(d -> String.valueOf(d.getMetadata().get("source_url")).contains("scan.pdf")));
     }
 
@@ -722,7 +742,12 @@ class AttachmentIngestIntegrationTest {
                 .put("source_id", "synthetic-source").put("batch_id", batch).put("external_id", "policy-one")
                 .put("url", HTML_URL).put("content_type", "text/html").put("fetched_at", fetchedAt)
                 .put("http_status", 200).put("raw_path", htmlKey).put("raw_sha256", CorpusFiles.hash(html))
-                .put("raw_bytes", html.length).put("content_selector", "article");
+                .put("raw_bytes", html.length).put("content_selector", "article")
+                .put("document_no", "京测〔2026〕1号").put("region", "北京市").put("category", "通知")
+                .put("written_time", "2026-12-01").put("publish_time", "2026-12-02")
+                .put("implementation_date", "2026-12-10").put("abolition_date", "2027-12-31")
+                .put("validity_status", "VALID").put("validity_raw", "现行有效");
+        entry.putArray("issuing_organs").add("合成市人力资源和社会保障局").add("合成市财政局");
         ArrayNode array = entry.putArray("links");
         links.forEach(array::add);
         Path manifest = root.resolve(batch + ".jsonl");

@@ -31,7 +31,7 @@ public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriev
     @Override public List<Document> hybridSearch(String originalQuestion, SearchRequest request) {
         List<Document> semantic = similaritySearch(request);
         try {
-            List<Document> keyword = repository.searchKeywords(profile, keywords(originalQuestion), request.getTopK());
+            List<Document> keyword = repository.searchKeywords(profile, keywords(originalQuestion), Math.max(request.getTopK(), 20));
             var merged = new java.util.LinkedHashMap<String, Document>();
             var scores = new java.util.HashMap<String, Double>();
             for (List<Document> channel : List.of(semantic, keyword)) {
@@ -45,11 +45,18 @@ public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriev
                     .sorted(java.util.Comparator.<Document>comparingDouble(document -> scores.get(document.getId())).reversed()
                             .thenComparing(Document::getId))
                     .limit(request.getTopK()).toList();
-            // 条件、材料等条款可能跨段，保留各段原始片段编号。
-            return repository.expandSections(profile, ranked, 60);
+            // 条件、材料等条款可能跨段，保留各段原始片段编号；文号/印发等文件级信息在版头版记，补充命中版本的边界片段。
+            return repository.expandSections(profile, ranked, 60, asksDocumentBoundary(originalQuestion));
         } catch (SQLException e) {
             throw new IllegalStateException("政策混合检索失败", e);
         }
+    }
+
+    private static final java.util.regex.Pattern DOCUMENT_BOUNDARY_INTENT =
+            java.util.regex.Pattern.compile("(?s).*(发文字号|文号|文件号|印发|版记|落款|发文机关).*");
+
+    private static boolean asksDocumentBoundary(String question) {
+        return question != null && DOCUMENT_BOUNDARY_INTENT.matcher(question).matches();
     }
 
     private static String[] keywords(String question) {
@@ -63,7 +70,8 @@ public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriev
             terms.addAll(List.of("适用", "对象", "条件", "户籍"));
         if (text.matches("(?s).*(材料|携带|带什么).*")) terms.addAll(List.of("提交", "原件"));
         var chinese = java.util.regex.Pattern.compile("[\\p{IsHan}]{2,}").matcher(text);
-        var ignored = java.util.Set.of("请问", "什么", "哪些", "我的", "这个", "现在", "可以", "需要", "已经", "是否", "一下");
+        var ignored = java.util.Set.of("请问", "什么", "哪些", "我的", "这个", "现在", "可以", "需要", "已经", "是否", "一下",
+                "怎么", "如何", "多久", "哪个", "哪里", "能否", "分别", "具体", "告诉");
         while (chinese.find() && terms.size() < 96) {
             String word = chinese.group();
             if (word.length() <= 8 && !ignored.contains(word)) terms.add(word);
