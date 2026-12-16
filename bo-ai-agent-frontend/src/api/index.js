@@ -227,6 +227,8 @@ export const getAdminAuthEvents = (limit = 100) =>
   request.get('/ai/admin/auth-events', { params: { limit } }).then((r) => r.data)
 export const getAdminRuns = () =>
   request.get('/ai/admin/runs').then((r) => r.data)
+export const getAdminPolicyUpdates = () =>
+  request.get('/ai/admin/policy-updates').then((r) => r.data)
 
 export default {
   chatWithPolicyApp,

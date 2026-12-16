@@ -86,6 +86,12 @@ const routes = [
         name: 'AdminRuns',
         component: () => import('../views/admin/AdminRuns.vue'),
         meta: { title: '运行与模型 - 管理后台 - 政策通', adminTitle: '运行与模型' }
+      },
+      {
+        path: 'updates',
+        name: 'AdminUpdates',
+        component: () => import('../views/admin/AdminUpdates.vue'),
+        meta: { title: '政策更新 - 管理后台 - 政策通', adminTitle: '政策更新' }
       }
     ]
   }

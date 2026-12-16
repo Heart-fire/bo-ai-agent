@@ -73,6 +73,13 @@
             </svg>
             <span>采集与资源</span>
           </RouterLink>
+          <RouterLink to="/admin/updates" class="ad-nav-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4" />
+              <path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4" />
+            </svg>
+            <span>政策更新</span>
+          </RouterLink>
           <RouterLink to="/admin/storage" class="ad-nav-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <ellipse cx="12" cy="5" rx="8" ry="3" />
