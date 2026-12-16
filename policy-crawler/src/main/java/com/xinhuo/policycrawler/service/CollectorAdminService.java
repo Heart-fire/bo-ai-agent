@@ -29,10 +29,11 @@ public class CollectorAdminService {
     private static final Logger log = LoggerFactory.getLogger(CollectorAdminService.class);
     private static final DateTimeFormatter BATCH_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
-    public record SiteInfo(String siteCode, String name, String listUrl, boolean supported) { }
+    public record SiteInfo(String siteCode, String name, String homeUrl, String listUrl, boolean supported) { }
 
     private static final List<SiteInfo> SITES = List.of(
-            new SiteInfo("bjpolicy", "北京市政策文件", "https://www.beijing.gov.cn/zhengce/ztfl/list", true));
+            new SiteInfo(BeijingPolicyAdapter.SITE_CODE, "北京市政策文件", "https://www.beijing.gov.cn/",
+                    "https://www.beijing.gov.cn/zhengce/ztfl/list", true));
 
     public record StartRequest(String siteCode, Integer limit, String batchId, String triggerType) { }
 
@@ -54,18 +55,60 @@ public class CollectorAdminService {
     /** 首页政策分类站点表：站点基本信息 + 政策总数。 */
     public List<Map<String, Object>> listSites() {
         List<Map<String, Object>> result = new ArrayList<>();
-        int id = 1;
         for (SiteInfo site : SITES) {
-            Map<String, Object> view = new LinkedHashMap<>();
-            view.put("id", id++);
-            view.put("siteCode", site.siteCode());
-            view.put("name", site.name());
+            var view = siteView(site);
             view.put("listUrl", site.listUrl());
-            view.put("supported", site.supported());
-            view.put("policyCount", runs.countPolicies(site.siteCode()));
             result.add(view);
         }
         return result;
+    }
+
+    private Map<String, Object> siteView(SiteInfo site) {
+        var stats = runs.siteRunStats(site.siteCode());
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("id", SITES.indexOf(site) + 1);
+        view.put("siteCode", site.siteCode());
+        view.put("name", site.name());
+        view.put("homeUrl", site.homeUrl());
+        view.put("supported", site.supported());
+        view.put("policyCount", runs.countPolicies(site.siteCode()));
+        view.put("batchCount", stats.total());
+        view.put("lastCrawledAt", stats.lastCrawledAt());
+        return view;
+    }
+
+    public Map<String, Object> siteBatches(String siteCode, int limit, int offset) {
+        var site = siteView(requireSite(siteCode));
+        site.put("attachmentCount", runs.countDownloadedFiles(siteCode));
+        var items = runs.listRuns(siteCode, null, limit, offset).stream()
+                .map(this::batchView).toList();
+        return Map.of("site", site, "items", items, "total", site.get("batchCount"));
+    }
+
+    public Map<String, Object> batchDetail(String siteCode, Long id) {
+        var site = requireSite(siteCode);
+        var run = runs.findRun(id).filter(item -> siteCode.equals(item.siteCode()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "抓取批次不存在"));
+        var view = batchView(run);
+        view.put("siteName", site.name());
+        view.put("errorMessage", run.errorMessage());
+        attachCompare(view, run);
+        view.put("stats", statsView(run));
+        return view;
+    }
+
+    private Map<String, Object> batchView(CrawlModels.Run run) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("id", run.id());
+        view.put("batchId", run.batchId());
+        view.put("status", run.status());
+        view.put("indexCount", run.indexCount());
+        view.put("successCount", run.successCount());
+        view.put("failedCount", run.failedCount());
+        view.put("createdAt", run.createdAt());
+        view.put("startedAt", run.startedAt());
+        view.put("finishedAt", run.finishedAt());
+        return view;
     }
 
     /** 站点页：基本信息 + 抓取报告列表 + 政策台账。 */
@@ -74,13 +117,8 @@ public class CollectorAdminService {
         int safeLimit = Math.max(1, Math.min(policyLimit, 200));
         int safeOffset = Math.max(0, policyOffset);
 
-        Map<String, Object> basic = new LinkedHashMap<>();
-        basic.put("id", SITES.indexOf(site) + 1);
-        basic.put("siteCode", site.siteCode());
-        basic.put("name", site.name());
+        Map<String, Object> basic = siteView(site);
         basic.put("listUrl", site.listUrl());
-        basic.put("supported", site.supported());
-        basic.put("policyCount", runs.countPolicies(site.siteCode()));
 
         List<Map<String, Object>> reports = new ArrayList<>();
         for (var run : runs.listRuns(siteCode, null, 100, 0)) {

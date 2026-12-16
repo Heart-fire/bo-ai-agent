@@ -3,7 +3,7 @@
     <div class="ad-page-head">
       <div>
         <h1>政策更新</h1>
-        <p>政策变更批次、受影响评测题与定向回归结果（读取 MinIO updates/ 下的报告）</p>
+        <p>政策变更批次、受影响评测题与定向回归结果</p>
       </div>
       <div class="ad-page-actions">
         <span class="ad-badge">共 {{ updates.length }} 个更新批次</span>
@@ -21,7 +21,7 @@
 
     <template v-else>
       <p v-if="data?.error" class="ad-note">{{ data.error }}</p>
-      <div v-if="!updates.length" class="ad-empty">
+      <div v-if="!updates.length" class="ad-list-panel ad-empty">
         暂无政策更新记录。执行 apply-update 与 policy-update-eval 后，使用
         publish-update-report 发布报告到 updates/ 目录即可在此查看。
       </div>
@@ -167,6 +167,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { getAdminPolicyUpdates } from '../../api'
+import { updateStatusLabel as statusLabel, updateStatusTone as statusTone } from './admin-format'
 
 const loading = ref(true)
 const error = ref('')
@@ -198,14 +199,6 @@ function formatDate(value) {
 function percent(value) {
   if (value == null) return '—'
   return `${(Number(value) * 100).toFixed(1)}%`
-}
-
-function statusLabel(status) {
-  return { ok: '回归通过', regression: '发现回退', 'no-affected-cases': '未命中评测题' }[status] || status || '未知'
-}
-
-function statusTone(status) {
-  return status === 'ok' ? 'green' : status === 'regression' ? 'red' : status === 'no-affected-cases' ? 'amber' : 'slate'
 }
 
 function beforeAfter(before, after, format = (v) => v) {

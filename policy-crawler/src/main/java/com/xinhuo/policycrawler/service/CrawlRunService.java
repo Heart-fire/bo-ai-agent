@@ -98,6 +98,14 @@ public class CrawlRunService {
         return runs.findPreviousValidRun(siteCode, beforeRunId);
     }
 
+    public CrawlModels.SiteRunStats siteRunStats(String siteCode) {
+        return runs.statsBySite(siteCode);
+    }
+
+    public long countDownloadedFiles(String siteCode) {
+        return attachments.countDownloadedFilesBySite(siteCode);
+    }
+
     public List<CrawlModels.Run> listRuns(String siteCode, String status, int limit, int offset) {
         int safeLimit = Math.max(1, Math.min(limit, 200));
         int safeOffset = Math.max(0, offset);

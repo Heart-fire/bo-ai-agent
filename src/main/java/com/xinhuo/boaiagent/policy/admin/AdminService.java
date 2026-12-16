@@ -149,6 +149,7 @@ public class AdminService {
         out.put("failed", number(raw.get("runs:status:FAILED")));
         out.put("cancelled", number(raw.get("runs:status:CANCELLED")));
         out.put("rejected", number(raw.get("runs:rejected")));
+        out.put("metricsAvailable", raw.containsKey("collectedAt") && !raw.containsKey("error"));
         out.put("successRate", total > 0 ? round1(completed * 100.0 / total) : null);
         out.put("durationSumMs", durationSum);
         out.put("avgDurationMs", total > 0 ? Math.round(durationSum / (double) total) : null);
@@ -161,7 +162,7 @@ public class AdminService {
         out.put("rejects", namedCounts(raw, "rejects:"));
         Object collectedAt = raw.get("collectedAt");
         out.put("collectedAt", collectedAt == null ? null : collectedAt.toString());
-        out.put("scopeNote", "Redis 累计计数（未按天重置，重启 Redis 后清零）");
+        out.put("scopeNote", "运行指标为 Redis 累计计数，与概览所选天数无关。");
         return out;
     }
 
@@ -173,7 +174,7 @@ public class AdminService {
             String name = key.substring(prefix.length());
             if (name.isBlank()) continue;
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("name", name.replace('_', '/'));
+            row.put("name", "runs:status:".equals(prefix) ? name : name.replace('_', '/'));
             row.put("count", number(entry.getValue()));
             rows.add(row);
         }
@@ -554,7 +555,7 @@ public class AdminService {
         return info;
     }
 
-    private List<Map<String, Object>> documents() {
+    public List<Map<String, Object>> documents() {
         try {
             return jdbc.query("""
                     SELECT v.id AS version_id, v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,

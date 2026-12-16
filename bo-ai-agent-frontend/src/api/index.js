@@ -217,6 +217,14 @@ export const getAdminOverview = () =>
   request.get('/ai/admin/overview').then((r) => r.data)
 export const getAdminDashboard = (days = 7) =>
   request.get('/ai/admin/dashboard', { params: { days } }).then((r) => r.data)
+export const getAdminDocuments = () =>
+  request.get('/ai/admin/documents').then((r) => r.data)
+export const getAdminSources = () =>
+  request.get('/ai/admin/sources').then((r) => r.data)
+export const getAdminSourceBatches = (siteCode, params) =>
+  request.get(`/ai/admin/sources/${encodeURIComponent(siteCode)}/batches`, { params }).then((r) => r.data)
+export const getAdminSourceBatch = (siteCode, id) =>
+  request.get(`/ai/admin/sources/${encodeURIComponent(siteCode)}/batches/${encodeURIComponent(id)}`).then((r) => r.data)
 export const getAdminDocumentChunks = (versionId) =>
   request
     .get(`/ai/admin/documents/${encodeURIComponent(versionId)}/chunks`)

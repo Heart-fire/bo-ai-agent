@@ -25,6 +25,12 @@
         WHERE id = #{id}
     </update>
 
+    <select id="countDownloadedFilesBySite" resultType="long">
+        SELECT count(DISTINCT raw_sha256)
+        FROM policy_crawl.crawl_attachment
+        WHERE site_code = #{siteCode} AND download_status = 'SUCCESS'
+    </select>
+
     <select id="statsByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$AttachmentStats">
         SELECT count(*) AS total,
                count(DISTINCT COALESCE(raw_sha256, original_url)) AS distinct_count,

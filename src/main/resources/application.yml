@@ -24,6 +24,8 @@ spring:
 
 # 问答统一使用 PostgreSQL + pgvector 资料库，不再默认落回旧内存向量库。
 policy:
+  collector:
+    base-url: ${POLICY_COLLECTOR_BASE_URL:http://127.0.0.1:8124}
   storage:
     corpus-location: ${POLICY_CORPUS_STORAGE:minio://policy-corpus/corpus}
     avatar-location: ${POLICY_AVATAR_STORAGE:minio://policy-corpus/avatars}

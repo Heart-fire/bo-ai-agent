@@ -100,6 +100,8 @@ java -cp "target/classes;$(cat target/cp.txt)" com.xinhuo.policycrawler.cli.Poli
 
 打开浏览器：`http://127.0.0.1:8124/collector/index.html`（根路径 `/` 自动跳转）。
 
+政策通后台「采集与资源 → 数据源管理」和概览通过主应用的管理员接口读取抓取站点与批次。本机默认连接 `http://127.0.0.1:8124`。分开部署时，在主应用设置 `POLICY_COLLECTOR_BASE_URL` 为可达的抓取服务地址，抓取服务部署在内部网络。
+
 页面（Vue 3 + Vite，源码在 `frontend/`，构建产物输出到 `src/main/resources/static/collector/`）：
 
 ```bash
