@@ -1,51 +1,53 @@
 <template>
   <div class="chat-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
-    <button
-      v-if="sidebarOpen"
-      class="sidebar-scrim"
-      aria-label="关闭会话导航"
-      @click="sidebarOpen = false"
-    ></button>
+    <Transition name="chat-fade">
+      <button
+        v-if="sidebarOpen"
+        class="sidebar-scrim"
+        aria-label="关闭会话导航"
+        @click="sidebarOpen = false"
+      ></button>
+    </Transition>
+    <div class="sidebar-track">
     <aside
+      id="policy-chat-sidebar"
       class="sidebar"
       :class="{ 'is-open': sidebarOpen }"
+      :inert="sidebarCollapsed && !sidebarOpen"
       aria-label="会话导航"
     >
       <div class="sidebar-brand">
-        <button
-          class="brand"
-          aria-label="政策通，新建对话"
-          @click="handleNewChat"
-        >
-          <img class="brand-logo" src="/logo.svg" alt="" /><span
-            ><strong>政策通</strong><small>政策问答与写作助手</small></span
-          ></button
-        ><button
-          class="collapse-sidebar"
-          aria-label="收起侧边栏"
-          @click="sidebarCollapsed = true"
-        >
-          ◧
+        <button type="button" class="brand" aria-label="政策通，新建对话" @click="handleNewChat">
+          <img class="brand-logo" src="/logo.svg" alt="" />
+          <strong>政策通</strong>
         </button>
       </div>
-      <button class="new-chat" @click="handleNewChat">
-        <span aria-hidden="true">＋</span> 新建对话
+      <button type="button" class="new-chat" @click="handleNewChat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 4H6a2 2 0 0 0-2 2v11l4-3h8a2 2 0 0 0 2-2V9m0-7v5m-2.5-2.5h5" />
+        </svg>
+        新建对话
       </button>
-      <label class="history-search"
-        ><span aria-hidden="true">⌕</span
-        ><input
-          v-model="historyQuery"
-          :placeholder="authUser ? '搜索历史对话' : '搜索临时对话'"
-          :aria-label="authUser ? '搜索历史对话' : '搜索临时对话'"
-      /></label>
       <nav class="feature-nav" aria-label="个人功能">
-        <button @click="openFavorites">
-          <span aria-hidden="true">☆</span> 收藏夹
-          <span v-if="authUser && favorites.length" class="favorite-count">{{
-            favorites.length
-          }}</span>
+        <button type="button" @click="openFavorites">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <path d="m12 3 2.8 5.7 6.3.9-4.6 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z" />
+          </svg>
+          收藏夹
+          <span v-if="authUser && favorites.length" class="favorite-count">{{ favorites.length }}</span>
         </button>
       </nav>
+      <label class="history-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+        </svg>
+        <input
+          v-model="historyQuery"
+          type="search"
+          :placeholder="authUser ? '搜索历史对话' : '搜索临时对话'"
+          :aria-label="authUser ? '搜索历史对话' : '搜索临时对话'"
+        />
+      </label>
       <div class="history-heading">{{ authUser ? '历史对话' : '临时对话' }}</div>
       <nav
         class="history-list"
@@ -88,39 +90,41 @@
       </nav>
       <footer class="sidebar-footer">
         <div ref="accountAreaRef" class="account-area">
-          <div
-            v-if="accountMenuOpen && authUser"
-            class="account-menu"
-            role="menu"
-            aria-label="账号菜单"
-          >
-            <button type="button" role="menuitem" @click="openProfileFromMenu">
-              <span aria-hidden="true">◯</span> 个人中心
-            </button>
-            <button type="button" role="menuitem" @click="openFavoritesFromMenu">
-              <span aria-hidden="true">☆</span> 我的收藏
-            </button>
-            <button
-              v-if="authUser.role === 'ADMIN'"
-              type="button"
-              role="menuitem"
-              @click="openAdmin"
+          <Transition name="chat-pop">
+            <div
+              v-if="accountMenuOpen && authUser"
+              class="account-menu"
+              role="menu"
+              aria-label="账号菜单"
             >
-              <span aria-hidden="true">⚙</span> 管理后台
-            </button>
-            <RouterLink to="/docs" role="menuitem">
-              <span aria-hidden="true">▤</span> 使用说明
-            </RouterLink>
-            <div class="account-menu-divider"></div>
-            <button
-              type="button"
-              role="menuitem"
-              class="danger"
-              @click="logout"
-            >
-              <span aria-hidden="true">⎋</span> 退出登录
-            </button>
-          </div>
+              <button type="button" role="menuitem" @click="openProfileFromMenu">
+                <span aria-hidden="true">◯</span> 个人中心
+              </button>
+              <button type="button" role="menuitem" @click="openFavoritesFromMenu">
+                <span aria-hidden="true">☆</span> 我的收藏
+              </button>
+              <button
+                v-if="authUser.role === 'ADMIN'"
+                type="button"
+                role="menuitem"
+                @click="openAdmin"
+              >
+                <span aria-hidden="true">⚙</span> 管理后台
+              </button>
+              <RouterLink to="/docs" role="menuitem">
+                <span aria-hidden="true">▤</span> 使用说明
+              </RouterLink>
+              <div class="account-menu-divider"></div>
+              <button
+                type="button"
+                role="menuitem"
+                class="danger"
+                @click="logout"
+              >
+                <span aria-hidden="true">⎋</span> 退出登录
+              </button>
+            </div>
+          </Transition>
           <button
             v-if="authUser"
             type="button"
@@ -169,75 +173,58 @@
         </div>
       </footer>
     </aside>
+    </div>
     <main class="chat-workspace" :class="{ 'welcome-mode': !hasConversation }">
       <header class="workspace-header">
         <div class="header-left">
           <button
+            type="button"
             class="mobile-menu"
-            aria-label="打开会话导航"
+            :aria-label="sidebarOpen ? '关闭会话导航' : '打开会话导航'"
+            aria-controls="policy-chat-sidebar"
             :aria-expanded="sidebarOpen"
             @click="sidebarOpen = !sidebarOpen"
           >
-            ☰</button
-          ><button
-            v-if="sidebarCollapsed"
-            class="restore-sidebar"
-            aria-label="展开侧边栏"
-            @click="sidebarCollapsed = false"
-          >
-            ◨
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
           </button>
-          <div class="header-title">
-            <span class="session-title">{{
-              currentSession?.title || '政策问题，直接问'
-            }}</span
-            ><small v-if="hasConversation"
-              >回答附有原文依据，办理以官方规定为准</small
-            >
+          <button
+            type="button"
+            class="toggle-sidebar"
+            :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+            aria-controls="policy-chat-sidebar"
+            :aria-expanded="!sidebarCollapsed"
+            @click="sidebarCollapsed = !sidebarCollapsed"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M9 5v14" />
+            </svg>
+          </button>
+          <div v-if="hasConversation" class="header-title">
+            <span class="session-title">{{ currentSession?.title || '政策对话' }}</span>
           </div>
         </div>
         <div class="header-actions">
           <RouterLink class="home-link" to="/docs">使用说明</RouterLink>
         </div>
       </header>
+      <div class="workspace-body">
+        <section v-if="!hasConversation" class="welcome chat-content-enter" aria-labelledby="welcome-title">
+          <h1 id="welcome-title">
+            <span :key="selectedMode === 'writing'" class="chat-content-enter">
+              {{ selectedMode === 'writing' ? '今天想起草什么公文？' : '今天想了解什么政策？' }}
+            </span>
+          </h1>
+        </section>
       <div
+        v-if="hasConversation"
         ref="scrollContainer"
         class="conversation-scroll"
         @scroll="handleScroll"
       >
-        <section
-          v-if="!hasConversation"
-          class="welcome"
-          aria-labelledby="welcome-title"
-        >
-          <div class="welcome-heading">
-            <img
-              class="welcome-logo"
-              src="/logo.svg"
-              alt=""
-              width="50"
-              height="50"
-            />
-            <h1 id="welcome-title">今天能帮你做什么？</h1>
-          </div>
-          <p class="welcome-sub">
-            基于已入库政策原文回答，答案附引用可查证。
-          </p>
-          <div class="prompt-pills" aria-label="推荐问题">
-            <button
-              v-for="suggestion in suggestions"
-              :key="suggestion"
-              type="button"
-              class="prompt-pill"
-              @click="askSuggestion(suggestion)"
-            >
-              {{ suggestion }}
-            </button>
-          </div>
-        </section>
         <div
-          v-else
-          class="messages-inner"
+          class="messages-inner chat-content-enter"
           aria-label="对话消息"
           aria-live="polite"
           aria-relevant="additions"
@@ -351,7 +338,7 @@
               </div>
               <div
                 v-if="feedbackOpenIndex === index && msg.content"
-                class="feedback-panel"
+                class="feedback-panel chat-content-enter"
               >
                 <div class="feedback-choices">
                   <button
@@ -410,55 +397,61 @@
         ↓
       </button>
       <div v-if="!selectionMode" class="composer-area">
-        <div
-          v-if="selectedMode === 'writing' && writingTypePanelOpen"
-          class="writing-types-panel"
-          role="dialog"
-          aria-label="选择写作类型"
-        >
-          <button
-            type="button"
-            class="writing-types-arrow left"
-            aria-label="向左查看更多写作类型"
-            :disabled="!writingScroll.left"
-            @click="scrollWritingTypes(-1)"
-          >
-            ‹
-          </button>
-          <div
-            ref="writingTypesListRef"
-            class="writing-types-list"
-            @scroll="updateWritingScroll"
-          >
-            <button
-              v-for="type in writingTypes"
-              :key="type.id"
-              type="button"
-              class="writing-type-card"
-              :class="{ active: writingType === type.id }"
-              :aria-pressed="writingType === type.id"
-              @click="pickWritingType(type)"
-            >
-              <span class="writing-type-head">
-                <span class="writing-type-icon" aria-hidden="true">{{
-                  writingTypeIcon(type.id)
-                }}</span>
-                <strong>{{ type.label }}</strong>
-              </span>
-              <small>{{ type.description }}</small>
-            </button>
+        <Transition name="chat-expand">
+          <div v-if="selectedMode === 'writing' && writingTypePanelOpen" class="writing-types-reveal">
+            <div class="writing-types-clip">
+              <div
+                class="writing-types-panel"
+                role="dialog"
+                aria-label="选择写作类型"
+              >
+                <button
+                  type="button"
+                  class="writing-types-arrow left"
+                  aria-label="向左查看更多写作类型"
+                  :disabled="!writingScroll.left"
+                  @click="scrollWritingTypes(-1)"
+                >
+                  ‹
+                </button>
+                <div
+                  ref="writingTypesListRef"
+                  class="writing-types-list"
+                  @scroll="updateWritingScroll"
+                >
+                  <button
+                    v-for="type in writingTypes"
+                    :key="type.id"
+                    type="button"
+                    class="writing-type-card"
+                    :class="{ active: writingType === type.id }"
+                    :aria-pressed="writingType === type.id"
+                    @click="pickWritingType(type)"
+                  >
+                    <span class="writing-type-head">
+                      <span class="writing-type-icon" aria-hidden="true">{{
+                        writingTypeIcon(type.id)
+                      }}</span>
+                      <strong>{{ type.label }}</strong>
+                    </span>
+                    <small>{{ type.description }}</small>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="writing-types-arrow right"
+                  aria-label="向右查看更多写作类型"
+                  :disabled="!writingScroll.right"
+                  @click="scrollWritingTypes(1)"
+                >
+                  ›
+                </button>
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            class="writing-types-arrow right"
-            aria-label="向右查看更多写作类型"
-            :disabled="!writingScroll.right"
-            @click="scrollWritingTypes(1)"
-          >
-            ›
-          </button>
-        </div>
+        </Transition>
         <form
+          ref="composerRef"
           class="composer"
           :class="{ focused: isInputFocused }"
           @submit.prevent="sendMessage"
@@ -466,7 +459,7 @@
           <textarea
             ref="textareaRef"
             v-model="inputMessage"
-            aria-label="政策问题"
+            :aria-label="selectedMode === 'writing' ? '公文写作要求' : '政策问题'"
             :placeholder="composerPlaceholder"
             maxlength="8000"
             rows="2"
@@ -477,11 +470,13 @@
             @blur="isInputFocused = false"
           ></textarea>
           <div class="composer-toolbar">
-            <div ref="modePickerRef" class="mode-picker">
+            <div class="mode-picker">
               <button
                 type="button"
+                ref="modeTriggerRef"
                 class="mode-trigger"
-                aria-haspopup="menu"
+                aria-haspopup="dialog"
+                :aria-controls="modeMenuOpen ? 'policy-mode-menu' : undefined"
                 :aria-expanded="modeMenuOpen"
                 :disabled="connectionStatus === 'connecting'"
                 @click="toggleModeMenu"
@@ -490,85 +485,87 @@
                 <span>{{ currentMode.label }}</span>
                 <span class="mode-caret" aria-hidden="true">⌄</span>
               </button>
-              <div
-                v-if="modeMenuOpen"
-                class="mode-menu"
-                role="menu"
-                aria-label="回答模式与模型"
-              >
-                <div class="mode-panel">
-                  <button
-                    type="button"
-                    class="mode-option model-entry"
-                    :aria-expanded="modelSubmenuOpen"
-                    @click="modelSubmenuOpen = !modelSubmenuOpen"
+              <Teleport to="body">
+                <Transition name="chat-pop">
+                  <section
+                    v-if="modeMenuOpen"
+                    id="policy-mode-menu"
+                    ref="modeMenuRef"
+                    class="mode-menu"
+                    :style="modeMenuPosition"
+                    role="dialog"
+                    aria-labelledby="policy-mode-title"
+                    tabindex="-1"
+                    @keydown.esc.stop.prevent="handleModeEscape"
                   >
-                    <span class="mode-option-main">
-                      <strong>模型</strong>
-                      <small>{{ currentModelLabel }}</small>
-                    </span>
-                    <span class="mode-arrow" aria-hidden="true">›</span>
-                  </button>
-                  <div class="mode-menu-divider"></div>
-                  <div class="mode-menu-label">回答模式</div>
-                  <button
-                    v-for="mode in chatModes"
-                    :key="mode.value"
-                    type="button"
-                    class="mode-option"
-                    role="menuitemradio"
-                    :aria-checked="selectedMode === mode.value"
-                    @click="selectMode(mode.value)"
-                  >
-                    <span class="mode-option-main">
-                      <strong>{{ mode.label }}</strong>
-                      <small>{{ mode.description }}</small>
-                    </span>
-                    <span
-                      v-if="selectedMode === mode.value"
-                      class="mode-check"
-                      aria-hidden="true"
-                      >✓</span
-                    >
-                  </button>
-                </div>
-                <div
-                  v-if="modelSubmenuOpen"
-                  class="model-subpanel"
-                  role="menu"
-                  aria-label="选择模型"
-                >
-                  <div class="mode-menu-label">模型</div>
-                  <template
-                    v-for="provider in modelCatalog.providers"
-                    :key="provider.id"
-                  >
-                    <div class="model-provider-label">{{ provider.label }}</div>
-                    <button
-                      v-for="item in provider.models"
-                      :key="item.id"
-                      type="button"
-                      class="mode-option compact"
-                      role="menuitemradio"
-                      :aria-checked="selectedModel === item.id"
-                      @click="selectModel(item.id)"
-                    >
-                      <span class="mode-option-main">
-                        <strong>{{ item.label }}</strong>
-                        <small v-if="item.description">{{
-                          item.description
-                        }}</small>
-                      </span>
-                      <span
-                        v-if="selectedModel === item.id"
-                        class="mode-check"
-                        aria-hidden="true"
-                        >✓</span
+                    <header class="mode-menu-header">
+                      <button
+                        v-if="modelSubmenuOpen"
+                        type="button"
+                        class="mode-back"
+                        aria-label="返回回答设置"
+                        @click="showModelMenu(false)"
+                      >←</button>
+                      <h2 id="policy-mode-title">{{ modelSubmenuOpen ? '选择模型' : '回答设置' }}</h2>
+                      <button
+                        type="button"
+                        class="mode-close"
+                        aria-label="关闭回答设置"
+                        @click="closeModeMenu(true)"
+                      >×</button>
+                    </header>
+
+                    <div v-if="!modelSubmenuOpen" class="mode-menu-body">
+                      <button
+                        type="button"
+                        class="mode-option model-entry"
+                        @click="showModelMenu(true)"
                       >
-                    </button>
-                  </template>
-                </div>
-              </div>
+                        <span class="mode-option-main">
+                          <strong>模型</strong>
+                          <small>{{ currentModelLabel }}</small>
+                        </span>
+                        <span class="mode-arrow" aria-hidden="true">›</span>
+                      </button>
+                      <div class="mode-menu-divider"></div>
+                      <div class="mode-menu-label">回答模式</div>
+                      <button
+                        v-for="mode in chatModes"
+                        :key="mode.value"
+                        type="button"
+                        class="mode-option"
+                        :aria-pressed="selectedMode === mode.value"
+                        @click="selectMode(mode.value)"
+                      >
+                        <span class="mode-option-main">
+                          <strong>{{ mode.label }}</strong>
+                          <small>{{ mode.description }}</small>
+                        </span>
+                        <span v-if="selectedMode === mode.value" class="mode-check" aria-hidden="true">✓</span>
+                      </button>
+                    </div>
+                    <div v-else class="mode-menu-body chat-content-enter" aria-label="模型列表">
+                      <div v-for="provider in modelCatalog.providers" :key="provider.id" class="model-provider">
+                        <h3 class="model-provider-label">{{ provider.label }}</h3>
+                        <button
+                          v-for="item in provider.models"
+                          :key="item.id"
+                          type="button"
+                          class="mode-option compact"
+                          :aria-pressed="selectedModel === item.id"
+                          @click="selectModel(item.id)"
+                        >
+                          <span class="mode-option-main">
+                            <strong>{{ item.label }}</strong>
+                            <small v-if="item.description">{{ item.description }}</small>
+                          </span>
+                          <span v-if="selectedModel === item.id" class="mode-check" aria-hidden="true">✓</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </Transition>
+              </Teleport>
               <div v-if="selectedMode === 'writing'" class="writing-chip">
                 <button
                   type="button"
@@ -616,7 +613,7 @@
               v-else
               type="submit"
               class="send-button"
-              aria-label="发送问题"
+              :aria-label="selectedMode === 'writing' ? '发送写作要求' : '发送问题'"
               :disabled="!inputMessage.trim()"
             >
               ↑
@@ -637,6 +634,21 @@
             }}</span>
         </div>
       </div>
+      <section v-if="!hasConversation" :key="selectedMode === 'writing'" class="welcome-suggestions chat-content-enter" aria-labelledby="welcome-examples">
+        <h2 id="welcome-examples">{{ selectedMode === 'writing' ? '写作示例' : '试着问问' }}</h2>
+        <button
+          v-for="suggestion in currentSuggestions"
+          :key="suggestion"
+          type="button"
+          class="prompt-pill"
+          @click="askSuggestion(suggestion)"
+        >
+          <span>{{ suggestion }}</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14m-5-5 5 5-5 5" />
+          </svg>
+        </button>
+      </section>
       <div v-if="selectionMode" class="selection-bar">
         <label class="selection-all">
           <input
@@ -677,437 +689,449 @@
           ×
         </button>
       </div>
-      <div v-if="favoritesView" class="favorites-page">
-        <template v-if="favoritesView === 'list'">
-          <header class="favorites-page-header">
-            <h1>我的收藏</h1>
-            <div class="favorites-toolbar">
-              <div class="favorites-tabs" role="tablist" aria-label="收藏筛选">
+      </div>
+      <p v-if="!hasConversation" class="welcome-footer">AI 生成内容仅供参考，办理请以官方规定为准。</p>
+      <Transition name="chat-screen">
+        <div v-if="favoritesView" class="favorites-page">
+          <template v-if="favoritesView === 'list'">
+            <header class="favorites-page-header">
+              <h1>我的收藏</h1>
+              <div class="favorites-toolbar">
+                <div class="favorites-tabs" role="tablist" aria-label="收藏筛选">
+                  <button
+                    v-for="tab in favoriteTabs"
+                    :key="tab.value"
+                    type="button"
+                    role="tab"
+                    :aria-selected="favoritesFilter === tab.value"
+                    :class="{ active: favoritesFilter === tab.value }"
+                    @click="favoritesFilter = tab.value"
+                  >
+                    {{ tab.label }}
+                  </button>
+                </div>
                 <button
-                  v-for="tab in favoriteTabs"
-                  :key="tab.value"
                   type="button"
-                  role="tab"
-                  :aria-selected="favoritesFilter === tab.value"
-                  :class="{ active: favoritesFilter === tab.value }"
-                  @click="favoritesFilter = tab.value"
+                  class="favorites-manage-btn"
+                  @click="toggleFavoritesManage"
                 >
-                  {{ tab.label }}
+                  {{ favoritesManageMode ? '完成' : '批量管理' }}
                 </button>
               </div>
+            </header>
+            <div class="favorites-page-content">
+              <p v-if="favoritesLoading" class="favorites-empty">加载中…</p>
+              <p v-else-if="!filteredFavorites.length" class="favorites-empty">
+                {{
+                  favorites.length
+                    ? '该分类下还没有收藏'
+                    : '还没有收藏。在对话中点击“☆ 收藏”选择消息，保存到收藏夹。'
+                }}
+              </p>
+              <div v-else class="favorites-grid">
+                <article
+                  v-for="fav in filteredFavorites"
+                  :key="fav.id"
+                  class="favorite-card"
+                  :class="{
+                    selected:
+                      favoritesManageMode && batchSelectedIds.includes(fav.id)
+                  }"
+                  @click="onFavoriteCardClick(fav)"
+                >
+                  <button
+                    v-if="favoritesManageMode"
+                    type="button"
+                    class="favorite-card-check"
+                    role="checkbox"
+                    :aria-checked="batchSelectedIds.includes(fav.id)"
+                    :aria-label="`选择收藏 ${fav.title}`"
+                    @click.stop="toggleBatchFavorite(fav.id)"
+                  >
+                    <span aria-hidden="true">{{
+                      batchSelectedIds.includes(fav.id) ? '✓' : ''
+                    }}</span>
+                  </button>
+                  <h3 class="favorite-card-title">{{ fav.title }}</h3>
+                  <p class="favorite-card-preview">
+                    {{ fav.preview || '（无预览内容）' }}
+                  </p>
+                  <div class="favorite-card-meta">
+                    <span>{{ formatTime(fav.createdAt) }}</span>
+                    <span
+                      >{{ favoriteModeLabel(fav.mode) }} ·
+                      {{ fav.messageCount }} 条消息</span
+                    >
+                  </div>
+                </article>
+              </div>
+            </div>
+            <footer v-if="favoritesManageMode" class="favorites-manage-bar">
+              <label class="selection-all">
+                <input
+                  type="checkbox"
+                  :checked="allFilteredSelected"
+                  :disabled="!filteredFavorites.length"
+                  @change="toggleSelectAllFavorites"
+                />
+                <span>全选（{{ batchSelectedIds.length }}）</span>
+              </label>
               <button
                 type="button"
-                class="favorites-manage-btn"
-                @click="toggleFavoritesManage"
+                class="favorites-delete-selected"
+                :disabled="!batchSelectedIds.length"
+                @click="deleteSelectedFavorites"
               >
-                {{ favoritesManageMode ? '完成' : '批量管理' }}
+                删除选中
               </button>
-            </div>
-          </header>
-          <div class="favorites-page-content">
-            <p v-if="favoritesLoading" class="favorites-empty">加载中…</p>
-            <p v-else-if="!filteredFavorites.length" class="favorites-empty">
-              {{
-                favorites.length
-                  ? '该分类下还没有收藏'
-                  : '还没有收藏。在对话中点击“☆ 收藏”选择消息，保存到收藏夹。'
-              }}
-            </p>
-            <div v-else class="favorites-grid">
-              <article
-                v-for="fav in filteredFavorites"
-                :key="fav.id"
-                class="favorite-card"
-                :class="{
-                  selected:
-                    favoritesManageMode && batchSelectedIds.includes(fav.id)
-                }"
-                @click="onFavoriteCardClick(fav)"
+            </footer>
+          </template>
+          <template v-else-if="favoritesView === 'detail'">
+            <div class="favorite-detail-top">
+              <button
+                type="button"
+                class="favorite-back"
+                aria-label="返回收藏列表"
+                @click="backToFavorites"
               >
+                ←
+              </button>
+              <div v-if="activeFavorite" class="favorite-detail-actions">
                 <button
-                  v-if="favoritesManageMode"
                   type="button"
-                  class="favorite-card-check"
-                  role="checkbox"
-                  :aria-checked="batchSelectedIds.includes(fav.id)"
-                  :aria-label="`选择收藏 ${fav.title}`"
-                  @click.stop="toggleBatchFavorite(fav.id)"
+                  class="favorite-action-btn"
+                  :disabled="!favoriteConversationExists(activeFavorite)"
+                  :title="
+                    favoriteConversationExists(activeFavorite)
+                      ? '回到原会话继续提问'
+                      : '原对话已删除'
+                  "
+                  @click="continueFromFavorite(activeFavorite)"
                 >
-                  <span aria-hidden="true">{{
-                    batchSelectedIds.includes(fav.id) ? '✓' : ''
-                  }}</span>
+                  继续对话
                 </button>
-                <h3 class="favorite-card-title">{{ fav.title }}</h3>
-                <p class="favorite-card-preview">
-                  {{ fav.preview || '（无预览内容）' }}
-                </p>
-                <div class="favorite-card-meta">
-                  <span>{{ formatTime(fav.createdAt) }}</span>
-                  <span
-                    >{{ favoriteModeLabel(fav.mode) }} ·
-                    {{ fav.messageCount }} 条消息</span
-                  >
-                </div>
-              </article>
+                <button
+                  type="button"
+                  class="favorite-action-btn danger"
+                  @click="deleteActiveFavorite"
+                >
+                  取消收藏
+                </button>
+              </div>
             </div>
-          </div>
-          <footer v-if="favoritesManageMode" class="favorites-manage-bar">
-            <label class="selection-all">
-              <input
-                type="checkbox"
-                :checked="allFilteredSelected"
-                :disabled="!filteredFavorites.length"
-                @change="toggleSelectAllFavorites"
-              />
-              <span>全选（{{ batchSelectedIds.length }}）</span>
-            </label>
-            <button
-              type="button"
-              class="favorites-delete-selected"
-              :disabled="!batchSelectedIds.length"
-              @click="deleteSelectedFavorites"
-            >
-              删除选中
-            </button>
-          </footer>
-        </template>
-        <template v-else-if="favoritesView === 'detail'">
+            <div v-if="favoriteDetailLoading" class="favorites-empty">加载中…</div>
+            <div v-else-if="activeFavorite" class="favorite-detail-body">
+              <div class="favorite-detail-heading">
+                <div class="favorite-detail-title-row">
+                  <h1>{{ activeFavorite.summary.title }}</h1>
+                  <button
+                    type="button"
+                    class="favorite-rename-btn"
+                    @click="startRenameFavorite"
+                  >
+                    改标题
+                  </button>
+                </div>
+                <div v-if="renamingFavorite" class="favorite-rename-row">
+                  <input
+                    v-model.trim="favoriteRenameTitle"
+                    maxlength="100"
+                    placeholder="收藏标题"
+                    @keydown.enter.prevent="saveFavoriteRename"
+                  />
+                  <button
+                    type="button"
+                    class="favorite-rename-save"
+                    :disabled="!favoriteRenameTitle"
+                    @click="saveFavoriteRename"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    class="favorite-rename-cancel"
+                    @click="renamingFavorite = false"
+                  >
+                    取消
+                  </button>
+                </div>
+                <p class="favorite-detail-date">
+                  {{ formatDate(activeFavorite.summary.createdAt) }} ｜
+                  内容由 AI 生成，仅供参考
+                </p>
+                <p
+                  v-if="favoriteConversationDeleted"
+                  class="favorite-detail-notice"
+                >
+                  原对话已删除，无法继续对话
+                </p>
+                <p
+                  v-if="favoriteDetailNotice"
+                  class="favorite-detail-notice"
+                  role="alert"
+                >
+                  {{ favoriteDetailNotice }}
+                </p>
+              </div>
+              <div class="favorite-detail-messages">
+                <article
+                  v-for="(message, index) in activeFavorite.messages"
+                  :key="message.id"
+                  class="message-row"
+                  :class="
+                    message.role === 'USER' ? 'row-user' : 'row-assistant'
+                  "
+                >
+                  <template v-if="message.role === 'USER'"
+                    ><div class="user-bubble">{{ message.content }}</div></template
+                  >
+                  <template v-else>
+                    <div
+                      class="markdown-body ai-bubble"
+                      @click="openFavoriteCitation($event, message, index)"
+                      v-html="
+                        renderAnswer(
+                          message.content,
+                          message.sources,
+                          `favorite-${activeFavorite.id}`
+                        )
+                      "
+                    ></div>
+                  </template>
+                </article>
+              </div>
+            </div>
+          </template>
+        </div>
+      </Transition>
+      <Transition name="chat-screen">
+        <div v-if="profileView" class="favorites-page profile-page">
           <div class="favorite-detail-top">
             <button
               type="button"
               class="favorite-back"
-              aria-label="返回收藏列表"
-              @click="backToFavorites"
+              aria-label="返回对话"
+              @click="closeProfile"
             >
               ←
             </button>
-            <div v-if="activeFavorite" class="favorite-detail-actions">
-              <button
-                type="button"
-                class="favorite-action-btn"
-                :disabled="!favoriteConversationExists(activeFavorite)"
-                :title="
-                  favoriteConversationExists(activeFavorite)
-                    ? '回到原会话继续提问'
-                    : '原对话已删除'
-                "
-                @click="continueFromFavorite(activeFavorite)"
-              >
-                继续对话
-              </button>
-              <button
-                type="button"
-                class="favorite-action-btn danger"
-                @click="deleteActiveFavorite"
-              >
-                取消收藏
-              </button>
-            </div>
           </div>
-          <div v-if="favoriteDetailLoading" class="favorites-empty">加载中…</div>
-          <div v-else-if="activeFavorite" class="favorite-detail-body">
-            <div class="favorite-detail-heading">
-              <div class="favorite-detail-title-row">
-                <h1>{{ activeFavorite.summary.title }}</h1>
-                <button
-                  type="button"
-                  class="favorite-rename-btn"
-                  @click="startRenameFavorite"
-                >
-                  改标题
-                </button>
-              </div>
-              <div v-if="renamingFavorite" class="favorite-rename-row">
-                <input
-                  v-model.trim="favoriteRenameTitle"
-                  maxlength="100"
-                  placeholder="收藏标题"
-                  @keydown.enter.prevent="saveFavoriteRename"
-                />
-                <button
-                  type="button"
-                  class="favorite-rename-save"
-                  :disabled="!favoriteRenameTitle"
-                  @click="saveFavoriteRename"
-                >
-                  保存
-                </button>
-                <button
-                  type="button"
-                  class="favorite-rename-cancel"
-                  @click="renamingFavorite = false"
-                >
-                  取消
-                </button>
-              </div>
-              <p class="favorite-detail-date">
-                {{ formatDate(activeFavorite.summary.createdAt) }} ｜
-                内容由 AI 生成，仅供参考
-              </p>
-              <p
-                v-if="favoriteConversationDeleted"
-                class="favorite-detail-notice"
-              >
-                原对话已删除，无法继续对话
-              </p>
-              <p
-                v-if="favoriteDetailNotice"
-                class="favorite-detail-notice"
-                role="alert"
-              >
-                {{ favoriteDetailNotice }}
-              </p>
-            </div>
-            <div class="favorite-detail-messages">
-              <article
-                v-for="(message, index) in activeFavorite.messages"
-                :key="message.id"
-                class="message-row"
-                :class="
-                  message.role === 'USER' ? 'row-user' : 'row-assistant'
-                "
-              >
-                <template v-if="message.role === 'USER'"
-                  ><div class="user-bubble">{{ message.content }}</div></template
-                >
-                <template v-else>
-                  <div
-                    class="markdown-body ai-bubble"
-                    @click="openFavoriteCitation($event, message, index)"
-                    v-html="
-                      renderAnswer(
-                        message.content,
-                        message.sources,
-                        `favorite-${activeFavorite.id}`
-                      )
-                    "
-                  ></div>
-                </template>
-              </article>
-            </div>
-          </div>
-        </template>
-      </div>
-      <div v-if="profileView" class="favorites-page profile-page">
-        <div class="favorite-detail-top">
-          <button
-            type="button"
-            class="favorite-back"
-            aria-label="返回对话"
-            @click="closeProfile"
-          >
-            ←
-          </button>
-        </div>
-        <div class="profile-content">
-          <h1 class="profile-title">个人资料</h1>
-          <div class="profile-avatar-wrap">
-            <img
-              class="profile-avatar"
-              :src="avatarSrc(authUser)"
-              alt="头像"
-              @error="onAvatarError"
-            />
-            <button
-              type="button"
-              class="profile-avatar-btn"
-              :disabled="avatarUploading"
-              @click="triggerAvatarUpload"
-            >
-              {{ avatarUploading ? '上传中…' : '更换头像' }}
-            </button>
-            <input
-              ref="avatarInputRef"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              class="profile-file-input"
-              @change="onAvatarSelected"
-            />
-            <p class="profile-avatar-hint">支持 JPG / PNG / WebP，不超过 2MB</p>
-          </div>
-          <div class="profile-form">
-            <label class="profile-row">
-              <span class="profile-label">名称</span>
-              <input
-                v-model.trim="profileForm.displayName"
-                maxlength="20"
-                placeholder="输入显示名称"
+          <div class="profile-content">
+            <h1 class="profile-title">个人资料</h1>
+            <div class="profile-avatar-wrap">
+              <img
+                class="profile-avatar"
+                :src="avatarSrc(authUser)"
+                alt="头像"
+                @error="onAvatarError"
               />
-            </label>
-            <label class="profile-row">
-              <span class="profile-label">性别</span>
-              <select v-model="profileForm.gender">
-                <option value="UNKNOWN">保密</option>
-                <option value="MALE">男</option>
-                <option value="FEMALE">女</option>
-              </select>
-            </label>
-            <p v-if="profileError" class="login-error" role="alert">
-              {{ profileError }}
-            </p>
-            <p v-if="profileNotice" class="profile-notice">{{ profileNotice }}</p>
-            <button
-              type="button"
-              class="profile-save"
-              :disabled="profileSaving"
-              @click="saveProfile"
-            >
-              {{ profileSaving ? '保存中…' : '保存修改' }}
-            </button>
+              <button
+                type="button"
+                class="profile-avatar-btn"
+                :disabled="avatarUploading"
+                @click="triggerAvatarUpload"
+              >
+                {{ avatarUploading ? '上传中…' : '更换头像' }}
+              </button>
+              <input
+                ref="avatarInputRef"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                class="profile-file-input"
+                @change="onAvatarSelected"
+              />
+              <p class="profile-avatar-hint">支持 JPG / PNG / WebP，不超过 2MB</p>
+            </div>
+            <div class="profile-form">
+              <label class="profile-row">
+                <span class="profile-label">名称</span>
+                <input
+                  v-model.trim="profileForm.displayName"
+                  maxlength="20"
+                  placeholder="输入显示名称"
+                />
+              </label>
+              <label class="profile-row">
+                <span class="profile-label">性别</span>
+                <select v-model="profileForm.gender">
+                  <option value="UNKNOWN">保密</option>
+                  <option value="MALE">男</option>
+                  <option value="FEMALE">女</option>
+                </select>
+              </label>
+              <p v-if="profileError" class="login-error" role="alert">
+                {{ profileError }}
+              </p>
+              <p v-if="profileNotice" class="profile-notice">{{ profileNotice }}</p>
+              <button
+                type="button"
+                class="profile-save"
+                :disabled="profileSaving"
+                @click="saveProfile"
+              >
+                {{ profileSaving ? '保存中…' : '保存修改' }}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </Transition>
     </main>
-    <Teleport to="body"
-      ><div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
-        <section
-          ref="loginDialog"
-          class="login-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="login-title"
-          aria-describedby="login-description"
-          tabindex="-1"
-          @keydown="handleLoginKey"
-        >
-          <button
-            class="dialog-close"
-            aria-label="关闭登录提示"
-            @click="closeLogin"
+    <Teleport to="body">
+      <Transition name="chat-dialog">
+        <div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
+          <section
+            ref="loginDialog"
+            class="login-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="login-title"
+            aria-describedby="login-description"
+            tabindex="-1"
+            @keydown="handleLoginKey"
           >
-            ×</button
-          ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
-          <template v-if="showLoginForm">
-            <h2 id="login-title">
-              {{ loginMode === 'register' ? '注册账号' : '登录账号' }}
-            </h2>
-            <p id="login-description">
-              登录后可使用深度分析。游客问答仍可直接使用，临时对话刷新后清空。
-            </p>
-            <form class="login-form" @submit.prevent="submitAuth">
-              <label class="login-field"
-                ><span>用户名</span
-                ><input
-                  ref="loginUsernameInput"
-                  v-model.trim="loginForm.username"
-                  name="username"
-                  autocomplete="username"
-                  maxlength="32"
-                  placeholder="3-32 位字母、数字或下划线"
-                  required
-              /></label>
-              <label class="login-field"
-                ><span>密码</span
-                ><input
-                  v-model="loginForm.password"
-                  name="password"
-                  type="password"
-                  :autocomplete="
-                    loginMode === 'register'
-                      ? 'new-password'
-                      : 'current-password'
-                  "
-                  maxlength="128"
-                  placeholder="6-128 位密码"
-                  required
-              /></label>
-              <p v-if="loginError" class="login-error" role="alert">
-                {{ loginError }}
+            <button
+              class="dialog-close"
+              aria-label="关闭登录提示"
+              @click="closeLogin"
+            >
+              ×</button
+            ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
+            <template v-if="showLoginForm">
+              <h2 id="login-title">
+                {{ loginMode === 'register' ? '注册账号' : '登录账号' }}
+              </h2>
+              <p id="login-description">
+                登录后可使用深度分析。游客问答仍可直接使用，临时对话刷新后清空。
               </p>
-              <button
-                class="dialog-primary"
-                type="submit"
-                :disabled="loginSubmitting"
-              >
+              <form class="login-form" @submit.prevent="submitAuth">
+                <label class="login-field"
+                  ><span>用户名</span
+                  ><input
+                    ref="loginUsernameInput"
+                    v-model.trim="loginForm.username"
+                    name="username"
+                    autocomplete="username"
+                    maxlength="32"
+                    placeholder="3-32 位字母、数字或下划线"
+                    required
+                /></label>
+                <label class="login-field"
+                  ><span>密码</span
+                  ><input
+                    v-model="loginForm.password"
+                    name="password"
+                    type="password"
+                    :autocomplete="
+                      loginMode === 'register'
+                        ? 'new-password'
+                        : 'current-password'
+                    "
+                    maxlength="128"
+                    placeholder="6-128 位密码"
+                    required
+                /></label>
+                <p v-if="loginError" class="login-error" role="alert">
+                  {{ loginError }}
+                </p>
+                <button
+                  class="dialog-primary"
+                  type="submit"
+                  :disabled="loginSubmitting"
+                >
+                  {{
+                    loginSubmitting
+                      ? '处理中…'
+                      : loginMode === 'register'
+                        ? '注册并登录'
+                        : '登录'
+                  }}
+                </button>
+              </form>
+              <button type="button" class="dialog-switch" @click="toggleLoginMode">
                 {{
-                  loginSubmitting
-                    ? '处理中…'
-                    : loginMode === 'register'
-                      ? '注册并登录'
-                      : '登录'
+                  loginMode === 'register'
+                    ? '已有账号？去登录'
+                    : '没有账号？注册一个'
                 }}
               </button>
-            </form>
-            <button type="button" class="dialog-switch" @click="toggleLoginMode">
-              {{
-                loginMode === 'register'
-                  ? '已有账号？去登录'
-                  : '没有账号？注册一个'
-              }}
-            </button>
-            <button type="button" class="dialog-secondary" @click="closeLogin">
-              先以游客身份继续
-            </button>
-          </template>
-          <template v-else>
-            <h2 id="login-title">{{ loginFeature }}暂未开放</h2>
-            <p id="login-description">
-              该功能正在建设中。当前登录账号：{{ authUser?.username }}。
-            </p>
-            <button class="dialog-primary" type="button" @click="closeLogin">
-              知道了
-            </button>
-          </template>
-        </section>
-      </div></Teleport
-    >
+              <button type="button" class="dialog-secondary" @click="closeLogin">
+                先以游客身份继续
+              </button>
+            </template>
+            <template v-else>
+              <h2 id="login-title">{{ loginFeature }}暂未开放</h2>
+              <p id="login-description">
+                该功能正在建设中。当前登录账号：{{ authUser?.username }}。
+              </p>
+              <button class="dialog-primary" type="button" @click="closeLogin">
+                知道了
+              </button>
+            </template>
+          </section>
+        </div>
+      </Transition>
+    </Teleport>
     <Teleport to="body">
-      <div
-        v-if="saveFavoriteDialogOpen"
-        class="favorites-overlay"
-        @click.self="saveFavoriteDialogOpen = false"
-      >
-        <section
-          class="favorite-save-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="favorite-save-title"
+      <Transition name="chat-dialog">
+        <div
+          v-if="saveFavoriteDialogOpen"
+          class="favorites-overlay"
+          @click.self="saveFavoriteDialogOpen = false"
         >
-          <button
-            type="button"
-            class="favorites-close favorite-save-close"
-            aria-label="关闭"
-            @click="saveFavoriteDialogOpen = false"
+          <section
+            class="favorite-save-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="favorite-save-title"
           >
-            ×
-          </button>
-          <h2 id="favorite-save-title">保存到收藏夹</h2>
-          <p>已选择 {{ selectedCount }} 条消息</p>
-          <label class="login-field"
-            ><span>收藏标题</span
-            ><input
-              ref="favoriteTitleInput"
-              v-model.trim="favoriteTitle"
-              maxlength="100"
-              placeholder="给这份收藏起个标题"
-              @keydown.enter.prevent="confirmSaveFavorite"
-          /></label>
-          <p v-if="favoriteSaveError" class="login-error" role="alert">
-            {{ favoriteSaveError }}
-          </p>
-          <div class="favorite-save-actions">
             <button
               type="button"
-              class="dialog-secondary"
+              class="favorites-close favorite-save-close"
+              aria-label="关闭"
               @click="saveFavoriteDialogOpen = false"
             >
-              取消
+              ×
             </button>
-            <button
-              type="button"
-              class="dialog-primary"
-              :disabled="favoriteSaving"
-              @click="confirmSaveFavorite"
-            >
-              {{ favoriteSaving ? '保存中…' : '保存收藏' }}
-            </button>
-          </div>
-        </section>
-      </div>
+            <h2 id="favorite-save-title">保存到收藏夹</h2>
+            <p>已选择 {{ selectedCount }} 条消息</p>
+            <label class="login-field"
+              ><span>收藏标题</span
+              ><input
+                ref="favoriteTitleInput"
+                v-model.trim="favoriteTitle"
+                maxlength="100"
+                placeholder="给这份收藏起个标题"
+                @keydown.enter.prevent="confirmSaveFavorite"
+            /></label>
+            <p v-if="favoriteSaveError" class="login-error" role="alert">
+              {{ favoriteSaveError }}
+            </p>
+            <div class="favorite-save-actions">
+              <button
+                type="button"
+                class="dialog-secondary"
+                @click="saveFavoriteDialogOpen = false"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="dialog-primary"
+                :disabled="favoriteSaving"
+                @click="confirmSaveFavorite"
+              >
+                {{ favoriteSaving ? '保存中…' : '保存收藏' }}
+              </button>
+            </div>
+          </section>
+        </div>
+      </Transition>
     </Teleport>
-    <div v-if="favoriteToast" class="favorite-toast" role="status">
-      {{ favoriteToast }}
-    </div>
+    <Transition name="chat-pop">
+      <div v-if="favoriteToast" class="favorite-toast" role="status">
+        {{ favoriteToast }}
+      </div>
+    </Transition>
     <EvidencePanel
       :sources="panelSources"
       :prefix="panelPrefix"
@@ -1212,9 +1236,11 @@ const selectedModel = ref(
 )
 const selectedMode = ref('qa')
 const modeMenuOpen = ref(false)
-const modePickerRef = ref(null)
+const modeTriggerRef = ref(null)
+const modeMenuRef = ref(null)
+const modeMenuPosition = ref({})
 const currentMode = computed(() =>
-  chatModes.find((mode) => mode.value === selectedMode.value) || chatModes[0]
+  chatModes.find((mode) => mode.value === (selectedMode.value === 'writing' ? modeBeforeWriting.value : selectedMode.value)) || chatModes[0]
 )
 const fallbackWritingTypes = [
   { id: 'general', label: '通用公文', description: '自动判断文种并起草' },
@@ -1378,10 +1404,17 @@ const hasConversation = computed(() =>
 )
 const suggestions = [
   '海淀区灵活就业社保补贴，线下办理要带什么材料？',
-  '我是女性、已登记失业，能申请海淀区灵活就业社保补贴吗？',
-  '旧办法废止后，已经领取的补贴还能继续领吗？',
-  '灵活就业社保补贴的申请条件有哪些？'
+  '灵活就业社保补贴的申请条件有哪些？',
+  '旧办法废止后，已经领取的补贴还能继续领吗？'
 ]
+const writingSuggestions = [
+  '起草一份社区政策宣讲会的通知',
+  '整理一份政务服务窗口工作会议纪要',
+  '起草一份关于开展便民服务活动的请示'
+]
+const currentSuggestions = computed(() =>
+  selectedMode.value === 'writing' ? writingSuggestions : suggestions
+)
 
 function rememberTemporarySession() {
   if (authUser.value) return
@@ -1868,6 +1901,14 @@ function formatTime(value) {
 
 function askSuggestion(question) {
   inputMessage.value = question
+  if (selectedMode.value === 'writing') {
+    writingTypePanelOpen.value = false
+    nextTick(() => {
+      handleInput()
+      textareaRef.value?.focus()
+    })
+    return
+  }
   sendMessage()
 }
 
@@ -2058,21 +2099,18 @@ function openAdmin() {
 function selectMode(mode) {
   if (connectionStatus.value === 'connecting') return
   if (mode === 'research' && !authUser.value) {
-    modeMenuOpen.value = false
-    modelSubmenuOpen.value = false
+    closeModeMenu(true)
     requireLogin('深度分析')
     return
   }
   selectedMode.value = mode
   sidebarOpen.value = false
   if (mode === 'writing') {
-    modeMenuOpen.value = false
-    modelSubmenuOpen.value = false
+    closeModeMenu()
   } else {
     writingTypePanelOpen.value = false
     writingType.value = ''
-    // 先选模式，再展开模型面板
-    modelSubmenuOpen.value = true
+    if (modeMenuOpen.value) showModelMenu(true)
   }
 }
 
@@ -2083,8 +2121,7 @@ function selectModel(value) {
   } catch {
     /* 存储不可用时仅本次生效 */
   }
-  modeMenuOpen.value = false
-  modelSubmenuOpen.value = false
+  closeModeMenu(true)
 }
 
 function openWriting() {
@@ -2094,8 +2131,7 @@ function openWriting() {
     selectedMode.value = 'writing'
     writingType.value = ''
   }
-  modeMenuOpen.value = false
-  modelSubmenuOpen.value = false
+  closeModeMenu()
   writingTypePanelOpen.value = true
   sidebarOpen.value = false
   nextTick(() => {
@@ -2124,7 +2160,7 @@ function updateWritingScroll() {
 function scrollWritingTypes(direction) {
   const el = writingTypesListRef.value
   if (!el) return
-  el.scrollBy({ left: direction * 380, behavior: 'smooth' })
+  el.scrollBy({ left: direction * 380 })
 }
 
 function toggleWritingTypePanel() {
@@ -2146,15 +2182,64 @@ function clearWriting() {
       : modeBeforeWriting.value || 'qa'
 }
 
+function positionModeMenu() {
+  if (!modeMenuOpen.value || !modeTriggerRef.value) return
+
+  const anchor = modeTriggerRef.value.getBoundingClientRect()
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop ?? 0
+  const left = viewport?.offsetLeft ?? 0
+  const width = viewport?.width ?? document.documentElement.clientWidth
+  const height = viewport?.height ?? document.documentElement.clientHeight
+  if (anchor.bottom <= top || anchor.top >= top + height) {
+    closeModeMenu()
+    return
+  }
+  const margin = 12
+  const gap = 8
+  const menuWidth = Math.max(0, Math.min(320, width - margin * 2))
+  const above = anchor.top - top - gap - margin
+  const below = top + height - anchor.bottom - gap - margin
+  const opensAbove = above >= 320 || above >= below
+  const maxHeight = Math.max(0, Math.min(420, opensAbove ? above : below))
+
+  modeMenuPosition.value = {
+    left: `${Math.max(left + margin, Math.min(anchor.left, left + width - margin - menuWidth))}px`,
+    width: `${menuWidth}px`,
+    maxHeight: `${maxHeight}px`,
+    top: opensAbove ? 'auto' : `${anchor.bottom + gap}px`,
+    bottom: opensAbove ? `${document.documentElement.clientHeight - anchor.top + gap}px` : 'auto'
+  }
+}
+
+function showModelMenu(show) {
+  modelSubmenuOpen.value = show
+  nextTick(() => {
+    positionModeMenu()
+    modeMenuRef.value?.focus({ preventScroll: true })
+  })
+}
+
+function closeModeMenu(restoreFocus = false) {
+  modeMenuOpen.value = false
+  if (restoreFocus) modeTriggerRef.value?.focus({ preventScroll: true })
+}
+
+function handleModeEscape() {
+  if (modelSubmenuOpen.value) showModelMenu(false)
+  else closeModeMenu(true)
+}
+
 function toggleModeMenu() {
   if (connectionStatus.value === 'connecting') return
   if (modeMenuOpen.value) {
-    modeMenuOpen.value = false
-    modelSubmenuOpen.value = false
-  } else {
-    modeMenuOpen.value = true
-    modelSubmenuOpen.value = false
+    closeModeMenu()
+    return
   }
+  modelSubmenuOpen.value = false
+  modeMenuOpen.value = true
+  positionModeMenu()
+  nextTick(() => modeMenuRef.value?.focus({ preventScroll: true }))
 }
 
 function chooseResearchMode() {
@@ -2283,6 +2368,31 @@ const showScrollDown = ref(false)
 const scrollContainer = ref(null)
 const messagesEnd = ref(null)
 const textareaRef = ref(null)
+const composerRef = ref(null)
+let composerMotion
+
+// 复用同一个输入框，在首页和对话布局切换时衔接它的位置。
+watch(hasConversation, async (_, __, onCleanup) => {
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const composer = composerRef.value
+  const previous = composer?.getBoundingClientRect()
+  composerMotion?.cancel()
+  if (!previous || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  await nextTick()
+  if (cancelled || composer !== composerRef.value) return
+  const current = composer.getBoundingClientRect()
+  const offsetX = previous.left - current.left
+  const offsetY = previous.top - current.top
+  if (Math.abs(offsetX) < 1 && Math.abs(offsetY) < 1) return
+
+  composerMotion = composer.animate([
+    { transform: `translate(${offsetX}px, ${offsetY}px)` },
+    { transform: 'translate(0, 0)' }
+  ], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+})
+
 
 let eventSource = null
 
@@ -2306,6 +2416,7 @@ const sendMessage = (repeat = false) => {
     return
   }
 
+  closeModeMenu()
   const text = inputMessage.value.trim()
   if (repeat !== true) addMessage(text, true)
   inputMessage.value = ''
@@ -2471,10 +2582,7 @@ const handleInput = () => {
 // ── 滚动 ──────────────────────────────────────────────────
 const scrollToBottom = () => {
   nextTick(() => {
-    scrollContainer.value?.scrollTo({
-      top: scrollContainer.value.scrollHeight,
-      behavior: 'smooth'
-    })
+    scrollContainer.value?.scrollTo({ top: scrollContainer.value.scrollHeight })
   })
 }
 
@@ -2504,6 +2612,7 @@ const copyMessage = async (msg, index) => {
 
 const handleNewChat = () => {
   stopGenerate()
+  closeModeMenu()
   favoritesView.value = ''
   profileView.value = false
   accountMenuOpen.value = false
@@ -2532,9 +2641,11 @@ watch(
 
 // ── 生命周期 ──────────────────────────────────────────────
 function handleDocumentClick(event) {
-  if (modeMenuOpen.value && !modePickerRef.value?.contains(event.target)) {
-    modeMenuOpen.value = false
-    modelSubmenuOpen.value = false
+  if (modeMenuOpen.value) {
+    const path = event.composedPath()
+    if (!path.includes(modeTriggerRef.value) && !path.includes(modeMenuRef.value)) {
+      closeModeMenu()
+    }
   }
   if (accountMenuOpen.value && !accountAreaRef.value?.contains(event.target)) {
     accountMenuOpen.value = false
@@ -2549,6 +2660,10 @@ onMounted(() => {
   loadModels()
   loadWritingTypes()
   document.addEventListener('click', handleDocumentClick)
+  window.addEventListener('resize', positionModeMenu)
+  window.addEventListener('scroll', positionModeMenu, true)
+  window.visualViewport?.addEventListener('resize', positionModeMenu)
+  window.visualViewport?.addEventListener('scroll', positionModeMenu)
   // 只清理旧版游客记录，其他业务存储保持原样。
   try {
     localStorage.removeItem('policyChatSessions')
@@ -2563,35 +2678,68 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  composerMotion?.cancel()
   stopGenerate()
   document.removeEventListener('click', handleDocumentClick)
+  window.removeEventListener('resize', positionModeMenu)
+  window.removeEventListener('scroll', positionModeMenu, true)
+  window.visualViewport?.removeEventListener('resize', positionModeMenu)
+  window.visualViewport?.removeEventListener('scroll', positionModeMenu)
 })
 </script>
 <style scoped>
 .sidebar-brand {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  margin-bottom: 24px;
 }
 .sidebar-brand .brand {
-  border: 0;
-  background: transparent;
   text-align: left;
-  flex: 1;
-  padding-left: 8px;
-}
-.collapse-sidebar,
-.restore-sidebar {
-  padding: 5px;
+  padding: 4px 8px;
   background: transparent;
-  color: #64748b;
-  font-size: 18px;
+}
+.toggle-sidebar,
+.mobile-menu {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5a6479;
+}
+.toggle-sidebar:hover,
+.mobile-menu:hover {
+  background: #f1f3f8;
+  color: #25334f;
+}
+.toggle-sidebar svg,
+.mobile-menu svg,
+.new-chat svg,
+.history-search svg,
+.feature-nav svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.sidebar-track {
+  display: grid;
+  flex: none;
+  grid-template-columns: var(--sidebar-width);
+  min-width: 0;
+  overflow: clip;
+  transition: grid-template-columns 240ms var(--chat-ease);
+}
+.sidebar-collapsed .sidebar-track {
+  grid-template-columns: 0;
 }
 .sidebar-collapsed .sidebar {
-  display: none;
+  visibility: hidden;
+  transition: visibility 0s linear 240ms;
 }
 .feature-nav {
-  margin-top: 18px;
+  margin-top: 5px;
   display: grid;
   gap: 3px;
 }
@@ -2600,9 +2748,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   background: transparent;
-  padding: 11px;
+  padding: 11px 12px;
   text-align: left;
-  color: #475569;
+  color: #39445a;
   font-size: 13px;
 }
 .feature-nav button:hover {
@@ -2665,20 +2813,14 @@ onBeforeUnmount(() => {
   color: #1e293b;
 }
 @media (max-width: 760px) {
-  .collapse-sidebar {
+  .toggle-sidebar {
     display: none;
-  }
-  .sidebar-collapsed .sidebar.is-open {
-    display: flex;
   }
   .header-actions {
     gap: 12px;
   }
   .login-button {
     padding: 7px 15px;
-  }
-  .welcome h1 {
-    font-size: 26px;
   }
   .messages-inner {
     padding-inline: 20px;
@@ -2717,25 +2859,69 @@ onBeforeUnmount(() => {
   color: #94a3b8;
 }
 .mode-menu {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 30;
+  position: fixed;
+  z-index: 60;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  max-width: calc(100vw - 40px);
-}
-.mode-panel,
-.model-subpanel {
-  width: 244px;
-  max-height: min(420px, 60vh);
-  overflow-y: auto;
-  padding: 10px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e1e6ef;
   border-radius: 14px;
-  border: 1px solid #e5e9f1;
   background: #fff;
-  box-shadow: 0 12px 32px #0f172a1a;
+  color: #1e293b;
+  font-family: 'Geist', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  box-shadow: 0 12px 32px #0f172a24;
+}
+.mode-menu:focus {
+  outline: none;
+}
+.mode-menu button:focus-visible {
+  outline-offset: -2px;
+}
+.mode-menu-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 46px;
+  gap: 6px;
+  padding: 7px 10px 7px 14px;
+  border-bottom: 1px solid #eef1f5;
+}
+.mode-menu-header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.mode-back,
+.mode-close {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #506079;
+  font-size: 17px;
+  line-height: 1;
+}
+.mode-back:hover,
+.mode-close:hover {
+  background: #eef3fd;
+  color: #2563eb;
+}
+.mode-menu-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 6px;
+}
+.model-provider + .model-provider {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid #eef1f5;
 }
 .mode-arrow {
   color: #94a3b8;
@@ -2760,6 +2946,9 @@ onBeforeUnmount(() => {
 }
 .mode-option {
   width: 100%;
+  border: 0;
+  font-family: inherit;
+  transition: background-color 140ms ease;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2772,10 +2961,12 @@ onBeforeUnmount(() => {
 .mode-option:hover {
   background: #f8f9fc;
 }
-.mode-option[aria-checked='true'] {
+.mode-option[aria-pressed='true'] {
   background: #eaf1ff;
 }
 .mode-option-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2959,16 +3150,6 @@ onBeforeUnmount(() => {
   .mode-hint {
     display: none;
   }
-  .mode-menu {
-    flex-direction: column;
-    align-items: stretch;
-    width: min(280px, calc(100vw - 40px));
-  }
-  .mode-panel,
-  .model-subpanel {
-    width: 100%;
-    max-height: 42vh;
-  }
   .writing-types-panel {
     padding: 12px 14px;
     border-radius: 16px;
@@ -2986,6 +3167,8 @@ onBeforeUnmount(() => {
 
 .chat-shell {
   --accent: #2563eb;
+  --sidebar-width: 238px;
+  --chat-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ink: #1e293b;
   display: flex;
   width: 100%;
@@ -3006,55 +3189,47 @@ onBeforeUnmount(() => {
   box-shadow: none;
 }
 .sidebar {
-  flex: 0 0 264px;
+  width: var(--sidebar-width);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: #f8f9fc;
-  border-right: 1px solid #e5e9f1;
-  padding: 26px 16px 16px;
+  background: #f7f8fa;
+  border-right: 1px solid #eef0f4;
+  padding: 18px 12px 12px;
 }
 .brand {
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 0 10px 26px;
   color: var(--ink);
 }
 .brand-logo {
-  width: 40px;
-  height: 40px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   object-fit: cover;
 }
 .brand strong {
   display: block;
-  font-size: 17px;
-  letter-spacing: 1px;
-}
-.brand small {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 18px;
+  letter-spacing: 0.02em;
 }
 .new-chat {
   display: flex;
   gap: 10px;
   align-items: center;
   width: 100%;
-  padding: 12px 15px;
+  padding: 11px 12px;
   border-radius: 9px;
-  background: #eaf1ff;
-  color: #2563eb;
+  background: #eceff5;
+  color: #29344a;
   text-align: left;
   font-size: 14px;
 }
 .new-chat:hover {
-  background: #dfe9ff;
-}
-.new-chat span {
-  font-size: 22px;
-  line-height: 1;
+  background: #e5eaf4;
+  color: var(--accent);
 }
 .history-search {
   display: flex;
@@ -3063,9 +3238,9 @@ onBeforeUnmount(() => {
   border: 1px solid #e5e9f1;
   border-radius: 8px;
   background: #fff;
-  margin-top: 18px;
-  padding: 9px 11px;
-  color: #94a3b8;
+  margin-top: 16px;
+  padding: 8px 9px;
+  color: #768197;
 }
 .history-search input {
   width: 100%;
@@ -3083,9 +3258,9 @@ onBeforeUnmount(() => {
   color: #94a3b8;
 }
 .history-heading {
-  padding: 24px 11px 10px;
-  color: #94a3b8;
-  font-size: 11px;
+  padding: 17px 9px 6px;
+  color: #6b768b;
+  font-size: 12px;
 }
 .history-list {
   flex: 1;
@@ -3211,10 +3386,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  height: 68px;
+  height: 58px;
   flex-shrink: 0;
-  border-bottom: 1px solid #e8ecf3;
-  padding: 0 32px;
+  border-bottom: 1px solid #edf0f5;
+  padding: 0 22px;
 }
 .header-left {
   min-width: 0;
@@ -3231,8 +3406,8 @@ onBeforeUnmount(() => {
 }
 .home-link {
   flex-shrink: 0;
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 13px;
+  color: #57637a;
 }
 .home-link:hover {
   color: var(--accent);
@@ -3580,93 +3755,109 @@ onBeforeUnmount(() => {
   padding: 0;
   box-shadow: 0 2px 10px #0f172a1a !important;
 }
-.welcome-mode {
-  background: #fff;
-}
-.welcome-mode .conversation-scroll {
-  flex: 1;
+.workspace-body {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.welcome-mode .workspace-header {
+  border-bottom-color: transparent;
+}
+.welcome-mode .workspace-body {
+  display: block;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: clamp(30px, calc((100dvh - 650px) * 0.55), 152px) 24px 20px;
+}
+.welcome,
+.welcome-mode .composer-area,
+.welcome-suggestions {
+  width: min(100%, 790px);
+  margin-inline: auto;
 }
 .welcome {
-  width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
   text-align: center;
-  padding: 28px 24px 24px;
-}
-.welcome-heading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-bottom: 10px;
-}
-.welcome-logo {
-  width: 50px;
-  height: 50px;
-  flex-shrink: 0;
-  border-radius: 14px;
-  box-shadow: 0 8px 22px #2563eb26;
+  margin-bottom: 30px;
 }
 .welcome h1 {
   margin: 0;
-  font-size: clamp(28px, 3vw, 40px);
+  color: #20283a;
+  font-size: clamp(25px, 3vw, 36px);
   font-weight: 700;
-  letter-spacing: -0.6px;
-  color: #0f172a;
   line-height: 1.35;
 }
-.welcome-sub {
-  margin: 8px 0 0;
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.6;
+.welcome-mode .composer-area {
+  padding: 0;
+  background: transparent;
 }
-.prompt-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px 12px;
-  margin: 26px auto 0;
-  max-width: 820px;
+.welcome-mode .composer {
+  padding: 16px 16px 10px;
+  border-color: #b4c3ef;
+  border-radius: 20px;
+  box-shadow: 0 6px 18px #2953a710;
+}
+.welcome-mode .composer.focused {
+  border-color: #5c7ae3;
+  box-shadow: 0 0 0 3px #566fe511;
+}
+.welcome-mode .composer textarea {
+  min-height: 62px;
+  font-size: 15px;
+}
+.welcome-mode .mode-trigger,
+.welcome-mode .skill-button {
+  min-height: 32px;
+}
+.welcome-mode .send-button {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.welcome-suggestions {
+  margin-top: 20px;
+  padding: 0 6px;
+}
+.welcome-suggestions h2 {
+  margin: 0 8px 5px;
+  color: #68758a;
+  font-size: 12px;
+  font-weight: 600;
 }
 .prompt-pill {
-  max-width: 100%;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: #f5f7fa;
-  border: 1px solid transparent !important;
-  color: #334155;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: 7px;
+  background: transparent;
+  color: #414e64;
   font-size: 13px;
   line-height: 1.5;
   text-align: left;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
+}
+.prompt-pill + .prompt-pill {
+  border-top: 1px solid #eff1f5;
+}
+.prompt-pill svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #657792;
 }
 .prompt-pill:hover {
-  background: #eef4ff;
-  border-color: #c7d7f5 !important;
-  color: #2563eb;
+  background: #f4f7fd;
+  color: var(--accent);
 }
-.welcome-mode .composer-area {
-  flex: 0 0 auto;
-  width: min(100%, 920px);
-  background: transparent;
-  padding: 0 24px 28px;
-  margin: 0 auto;
-}
-.welcome-mode .composer {
-  padding: 18px 20px 12px;
-  border-color: #dbe2ea;
-  box-shadow: 0 8px 28px #0f172a0f;
-}
-.welcome-mode textarea {
-  min-height: 54px;
+.welcome-footer {
+  flex-shrink: 0;
+  padding: 6px 14px max(10px, env(safe-area-inset-bottom));
+  color: #6f7b8e;
+  font-size: 11px;
+  text-align: center;
 }
 .chat-shell button:focus-visible,
 .chat-shell a:focus-visible {
@@ -3674,19 +3865,14 @@ onBeforeUnmount(() => {
   outline-offset: 3px;
 }
 @media (min-width: 1700px) {
-  .sidebar {
-    flex-basis: 284px;
-  }
+  .chat-shell { --sidebar-width: 248px; }
   .messages-inner,
   .composer-area {
     width: min(94%, 1540px);
   }
 }
 @media (max-width: 1000px) {
-  .sidebar {
-    flex-basis: 224px;
-    padding-inline: 12px;
-  }
+  .chat-shell { --sidebar-width: 208px; }
   .workspace-header {
     padding: 0 24px;
   }
@@ -3698,16 +3884,24 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 760px) {
+  .sidebar-track { display: contents; }
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 40;
     width: 264px;
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform 0.2s;
+    transition: transform 220ms var(--chat-ease), visibility 0s linear 220ms;
   }
-  .sidebar.is-open {
+  .sidebar-collapsed .sidebar {
+    transition: transform 220ms var(--chat-ease), visibility 0s linear 220ms;
+  }
+  .sidebar.is-open,
+  .sidebar-collapsed .sidebar.is-open {
+    visibility: visible;
     transform: translateX(0);
+    transition-delay: 0s;
   }
   .sidebar-scrim {
     display: block;
@@ -3719,11 +3913,7 @@ onBeforeUnmount(() => {
     background: #0f172a40;
   }
   .mobile-menu {
-    display: block;
-    padding: 3px 0;
-    background: transparent;
-    color: #64748b;
-    font-size: 18px;
+    display: grid;
   }
   .workspace-header {
     height: 58px;
@@ -3761,35 +3951,23 @@ onBeforeUnmount(() => {
   .send-button {
     margin-left: auto;
   }
+  .welcome-mode .workspace-body {
+    padding: 32px 13px 16px;
+    scrollbar-gutter: auto;
+  }
   .welcome {
-    padding: 20px 16px 16px;
+    margin-bottom: 22px;
   }
-  .welcome-heading {
-    flex-direction: column;
-    gap: 10px;
+  .welcome-mode .composer {
+    padding: 13px 11px 9px;
+    border-radius: 16px;
   }
-  .welcome-logo {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
+  .welcome-mode .composer textarea {
+    font-size: 14px;
   }
-  .welcome h1 {
-    font-size: 25px;
-  }
-  .welcome-sub {
-    font-size: 12px;
-  }
-  .prompt-pills {
-    margin-top: 20px;
-    gap: 8px;
-  }
-  .prompt-pill {
-    padding: 8px 14px;
-    font-size: 12px;
-    text-align: center;
-  }
-  .welcome-mode .composer-area {
-    padding: 0 14px max(16px, env(safe-area-inset-bottom));
+  .welcome-suggestions {
+    padding-inline: 0;
+    margin-top: 16px;
   }
   .composer-meta {
     font-size: 9px;
@@ -3799,25 +3977,9 @@ onBeforeUnmount(() => {
     bottom: 190px;
   }
 }
-@media (max-height: 680px) {
-  .welcome-mode .conversation-scroll {
-    align-items: flex-start;
-    overflow-y: auto;
-  }
-  .welcome {
-    padding-top: 16px;
-    padding-bottom: 14px;
-  }
-  .welcome-logo {
-    width: 40px;
-    height: 40px;
-  }
-  .prompt-pills {
-    margin-top: 16px;
-  }
-  .welcome-mode .composer-area {
-    padding-bottom: 14px;
-  }
+@media (max-height: 620px) {
+  .welcome-mode .workspace-body { padding-top: 18px; }
+  .welcome { margin-bottom: 16px; }
 }
 
 .feedback-panel {
@@ -4408,6 +4570,113 @@ onBeforeUnmount(() => {
   }
   .favorites-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* 交互反馈与页面切换 */
+.chat-shell :is(.toggle-sidebar, .mobile-menu, .new-chat, .history-item, .feature-nav button,
+  .prompt-pill, .mode-trigger, .skill-button,
+  .writing-chip-label, .writing-chip-close, .answer-actions button),
+.chat-shell a,
+.dialog-primary,
+.dialog-secondary,
+.dialog-close,
+.dialog-switch {
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.chat-shell button:not(:disabled):active,
+.dialog-primary:not(:disabled):active,
+.dialog-secondary:active {
+  scale: 0.98;
+}
+.send-button {
+  transition: background-color 140ms ease, color 140ms ease, scale 140ms ease;
+}
+.send-button:not(:disabled):hover {
+  background: #1d54cc;
+}
+.chat-content-enter {
+  animation: chat-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.welcome h1 .chat-content-enter {
+  display: inline-block;
+}
+@keyframes chat-content-in {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.chat-fade-enter-active,
+.chat-fade-leave-active,
+.chat-dialog-enter-active,
+.chat-dialog-leave-active,
+.chat-screen-enter-active,
+.chat-screen-leave-active {
+  transition: opacity 160ms ease;
+}
+.chat-pop-enter-active,
+.chat-pop-leave-active {
+  transition: opacity 150ms ease, translate 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chat-dialog-enter-active :is(.login-dialog, .favorite-save-dialog),
+.chat-dialog-leave-active :is(.login-dialog, .favorite-save-dialog) {
+  transition: translate 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chat-fade-enter-from,
+.chat-fade-leave-to,
+.chat-pop-enter-from,
+.chat-pop-leave-to,
+.chat-dialog-enter-from,
+.chat-dialog-leave-to,
+.chat-screen-enter-from,
+.chat-screen-leave-to {
+  opacity: 0;
+}
+.chat-pop-enter-from,
+.chat-pop-leave-to,
+.chat-dialog-enter-from :is(.login-dialog, .favorite-save-dialog),
+.chat-dialog-leave-to :is(.login-dialog, .favorite-save-dialog) {
+  translate: 0 5px;
+}
+.chat-pop-leave-active,
+.chat-dialog-leave-active,
+.chat-screen-leave-active,
+.chat-fade-leave-active {
+  pointer-events: none;
+}
+.writing-types-reveal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+.writing-types-clip {
+  min-width: 0;
+  min-height: 0;
+}
+.chat-expand-enter-active,
+.chat-expand-leave-active {
+  transition: grid-template-rows 180ms var(--chat-ease), opacity 150ms ease;
+}
+.chat-expand-enter-active .writing-types-clip,
+.chat-expand-leave-active .writing-types-clip {
+  overflow: clip;
+}
+.chat-expand-leave-active {
+  pointer-events: none;
+}
+.chat-expand-enter-from,
+.chat-expand-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-collapsed .sidebar,
+  .sidebar {
+    transition-delay: 0ms;
+  }
+  .chat-shell button:not(:disabled):active,
+  .dialog-primary:not(:disabled):active,
+  .dialog-secondary:active {
+    scale: none;
   }
 }
 </style>

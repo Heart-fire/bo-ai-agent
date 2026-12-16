@@ -1,59 +1,61 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="evidence-overlay" @click.self="emit('close')">
-      <section
-        ref="panel"
-        class="evidence-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="evidence-panel-title"
-        tabindex="-1"
-        @keydown="handleKeydown"
-      >
-        <header class="panel-header">
-          <div class="panel-heading">
-            <h2 id="evidence-panel-title">政策原文</h2>
-            <p>
-              本条回答引用的 {{ sources.length }} 条依据
-            </p>
-          </div>
-          <button
-            ref="closeButton"
-            type="button"
-            class="close-panel"
-            aria-label="关闭来源面板"
-            @click="emit('close')"
-          >
-            ×
-          </button>
-        </header>
-        <nav
-          v-if="sources.length > 1"
-          class="source-tabs"
-          aria-label="切换引用"
+    <Transition name="evidence-drawer">
+      <div v-if="open" class="evidence-overlay" @click.self="emit('close')">
+        <section
+          ref="panel"
+          class="evidence-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="evidence-panel-title"
+          tabindex="-1"
+          @keydown="handleKeydown"
         >
-          <span class="tabs-label">引用来源</span>
-          <div class="tabs-list">
+          <header class="panel-header">
+            <div class="panel-heading">
+              <h2 id="evidence-panel-title">政策原文</h2>
+              <p>
+                本条回答引用的 {{ sources.length }} 条依据
+              </p>
+            </div>
             <button
-              v-for="source in sources"
-              :key="source.id"
+              ref="closeButton"
               type="button"
-              :aria-pressed="selectedId === source.id"
-              @click="selectedId = source.id"
+              class="close-panel"
+              aria-label="关闭来源面板"
+              @click="emit('close')"
             >
-              {{ source.number || source.id.slice(1) }}
+              ×
             </button>
+          </header>
+          <nav
+            v-if="sources.length > 1"
+            class="source-tabs"
+            aria-label="切换引用"
+          >
+            <span class="tabs-label">引用来源</span>
+            <div class="tabs-list">
+              <button
+                v-for="source in sources"
+                :key="source.id"
+                type="button"
+                :aria-pressed="selectedId === source.id"
+                @click="selectedId = source.id"
+              >
+                {{ source.number || source.id.slice(1) }}
+              </button>
+            </div>
+          </nav>
+          <div class="panel-content">
+            <EvidenceSources
+              :sources="selectedSources"
+              :prefix="prefix"
+              :show-heading="false"
+            />
           </div>
-        </nav>
-        <div class="panel-content">
-          <EvidenceSources
-            :sources="selectedSources"
-            :prefix="prefix"
-            :show-heading="false"
-          />
-        </div>
-      </section>
-    </div>
+        </section>
+      </div>
+    </Transition>
   </Teleport>
 </template>
 
@@ -114,6 +116,25 @@ function handleKeydown(event) {
 </script>
 
 <style scoped>
+.evidence-drawer-enter-active,
+.evidence-drawer-leave-active {
+  transition: opacity 180ms ease;
+}
+.evidence-drawer-enter-active .evidence-panel,
+.evidence-drawer-leave-active .evidence-panel {
+  transition: translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.evidence-drawer-enter-from,
+.evidence-drawer-leave-to {
+  opacity: 0;
+}
+.evidence-drawer-enter-from .evidence-panel,
+.evidence-drawer-leave-to .evidence-panel {
+  translate: 18px 0;
+}
+.evidence-drawer-leave-active {
+  pointer-events: none;
+}
 .evidence-overlay {
   position: fixed;
   inset: 0;
