@@ -1,5 +1,6 @@
 package com.xinhuo.boaiagent.app;
 
+import com.xinhuo.boaiagent.policy.retrieval.CitationCorrector;
 import com.xinhuo.boaiagent.policy.retrieval.PolicyEvidenceService;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
@@ -23,6 +24,9 @@ public class PolicyApp {
     private static final String ANSWER_SKILL = loadSkill("beijing-policy-answer");
     private static final String ANALYSIS_SKILL = loadSkill("beijing-policy-analysis");
     private static final String WRITING_SKILL = loadSkill("gongwen-writing");
+    private static final String CITATION_RULE = "引用规则：每个 [E#] 必须对应本次证据列表中同编号证据的正文，只写单个 [E#] 编号；"
+            + "输出前逐句核对引用与正文是否一致，找不到直接对应证据就说明资料未写明，不得硬挂编号；"
+            + "证据未明确写出的推论不得写成确定规则。";
     private static final String EFFECTIVENESS_RULE = "时效判断规则：证据中的「时效标注（截至 基准日）」由库内收录的实施日期、废止日期与来源页面有效性标注计算。"
             + "标注为已废止或尚未施行的文件不得作为当前可办理、可申领或继续享受的依据，只能用于说明历史规定或生效时间；"
             + "标注为「" + com.xinhuo.boaiagent.policy.retrieval.PolicyEffectiveness.Status.UNKNOWN.label() + "」时，"
@@ -162,13 +166,42 @@ public class PolicyApp {
             }
             ChatClient client = client(model, memory, skill);
             var spec = client.prompt()
-                    .system(skill + "\n本次请求日期（北京时间）：" + bundle.asOf() + "\n" + EFFECTIVENESS_RULE
+                    .system(skill + "\n本次请求日期（北京时间）：" + bundle.asOf() + "\n" + CITATION_RULE + "\n" + EFFECTIVENESS_RULE
                             + "\n\n本次证据：\n" + bundle.context())
                     .user(question)
                     .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
             if (options != null) spec = spec.options(options);
-            return sourceEvent.concatWith(spec.stream().content().map(chunk -> new StreamEvent(null, chunk)));
+            return sourceEvent.concatWith(streamWithCitationCorrection(spec.stream().content(), bundle.evidence()));
         });
+    }
+
+    /** 按句缓冲流式输出，对明显引错编号的句子做确定性修正后再下发。 */
+    private static Flux<StreamEvent> streamWithCitationCorrection(Flux<String> content, List<PolicyEvidenceService.Evidence> evidence) {
+        return Flux.create(sink -> {
+            StringBuilder buffer = new StringBuilder();
+            var subscription = content.subscribe(chunk -> {
+                if (chunk == null || chunk.isEmpty()) return;
+                buffer.append(chunk);
+                int cut;
+                while ((cut = sentenceBoundary(buffer)) > 0) {
+                    String sentence = buffer.substring(0, cut);
+                    buffer.delete(0, cut);
+                    sink.next(new StreamEvent(null, CitationCorrector.correct(sentence, evidence)));
+                }
+            }, sink::error, () -> {
+                if (!buffer.isEmpty()) sink.next(new StreamEvent(null, CitationCorrector.correct(buffer.toString(), evidence)));
+                sink.complete();
+            });
+            sink.onDispose(subscription);
+        });
+    }
+
+    private static int sentenceBoundary(StringBuilder buffer) {
+        for (int i = 0; i < buffer.length(); i++) {
+            char c = buffer.charAt(i);
+            if (c == '。' || c == '！' || c == '？' || c == '!' || c == '?' || c == '\n') return i + 1;
+        }
+        return -1;
     }
 
     private static ChatClient client(ChatModel model, ChatMemory memory, String system) {

@@ -54,9 +54,9 @@ flowchart LR
 - 语料快照：本机 191 篇已发布文档 / 10,317 个片段 / 90 个已索引附件。
 - 机械校验：**30 / 31 通过，0 失败，1 跳过**（研究模式需登录），覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效等类目；时效类目 5/5 通过。
 - 说明：机械校验按关键词组、禁用结论、`[E#]` 引用合法性与来源/时效状态判定，对同义表述敏感；本轮全量运行中曾出现语义正确但同义词未收录的误判，已补充词表。
-- 引用支持度评审（Rubric v1，judge=`deepseek-chat`）：28 道问答 / **153 条结论**，`supported=148`、`partially_supported=3`、`unsupported=2`、`contradicted=0`、`uncited=0`；`supportedRate=96.7%`，`groundedRate=98.7%`，`unsupportedRate=1.3%`。
-  - 2 条 `unsupported` 是引用编号与结论不对应（`qa-approval-process` 的 E9、`qa-maxed-period` 的 E13），属于真实的引用错配案例。
-  - 3 条 `partially_supported` 为回答表述略强于所引证据（合理推断但不够严谨）。
+- 引用支持度评审（Rubric v1，judge=`deepseek-chat`）：28 道问答 / **127 条结论**，`supported=123`、`partially_supported=2`、`unsupported=0`、`contradicted=0`、`uncited=2`；`supportedRate=96.9%`，`groundedRate=98.4%`，`unsupportedRate=0.0%`。
+  - 此前基线的 2 条引用编号错配（`qa-approval-process` 的 E9、`qa-maxed-period` 的 E13）已通过证据去重、引用规则收紧与确定性引用修正修复，`unsupported` 从 2 降为 0。
+  - 2 条 `partially_supported` 为回答表述略强于所引证据；2 条 `uncited` 为过渡安排等说明性结论未挂引用。
   - Judge 与回答模型同源，结果用于回归参考，语义准确性仍需结合报告人工抽检。
 
 ## 技术栈
