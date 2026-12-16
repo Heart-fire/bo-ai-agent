@@ -223,4 +223,21 @@ class PolicyMainFlowTest {
         assertTrue(system.contains("本次请求日期（北京时间）：2026-12-28"));
         assertTrue(system.contains("时效标注（截至 2026-12-28） 已施行（依据：实施日期 2026-12-28）"));
     }
+
+    @Test void wrongCitationIsCorrectedInStreamedAnswer() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenReturn("查询");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(
+                new Document("（二）户口转至外区的；", Map.of("title", "停止情形")),
+                new Document("第十三条 本办法自发布之日起执行，按照原政策享受期未满人员享受至期满。", Map.of("title", "过渡条款"))));
+        var model = new RecordingModel("如果您属于原政策享受期未满的人员，则该办法规定这类人员按原政策享受至期满[E1]。");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var events = app.streamAnswer("旧办法过渡怎么规定？", "cite-chat", model).collectList().block();
+        assertNotNull(events);
+        String answer = events.stream().filter(e -> e.event() == null).map(e -> e.data().toString()).reduce("", String::concat);
+        assertTrue(answer.endsWith("享受至期满[E2]。"), answer);
+        assertFalse(answer.contains("[E1]"), answer);
+    }
 }

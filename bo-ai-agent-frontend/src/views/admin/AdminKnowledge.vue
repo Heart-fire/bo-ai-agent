@@ -1,7 +1,7 @@
 <template>
   <div>
     <template v-if="selectedId">
-      <button type="button" class="ad-back" @click="closeDetail">← 返回文档列表</button>
+      <RouterLink :to="{ name: 'AdminKnowledge' }" class="ad-back">返回文档列表</RouterLink>
       <section v-if="chunkLoading" class="ad-state">
         <h2>正在加载文档片段…</h2>
       </section>
@@ -54,95 +54,98 @@
       <div class="ad-page-head">
         <div>
           <h1>知识库</h1>
-          <p>已发布索引文档，可下钻查看归一化片段与引用来源</p>
-        </div>
-        <div class="ad-page-actions">
-          <div class="ad-toolbar">
-            <input
-              v-model.trim="keyword"
-              class="ad-input"
-              type="search"
-              placeholder="搜索文档标题 / 来源"
-            />
-          </div>
+          <p>浏览已发布文档，查看片段和原文来源。</p>
         </div>
       </div>
 
-      <section v-if="loading" class="ad-state">
-        <h2>正在加载知识库文档…</h2>
-      </section>
-      <section v-else-if="error" class="ad-state">
-        <h2>加载失败</h2>
-        <p>{{ error }}</p>
-        <button type="button" class="ad-btn primary" @click="load">重试</button>
-      </section>
-
-      <template v-else>
-        <div class="ad-table-wrap">
-          <table class="ad-table">
-            <thead>
-              <tr>
-                <th>文档标题</th>
-                <th>来源</th>
-                <th class="num">片段</th>
-                <th>状态</th>
-                <th>网页标注发布日期</th>
-                <th>官方链接</th>
-                <th class="actions">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="doc in filteredDocuments" :key="doc.versionId">
-                <td>{{ doc.title }}</td>
-                <td><code>{{ doc.sourceId }}</code></td>
-                <td class="num">{{ doc.chunks }}</td>
-                <td><span class="ad-badge green">{{ doc.status }}</span></td>
-                <td>{{ doc.publishedAt || '未知' }}</td>
-                <td>
-                  <a
-                    v-if="doc.url"
-                    :href="doc.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >官网 ↗</a
-                  >
-                  <span v-else>—</span>
-                </td>
-                <td class="actions">
-                  <button
-                    type="button"
-                    class="ad-inline-link"
-                    @click="openDetail(doc.versionId)"
-                  >
-                    查看片段
-                  </button>
-                </td>
-              </tr>
-              <tr v-if="!filteredDocuments.length">
-                <td colspan="7" class="ad-empty">
-                  {{ keyword ? '没有匹配的文档' : '暂无已发布文档' }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+      <section class="ad-list-panel" aria-labelledby="documents-heading" :aria-busy="loading">
+        <div class="ad-list-head">
+          <h2 id="documents-heading">文档列表</h2>
+          <form class="ad-list-tools" @submit.prevent="search">
+            <input
+              v-model.trim="draft"
+              class="ad-input"
+              type="search"
+              aria-label="搜索文档标题或来源"
+              placeholder="搜索文档标题或来源"
+            />
+            <button type="submit" class="ad-btn primary">搜索</button>
+            <select v-model="source" class="ad-input" aria-label="文档来源" @change="page = 1">
+              <option value="">全部来源</option>
+              <option v-for="item in sources" :key="item" :value="item">{{ item }}</option>
+            </select>
+            <button type="button" class="ad-btn" :disabled="loading" @click="load">刷新</button>
+          </form>
         </div>
-      </template>
+
+        <div v-if="loading" class="ad-list-message" role="status">正在加载知识库文档…</div>
+        <div v-else-if="error" class="ad-list-message" role="alert">
+          <p>{{ error }}</p>
+          <button type="button" class="ad-btn" @click="load">重试</button>
+        </div>
+
+        <template v-else>
+          <div class="ad-table-wrap">
+            <table class="ad-table ad-document-table">
+              <thead>
+                <tr>
+                  <th scope="col">文档</th>
+                  <th scope="col">来源</th>
+                  <th scope="col">状态</th>
+                  <th scope="col" class="num">片段数</th>
+                  <th scope="col">发布日期</th>
+                  <th scope="col" class="actions">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="doc in visibleDocuments" :key="doc.versionId">
+                  <td>
+                    <RouterLink class="ad-document-link" :to="{ query: { doc: doc.versionId } }">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" />
+                      </svg>
+                      <span>{{ doc.title || '（无标题）' }}</span>
+                    </RouterLink>
+                  </td>
+                  <td class="ad-cell-muted">{{ doc.sourceId || '—' }}</td>
+                  <td><span class="ad-status" data-tone="green">已发布</span></td>
+                  <td class="num">{{ doc.chunks }}</td>
+                  <td class="ad-cell-time">{{ formatPublishedDate(doc.publishedAt) }}</td>
+                  <td class="actions">
+                    <RouterLink :to="{ query: { doc: doc.versionId } }">查看片段</RouterLink>
+                    <a v-if="doc.url" :href="doc.url" target="_blank" rel="noopener noreferrer">官网 ↗</a>
+                  </td>
+                </tr>
+                <tr v-if="!visibleDocuments.length">
+                  <td colspan="6" class="ad-empty">{{ documents.length ? '没有匹配的文档' : '暂无已发布文档' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <AdminPagination :total="filteredDocuments.length" :page="page" :size="size" @change="page = $event" />
+        </template>
+      </section>
     </template>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { getAdminDocumentChunks, getAdminOverview } from '../../api'
+import { useRoute } from 'vue-router'
+import { getAdminDocumentChunks, getAdminDocuments } from '../../api'
+import AdminPagination from './AdminPagination.vue'
 
 const route = useRoute()
-const router = useRouter()
 
 const loading = ref(true)
 const error = ref('')
 const documents = ref([])
+const draft = ref('')
 const keyword = ref('')
+const source = ref('')
+const page = ref(1)
+const size = 15
+let chunkRequest = 0
 
 const chunkLoading = ref(false)
 const chunkError = ref('')
@@ -152,34 +155,38 @@ const selectedId = computed(() =>
   typeof route.query.doc === 'string' ? route.query.doc : ''
 )
 
+const sources = computed(() => [...new Set(documents.value.map((doc) => doc.sourceId).filter(Boolean))])
 const filteredDocuments = computed(() => {
   const key = keyword.value.toLowerCase()
-  if (!key) return documents.value
-  return documents.value.filter(
-    (doc) =>
-      String(doc.title || '').toLowerCase().includes(key) ||
-      String(doc.sourceId || '').toLowerCase().includes(key)
+  return documents.value.filter((doc) =>
+    (!source.value || source.value === doc.sourceId) &&
+    `${doc.title || ''} ${doc.sourceId || ''}`.toLowerCase().includes(key)
   )
 })
+const visibleDocuments = computed(() => filteredDocuments.value.slice((page.value - 1) * size, page.value * size))
+
+function formatPublishedDate(value) {
+  if (!value) return '—'
+  return value.match(/^(\d{4}-\d{2}-\d{2})T/)?.[1] || value
+}
 
 function kindTone(kind) {
   return { HEADING: 'purple', TABLE: 'amber', PARAGRAPH: '' }[kind] || 'slate'
 }
 
-function openDetail(versionId) {
-  router.push({ path: route.path, query: { doc: versionId } })
-}
-
-function closeDetail() {
-  router.push({ path: route.path })
+function search() {
+  keyword.value = draft.value
+  page.value = 1
 }
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const overview = await getAdminOverview()
-    documents.value = overview.documents || []
+    const result = await getAdminDocuments()
+    documents.value = result.documents || []
+    if (source.value && !sources.value.includes(source.value)) source.value = ''
+    page.value = Math.min(page.value, Math.max(1, Math.ceil(filteredDocuments.value.length / size)))
   } catch (err) {
     error.value = err?.response?.data?.message || '知识库文档加载失败'
   } finally {
@@ -188,16 +195,17 @@ async function load() {
 }
 
 async function loadChunks(versionId) {
-  if (!versionId) return
+  const current = ++chunkRequest
   chunkLoading.value = true
   chunkError.value = ''
   chunkData.value = null
   try {
-    chunkData.value = await getAdminDocumentChunks(versionId)
+    const result = await getAdminDocumentChunks(versionId)
+    if (current === chunkRequest) chunkData.value = result
   } catch (err) {
-    chunkError.value = err?.response?.data?.message || '文档片段加载失败'
+    if (current === chunkRequest) chunkError.value = err?.response?.data?.message || '文档片段加载失败'
   } finally {
-    chunkLoading.value = false
+    if (current === chunkRequest) chunkLoading.value = false
   }
 }
 
@@ -206,6 +214,8 @@ watch(
   (value) => {
     if (value) loadChunks(value)
     else {
+      chunkRequest += 1
+      chunkLoading.value = false
       chunkData.value = null
       chunkError.value = ''
     }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { evidenceSources, evidenceLocation, answerWithSources, webUrl, citedSources } from './evidence.js'
+import { evidenceSources, evidenceLocation, answerWithSources, webUrl, citedSources, effectivenessText, effectivenessTone } from './evidence.js'
 
 test('机器选择器不冒充段落序号，PDF保留页码', () => {
   assert.equal(evidenceLocation('html > body > div.main > p:nth-child(6)；字符0-8'), '网页正文摘录')
@@ -32,4 +32,16 @@ test('面板展示本条回答引用的编号，支持范围且排除未引用�
   const sources = [1, 2, 3, 4, 5].map(number => ({ id: `E${number}`, title: '测试政策' }))
   assert.deepEqual(citedSources('条件 [E1-E3]。材料 [E5、E99]。', sources).map(source => source.id), ['E1', 'E2', 'E3', 'E5'])
   assert.deepEqual(citedSources('没有引用', sources), [])
+})
+
+test('时效状态文案与样式映射覆盖四种状态', () => {
+  assert.equal(effectivenessText({ effectiveStatus: 'EFFECTIVE', effectiveAsOf: '2026-12-16' }), '截至 2026-12-16：已施行')
+  assert.equal(effectivenessText({ effectiveStatus: 'NOT_YET_EFFECTIVE', effectiveAsOf: '2026-12-16' }), '截至 2026-12-16：尚未施行')
+  assert.equal(effectivenessText({ effectiveStatus: 'ABOLISHED' }), '已废止')
+  assert.equal(effectivenessText({ effectiveStatus: 'UNKNOWN', effectiveAsOf: '2026-12-16' }), '截至 2026-12-16：库内未收录明确时效信息')
+  assert.equal(effectivenessText({}), '')
+  assert.equal(effectivenessTone({ effectiveStatus: 'EFFECTIVE' }), 'effective')
+  assert.equal(effectivenessTone({ effectiveStatus: 'NOT_YET_EFFECTIVE' }), 'pending')
+  assert.equal(effectivenessTone({ effectiveStatus: 'ABOLISHED' }), 'abolished')
+  assert.equal(effectivenessTone({}), 'unknown')
 })

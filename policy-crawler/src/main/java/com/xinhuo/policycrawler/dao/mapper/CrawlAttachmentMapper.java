@@ -18,6 +18,8 @@ public interface CrawlAttachmentMapper {
     int markFailed(@Param("id") Long id, @Param("retryCount") int retryCount,
                    @Param("errorMessage") String errorMessage);
 
+    long countDownloadedFilesBySite(@Param("siteCode") String siteCode);
+
     CrawlModels.AttachmentStats statsByRun(@Param("runId") Long runId);
 
     List<CrawlModels.Attachment> listByGuide(@Param("guideId") Long guideId);

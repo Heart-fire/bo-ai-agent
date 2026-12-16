@@ -31,6 +31,18 @@ public class CollectorController {
         return admin.listSites();
     }
 
+    @GetMapping("/sites/{siteCode}/batches")
+    public Map<String, Object> siteBatches(@PathVariable("siteCode") String siteCode,
+                                          @RequestParam(defaultValue = "15") int limit,
+                                          @RequestParam(defaultValue = "0") int offset) {
+        return admin.siteBatches(siteCode, limit, offset);
+    }
+
+    @GetMapping("/sites/{siteCode}/batches/{id}")
+    public Map<String, Object> siteBatch(@PathVariable("siteCode") String siteCode, @PathVariable("id") Long id) {
+        return admin.batchDetail(siteCode, id);
+    }
+
     @GetMapping("/sites/{siteCode}/overview")
     public Map<String, Object> siteOverview(@PathVariable("siteCode") String siteCode,
                                             @RequestParam(defaultValue = "20") int policyLimit,

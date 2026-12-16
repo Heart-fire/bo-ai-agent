@@ -1,6 +1,8 @@
 package com.xinhuo.boaiagent.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.xinhuo.boaiagent.policy.admin.AdminService;
+import com.xinhuo.boaiagent.policy.admin.CollectorAdminClient;
 import com.xinhuo.boaiagent.policy.auth.AuthFailure;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -9,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,7 +25,12 @@ import java.util.Map;
 public class AdminController {
     private final AdminService adminService;
 
-    public AdminController(AdminService adminService) { this.adminService = adminService; }
+    private final CollectorAdminClient collector;
+
+    public AdminController(AdminService adminService, CollectorAdminClient collector) {
+        this.adminService = adminService;
+        this.collector = collector;
+    }
 
     @GetMapping("/overview")
     public Map<String, Object> overview() { return adminService.overview(); }
@@ -32,8 +40,28 @@ public class AdminController {
         return adminService.dashboard(days);
     }
 
+    @GetMapping("/sources")
+    public JsonNode sources() { return collector.sites(); }
+
+    @GetMapping("/sources/{siteCode}/batches")
+    public JsonNode sourceBatches(@PathVariable("siteCode") String siteCode,
+                                  @RequestParam(defaultValue = "15") int limit,
+                                  @RequestParam(defaultValue = "0") int offset) {
+        return collector.batches(siteCode, limit, offset);
+    }
+
+    @GetMapping("/sources/{siteCode}/batches/{id}")
+    public JsonNode sourceBatch(@PathVariable("siteCode") String siteCode, @PathVariable("id") long id) {
+        return collector.batch(siteCode, id);
+    }
+
+    @GetMapping("/documents")
+    public Map<String, Object> documents() {
+        return Map.of("documents", adminService.documents());
+    }
+
     @GetMapping("/documents/{versionId}/chunks")
-    public Map<String, Object> documentChunks(@org.springframework.web.bind.annotation.PathVariable String versionId) {
+    public Map<String, Object> documentChunks(@PathVariable("versionId") String versionId) {
         return adminService.documentChunks(versionId);
     }
 
@@ -49,6 +77,9 @@ public class AdminController {
 
     @GetMapping("/runs")
     public Map<String, Object> runs() { return adminService.runs(); }
+
+    @GetMapping("/policy-updates")
+    public Map<String, Object> policyUpdates() { return adminService.policyUpdates(); }
 
     @GetMapping("/objects")
     public ResponseEntity<byte[]> object(@RequestParam String key,

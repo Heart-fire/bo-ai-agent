@@ -65,9 +65,27 @@ const routes = [
       },
       {
         path: 'resources',
+        name: 'AdminSources',
+        component: () => import('../views/admin/AdminSources.vue'),
+        meta: { title: '数据源管理 - 管理后台 - 政策通', adminTitle: '数据源管理', resourceGroup: true }
+      },
+      {
+        path: 'resources/site/:siteCode',
+        name: 'AdminSourceSite',
+        component: () => import('../views/admin/AdminSourceSite.vue'),
+        meta: { title: '站点详情 - 管理后台 - 政策通', adminTitle: '站点详情', resourceGroup: true }
+      },
+      {
+        path: 'resources/site/:siteCode/batches/:batchId',
+        name: 'AdminSourceBatch',
+        component: () => import('../views/admin/AdminSourceBatch.vue'),
+        meta: { title: '抓取批次 - 管理后台 - 政策通', adminTitle: '抓取批次详情', resourceGroup: true }
+      },
+      {
+        path: 'resources/snapshots',
         name: 'AdminResources',
         component: () => import('../views/admin/AdminResources.vue'),
-        meta: { title: '采集与资源 - 管理后台 - 政策通', adminTitle: '采集与资源' }
+        meta: { title: '入库快照 - 管理后台 - 政策通', adminTitle: '入库快照', resourceGroup: true }
       },
       {
         path: 'storage',
@@ -86,6 +104,12 @@ const routes = [
         name: 'AdminRuns',
         component: () => import('../views/admin/AdminRuns.vue'),
         meta: { title: '运行与模型 - 管理后台 - 政策通', adminTitle: '运行与模型' }
+      },
+      {
+        path: 'updates',
+        name: 'AdminUpdates',
+        component: () => import('../views/admin/AdminUpdates.vue'),
+        meta: { title: '政策更新 - 管理后台 - 政策通', adminTitle: '政策更新' }
       }
     ]
   }

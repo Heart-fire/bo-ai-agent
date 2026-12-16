@@ -2,7 +2,7 @@
   <div>
     <div class="ad-page-head">
       <div>
-        <h1>采集与资源</h1>
+        <h1>入库快照</h1>
         <p>采集快照、页面原件与附件（MinIO 已保存对象可查看/下载）</p>
       </div>
       <div class="ad-page-actions">

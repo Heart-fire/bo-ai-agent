@@ -82,4 +82,28 @@ class ManifestAndStorageTest {
         assertThrows(IllegalArgumentException.class, () -> writer.manifestKey("bad/source", "batch"));
         assertThrows(IllegalArgumentException.class, () -> writer.manifestKey("good", "bad batch"));
     }
+
+    @Test
+    void writesChangeSummaryAlongsideManifest() throws Exception {
+        var store = new LocalCrawlObjectStore(root.resolve("store3"));
+        var writer = new CrawlManifestWriter(store, mapper);
+        var item = new CaptureManifestV2.ChangedItem("4400940",
+                "https://www.beijing.gov.cn/zhengce/zhengcefagui/202601/t20260105_4400940.html",
+                "北京市测试政策", "京政发〔2026〕1号", "2026-01-05", "CHANGED", "a".repeat(64),
+                List.of("contentMd5", "title"));
+        var summary = new CaptureManifestV2.ChangeSummary(CaptureManifestV2.CHANGE_SCHEMA_VERSION,
+                "beijing-gov-policy", "bj-change-002", "bjpolicy",
+                "capture/beijing-gov-policy/bj-change-002/manifest.jsonl", "2026-12-16T10:00:00+08:00",
+                0, 1, 1, List.of(item));
+        String key = writer.writeChangeSummary(summary);
+        assertEquals("capture/beijing-gov-policy/bj-change-002/changes.json", key);
+        assertEquals(key, writer.changesKey("beijing-gov-policy", "bj-change-002"));
+        JsonNode parsed = mapper.readTree(store.get(key));
+        assertEquals("1.0", parsed.path("schema_version").asText());
+        assertEquals(1, parsed.path("changed_count").asInt());
+        assertEquals(1, parsed.path("unchanged_count").asInt());
+        assertEquals(1, parsed.path("items").size());
+        assertEquals("CHANGED", parsed.path("items").get(0).path("change_type").asText());
+        assertEquals("contentMd5", parsed.path("items").get(0).path("changed_fields").get(0).asText());
+    }
 }

@@ -29,4 +29,15 @@ public final class CaptureManifestV2 {
                                int target_limit, int total, int success, int failed, int skipped,
                                int attachment_count, String status, String started_at, String finished_at,
                                String manifest_key, String note) { }
+
+    /** 批次变更清单 changes.json：供 main 应用按批消费新增/变更条目，不共享数据库。 */
+    public static final String CHANGE_SCHEMA_VERSION = "1.0";
+
+    public record ChangedItem(String external_id, String url, String title, String document_no,
+                              String publish_time, String change_type, String content_md5,
+                              List<String> changed_fields) { }
+
+    public record ChangeSummary(String schema_version, String source_id, String batch_id, String site_code,
+                                String manifest_key, String generated_at, int new_count, int changed_count,
+                                int unchanged_count, List<ChangedItem> items) { }
 }

@@ -3,7 +3,15 @@
 基于 Java 21、Spring Boot 3、Spring AI、PostgreSQL + pgvector、Redis、MinIO 和 Vue 3 的政策智能问答与公文写作应用。  
 **面向多城市政策资料**：采集政策网页与附件 → 解析并版本化入库 → 混合检索与证据编号 → 带引用的流式回答 / 公文写作。当前已入库语料为北京及海淀政策，地区、来源与发布清单均为配置化数据，不绑定单一城市。
 
-![政策通首页](screenshots/home.png)
+## 界面预览
+
+### 问答与公文写作首页
+
+![政策通首页，包含会话侧栏、问答输入框和示例问题](screenshots/home.png)
+
+### 管理后台
+
+![管理后台概览，包含政策数据、最近抓取批次和 AI 运行表现](screenshots/admin.png)
 
 ## 解决什么问题
 
@@ -36,27 +44,14 @@ flowchart LR
 - **运行治理与安全**：Redis Lua 会话互斥/全局并发/租约，SSE 有界线程池、超时与断连取消；PBKDF2 密码哈希、登录注册 Redis 限流、认证审计、CSRF 确认头、Spring Session Redis；`traceId=runId` 日志与 Redis 运行指标。
 - **评测与回归**：31 道固定评测题覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效、深度分析、公文写作等类目；脚本解析 SSE 校验完成状态、关键词组、禁用结论、引用合法性与来源/时效状态，并配套 LLM-as-judge 引用支持度评审（Rubric v1）。后端 `policy-checks` 全量 164 项（含 59 项环境依赖跳过）。
 
-## 一次改动案例（可作为面试讲解主线）
-
-**问题**：问某通知的文号、发文机关或发布日期时，回答只能给出标题，或把效力一律当成 `UNKNOWN`。
-
-**排查**：检索 SQL 只返回正文片段与标题，版本表已有信息未被查询带出；`evidenceDocument` 中两处硬编码 `UNKNOWN` 掩盖了真实元数据。
-
-**改动**：
-1. 新增 `V003__version_metadata.sql`，补充版本元数据列并回填存量；附件版本继承父政策的地区/机关/日期/效力（不继承文号）。
-2. 5 条检索/扩展 SQL 统一带出版本元数据，移除硬编码；`PolicyApp` 的 `sources` SSE 同步透出。
-3. Skill 收紧用户侧措辞：只回答用户问到的内容，不带内部字段名、原始枚举和未询问的免责话术。
-
-**验证**：真实问答复现文号、机关与发布日期；集成测试覆盖元数据入库与检索透出。
-
 ## 评测结果（2026-12-16，`deepseek-flash`）
 
 - 语料快照：本机 191 篇已发布文档 / 10,317 个片段 / 90 个已索引附件。
 - 机械校验：**30 / 31 通过，0 失败，1 跳过**（研究模式需登录），覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效等类目；时效类目 5/5 通过。
 - 说明：机械校验按关键词组、禁用结论、`[E#]` 引用合法性与来源/时效状态判定，对同义表述敏感；本轮全量运行中曾出现语义正确但同义词未收录的误判，已补充词表。
-- 引用支持度评审（Rubric v1，judge=`deepseek-chat`）：28 道问答 / **153 条结论**，`supported=148`、`partially_supported=3`、`unsupported=2`、`contradicted=0`、`uncited=0`；`supportedRate=96.7%`，`groundedRate=98.7%`，`unsupportedRate=1.3%`。
-  - 2 条 `unsupported` 是引用编号与结论不对应（`qa-approval-process` 的 E9、`qa-maxed-period` 的 E13），属于真实的引用错配案例。
-  - 3 条 `partially_supported` 为回答表述略强于所引证据（合理推断但不够严谨）。
+- 引用支持度评审（Rubric v1，judge=`deepseek-chat`）：28 道问答 / **127 条结论**，`supported=123`、`partially_supported=2`、`unsupported=0`、`contradicted=0`、`uncited=2`；`supportedRate=96.9%`，`groundedRate=98.4%`，`unsupportedRate=0.0%`。
+  - 此前基线的 2 条引用编号错配（`qa-approval-process` 的 E9、`qa-maxed-period` 的 E13）已通过证据去重、引用规则收紧与确定性引用修正修复，`unsupported` 从 2 降为 0。
+  - 2 条 `partially_supported` 为回答表述略强于所引证据；2 条 `uncited` 为过渡安排等说明性结论未挂引用。
   - Judge 与回答模型同源，结果用于回归参考，语义准确性仍需结合报告人工抽检。
 
 ## 技术栈

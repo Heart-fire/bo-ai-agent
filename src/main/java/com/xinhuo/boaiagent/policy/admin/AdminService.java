@@ -149,6 +149,7 @@ public class AdminService {
         out.put("failed", number(raw.get("runs:status:FAILED")));
         out.put("cancelled", number(raw.get("runs:status:CANCELLED")));
         out.put("rejected", number(raw.get("runs:rejected")));
+        out.put("metricsAvailable", raw.containsKey("collectedAt") && !raw.containsKey("error"));
         out.put("successRate", total > 0 ? round1(completed * 100.0 / total) : null);
         out.put("durationSumMs", durationSum);
         out.put("avgDurationMs", total > 0 ? Math.round(durationSum / (double) total) : null);
@@ -161,7 +162,7 @@ public class AdminService {
         out.put("rejects", namedCounts(raw, "rejects:"));
         Object collectedAt = raw.get("collectedAt");
         out.put("collectedAt", collectedAt == null ? null : collectedAt.toString());
-        out.put("scopeNote", "Redis 累计计数（未按天重置，重启 Redis 后清零）");
+        out.put("scopeNote", "运行指标为 Redis 累计计数，与概览所选天数无关。");
         return out;
     }
 
@@ -173,7 +174,7 @@ public class AdminService {
             String name = key.substring(prefix.length());
             if (name.isBlank()) continue;
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("name", name.replace('_', '/'));
+            row.put("name", "runs:status:".equals(prefix) ? name : name.replace('_', '/'));
             row.put("count", number(entry.getValue()));
             rows.add(row);
         }
@@ -337,6 +338,73 @@ public class AdminService {
         return result;
     }
 
+    /** 政策更新页：读取 MinIO updates/ 下的定向回归报告（由 apply-update + policy-update-eval 产出并发布）。 */
+    public Map<String, Object> policyUpdates() {
+        List<Map<String, Object>> updates = new ArrayList<>();
+        String error = null;
+        try {
+            for (var object : corpusStore.list("updates/")) {
+                Map<String, Object> view = new LinkedHashMap<>();
+                view.put("key", object.key());
+                view.put("size", object.size());
+                try {
+                    JsonNode node = CorpusFiles.JSON.readTree(corpusStore.get(object.key()));
+                    view.put("available", true);
+                    view.put("generatedAt", node.path("generatedAt").asText(null));
+                    view.put("sourceId", firstText(node, "sourceId", "source_id"));
+                    view.put("batchId", firstText(node, "batchId", "batch_id"));
+                    view.put("manifestKey", firstText(node, "manifestKey", "manifest_key"));
+                    JsonNode changedItems = node.path("changedItems");
+                    int derivedNew = 0, derivedChanged = 0;
+                    if (changedItems.isArray()) {
+                        for (JsonNode item : changedItems) {
+                            String type = firstText(item, "changeType", "change_type");
+                            if ("NEW".equals(type)) derivedNew++;
+                            else if ("CHANGED".equals(type)) derivedChanged++;
+                        }
+                    }
+                    view.put("newCount", intValue(node, derivedNew, "newCount", "new_count"));
+                    view.put("changedCount", intValue(node, derivedChanged, "changedCount", "changed_count"));
+                    view.put("unchangedCount", intValue(node, 0, "unchangedCount", "unchanged_count"));
+                    JsonNode summary = node.path("summary");
+                    view.put("status", summary.path("status").asText("unknown"));
+                    JsonNode affectedCases = node.path("affectedCases");
+                    view.put("affectedCaseCount", summary.has("affectedCaseCount")
+                            ? summary.path("affectedCaseCount").asInt() : affectedCases.size());
+                    view.put("changedItems", changedItems);
+                    view.put("affectedCases", affectedCases);
+                    view.put("comparison", node.path("comparison"));
+                    view.put("summary", summary);
+                } catch (Exception e) {
+                    view.put("available", false);
+                    view.put("error", "更新报告解析失败");
+                }
+                updates.add(view);
+            }
+            updates.sort(Comparator.comparing((Map<String, Object> item) ->
+                    String.valueOf(item.getOrDefault("generatedAt", ""))).reversed());
+            if (updates.size() > 50) updates = new ArrayList<>(updates.subList(0, 50));
+        } catch (IOException | RuntimeException e) {
+            error = "读取更新记录失败";
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("updates", updates);
+        if (error != null) result.put("error", error);
+        return result;
+    }
+
+    private static String firstText(JsonNode node, String camel, String snake) {
+        String value = node.path(camel).asText("");
+        if (value.isBlank()) value = node.path(snake).asText("");
+        return value;
+    }
+
+    private static int intValue(JsonNode node, int fallback, String camel, String snake) {
+        if (node.has(camel) && node.path(camel).isIntegralNumber()) return node.path(camel).asInt();
+        if (node.has(snake) && node.path(snake).isIntegralNumber()) return node.path(snake).asInt();
+        return fallback;
+    }
+
     /** 附件解析进度：解析任务状态汇总、附件状态汇总与按批次拆分。 */
     private Map<String, Object> attachmentProgress() {
         Map<String, Object> progress = new LinkedHashMap<>();
@@ -487,7 +555,7 @@ public class AdminService {
         return info;
     }
 
-    private List<Map<String, Object>> documents() {
+    public List<Map<String, Object>> documents() {
         try {
             return jdbc.query("""
                     SELECT v.id AS version_id, v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,

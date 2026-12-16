@@ -16,6 +16,28 @@ export function evidenceLocation(value = '') {
   return location
 }
 
+const EFFECTIVENESS_LABELS = {
+  EFFECTIVE: '已施行',
+  NOT_YET_EFFECTIVE: '尚未施行',
+  ABOLISHED: '已废止',
+  UNKNOWN: '库内未收录明确时效信息'
+}
+
+export function effectivenessText(source = {}) {
+  const label = EFFECTIVENESS_LABELS[source.effectiveStatus]
+  if (!label) return ''
+  return source.effectiveAsOf ? `截至 ${source.effectiveAsOf}：${label}` : label
+}
+
+export function effectivenessTone(source = {}) {
+  switch (source.effectiveStatus) {
+    case 'EFFECTIVE': return 'effective'
+    case 'NOT_YET_EFFECTIVE': return 'pending'
+    case 'ABOLISHED': return 'abolished'
+    default: return 'unknown'
+  }
+}
+
 export function evidenceSources(sources = []) {
   if (!Array.isArray(sources)) return []
   const seen = new Set()

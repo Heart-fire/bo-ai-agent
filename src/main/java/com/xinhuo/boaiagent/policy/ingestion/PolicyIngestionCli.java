@@ -7,9 +7,13 @@ import com.xinhuo.boaiagent.policy.document.ObjectStores;
 import com.xinhuo.boaiagent.policy.document.PolicyCorpusRepository;
 
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,7 +21,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；apply-update <数据集目录或minio://bucket/prefix> <changes.json 键或路径> [结果报告路径]；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>；publish-update-report <数据集目录或minio://bucket/prefix> <本地报告JSON> [updates/键]");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -88,6 +92,18 @@ public final class PolicyIngestionCli {
                     output = new CaptureManifestV2Importer(corpus).importManifest(Path.of(args[1]), Path.of(args[2]),
                             publisher.profile(), publisher.encoder());
                 }
+            }
+            case "apply-update" -> {
+                if (args.length != 3 && args.length != 4) {
+                    throw new IllegalArgumentException("用法：apply-update <location> <changes.json 键或路径> [结果报告路径]");
+                }
+                output = applyUpdate(args[1], args[2], args.length == 4 ? Path.of(args[3]) : null, corpus, mapper);
+            }
+            case "publish-update-report" -> {
+                if (args.length != 3 && args.length != 4) {
+                    throw new IllegalArgumentException("用法：publish-update-report <location> <本地报告JSON> [updates/键]");
+                }
+                output = publishUpdateReport(args[1], Path.of(args[2]), args.length == 4 ? args[3] : null, mapper);
             }
             case "submit" -> {
                 requireArgs(args, 4);
@@ -182,6 +198,104 @@ public final class PolicyIngestionCli {
         return new AttachmentParseWorker.MineruSupport(
                 new com.xinhuo.boaiagent.policy.parsing.MineruClient(token),
                 java.time.Duration.ofMillis(interval), java.time.Duration.ofSeconds(timeout));
+    }
+
+    /** 将定向回归报告发布到对象存储 updates/ 下，供管理后台只读展示。 */
+    private static Object publishUpdateReport(String location, Path localFile, String keyArg, ObjectMapper mapper) throws Exception {
+        byte[] bytes = Files.readAllBytes(localFile);
+        ObjectStore store = ObjectStores.fromLocation(location);
+        String key = keyArg;
+        if (key == null || key.isBlank()) {
+            var node = mapper.readTree(bytes);
+            String source = node.path("sourceId").asText(node.path("source_id").asText(""));
+            String batch = node.path("batchId").asText(node.path("batch_id").asText(""));
+            if (batch.isBlank()) throw new IllegalArgumentException("更新报告缺少 batchId");
+            if (source.isBlank()) source = "update";
+            if (!source.matches("[A-Za-z0-9_-]{1,100}") || !batch.matches("[A-Za-z0-9_-]{1,100}")) {
+                throw new IllegalArgumentException("sourceId 或 batchId 不符合要求");
+            }
+            key = "updates/" + source + "_" + batch + ".json";
+        }
+        if (!key.startsWith("updates/") || key.contains("..")) {
+            throw new IllegalArgumentException("更新报告键必须以 updates/ 开头");
+        }
+        store.put(key, bytes, "application/json; charset=utf-8");
+        return Map.of("location", store.location(), "key", key, "bytes", bytes.length);
+    }
+
+    /** 消费 changes.json，仅导入 NEW/CHANGED 条目，返回导入结果摘要；同批重跑由入库幂等约束保证不重复建版本。 */
+    private static Object applyUpdate(String location, String changesArg, Path reportPath,
+                                      PolicyCorpusRepository corpus, ObjectMapper mapper) throws Exception {
+        ObjectStore store = null;
+        Path root = null;
+        String changesKey;
+        PolicyUpdatePlan plan;
+        if (location.startsWith("minio://")) {
+            store = ObjectStores.fromLocation(location);
+            changesKey = changesArg;
+            plan = PolicyUpdatePlan.parse(store.get(changesKey));
+        } else {
+            root = Path.of(location).toAbsolutePath().normalize();
+            Path changesPath = Path.of(changesArg);
+            if (!changesPath.isAbsolute()) changesPath = root.resolve(changesPath);
+            changesPath = changesPath.normalize();
+            if (!changesPath.startsWith(root)) throw new IllegalArgumentException("changes.json 路径越界");
+            changesKey = root.relativize(changesPath).toString().replace('\\', '/');
+            plan = PolicyUpdatePlan.parse(Files.readAllBytes(changesPath));
+        }
+        Set<String> targets = plan.targetExternalIds();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("changesKey", changesKey);
+        result.put("sourceId", plan.sourceId());
+        result.put("batchId", plan.batchId());
+        result.put("manifestKey", plan.manifestKey());
+        result.put("newCount", plan.newCount());
+        result.put("changedCount", plan.changedCount());
+        result.put("unchangedCount", plan.unchangedCount());
+        result.put("targetExternalIds", targets);
+        List<Map<String, Object>> itemViews = new ArrayList<>();
+        for (var item : plan.items()) {
+            if (!"NEW".equals(item.changeType()) && !"CHANGED".equals(item.changeType())) continue;
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("external_id", item.externalId());
+            view.put("url", item.url());
+            view.put("title", item.title());
+            view.put("document_no", item.documentNo());
+            view.put("change_type", item.changeType());
+            view.put("content_md5", item.contentMd5());
+            view.put("changed_fields", item.changedFields());
+            itemViews.add(view);
+        }
+        result.put("items", itemViews);
+        if (targets.isEmpty()) {
+            result.put("skipped", true);
+            result.put("message", "本批无 NEW/CHANGED 条目，跳过导入");
+            writeUpdateReport(reportPath, result, mapper);
+            return result;
+        }
+        var publisher = publisherFromEnv();
+        var importer = new CaptureManifestV2Importer(corpus);
+        List<HtmlCorpusImporter.Outcome> outcomes = store != null
+                ? importer.importManifest(store, plan.manifestKey(), publisher.profile(), publisher.encoder(), targets)
+                : importer.importManifest(root, Path.of(plan.manifestKey()), publisher.profile(), publisher.encoder(), targets);
+        Map<String, Integer> states = new LinkedHashMap<>();
+        int imported = 0;
+        for (var outcome : outcomes) {
+            states.merge(outcome.state(), 1, Integer::sum);
+            if ("INDEXED".equals(outcome.state()) || "PARSED".equals(outcome.state())) imported++;
+        }
+        result.put("imported", imported);
+        result.put("failed", outcomes.size() - imported);
+        result.put("states", states);
+        result.put("outcomes", outcomes);
+        writeUpdateReport(reportPath, result, mapper);
+        return result;
+    }
+
+    private static void writeUpdateReport(Path reportPath, Map<String, Object> result, ObjectMapper mapper) throws Exception {
+        if (reportPath == null) return;
+        if (reportPath.getParent() != null) Files.createDirectories(reportPath.getParent());
+        Files.writeString(reportPath, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(result));
     }
 
     /** 读取清单并为本批次已登记的附件关联提交解析任务；操作键包含原件哈希与向量档位，重复提交幂等。 */

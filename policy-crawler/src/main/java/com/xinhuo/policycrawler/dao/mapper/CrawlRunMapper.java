@@ -15,6 +15,8 @@ public interface CrawlRunMapper {
 
     Optional<CrawlModels.Run> findBySiteAndBatch(@Param("siteCode") String siteCode, @Param("batchId") String batchId);
 
+    CrawlModels.SiteRunStats statsBySite(@Param("siteCode") String siteCode);
+
     int countActiveBySite(@Param("siteCode") String siteCode);
 
     Optional<CrawlModels.Run> findPreviousValidRun(@Param("siteCode") String siteCode, @Param("beforeId") Long beforeId);

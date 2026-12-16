@@ -33,6 +33,14 @@
       <p v-if="source.publishedAt" class="source-meta">
         网页标注发布日期：{{ source.publishedAt }}
       </p>
+      <p
+        v-if="effectivenessText(source)"
+        class="source-effectiveness"
+        :class="`tone-${effectivenessTone(source)}`"
+        :title="source.effectiveBasis ? `判定依据：${source.effectiveBasis}` : undefined"
+      >
+        {{ effectivenessText(source) }}
+      </p>
       <blockquote v-if="source.text" class="source-excerpt">
         {{ source.text }}
       </blockquote>
@@ -54,7 +62,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { evidenceSources } from '../utils/evidence.js'
+import { evidenceSources, effectivenessText, effectivenessTone } from '../utils/evidence.js'
 const props = defineProps({
   sources: { type: Array, default: () => [] },
   prefix: { type: String, required: true },
@@ -146,6 +154,36 @@ const traceFields = [
 }
 .meta-dot {
   color: #cbd5e1;
+}
+.source-effectiveness {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.6;
+  border: 1px solid transparent;
+}
+.tone-effective {
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.tone-pending {
+  color: #9a3412;
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.tone-abolished {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.tone-unknown {
+  color: #475569;
+  background: #f8fafc;
+  border-color: #e2e8f0;
 }
 .source-excerpt {
   white-space: pre-wrap;

@@ -14,6 +14,8 @@ public final class CrawlModels {
                       String reportJson, String errorCode, String errorMessage, String createdBy,
                       OffsetDateTime createdAt, OffsetDateTime updatedAt) { }
 
+    public record SiteRunStats(long total, OffsetDateTime lastCrawledAt) { }
+
     public record Root(Long id, Long runId, String rootUrl, String channelId, String channelName,
                        String status, String metaJson, OffsetDateTime createdAt) { }
 

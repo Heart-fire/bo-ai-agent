@@ -82,4 +82,18 @@ class PolicyEvidenceServiceTest {
 
         assertEquals("UNKNOWN", bundle.evidence().getFirst().effectiveStatus());
     }
+
+    @Test void duplicateEvidenceTextIsNumberedOnce() {
+        var service = serviceReturning(List.of(
+                new Document("第九条 区人力社保局负责监督检查。", Map.of("title", "HTML正文")),
+                new Document("第九条  区人力社保局负责监督检查。\n", Map.of("title", "附件副本")),
+                new Document("第十条 公示期为5个工作日。", Map.of("title", "其他条款"))));
+
+        var bundle = service.retrieve("由哪个部门监督检查？", DAY);
+
+        assertEquals(2, bundle.evidence().size());
+        assertEquals(List.of("E1", "E2"), bundle.evidence().stream().map(PolicyEvidenceService.Evidence::id).toList());
+        assertEquals("HTML正文", bundle.evidence().getFirst().title());
+        assertEquals("其他条款", bundle.evidence().get(1).title());
+    }
 }
