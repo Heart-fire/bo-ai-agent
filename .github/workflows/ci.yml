@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [master, agent_dev]
+  pull_request:
+    branches: [master, agent_dev]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend policy-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run backend checks
+        run: ./mvnw -B -q -Ppolicy-checks test
+
+  frontend:
+    name: Frontend test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bo-ai-agent-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: bo-ai-agent-frontend/package-lock.json
+      - run: npm ci
+      - run: node --test src/api/*.test.js src/utils/*.test.js
+      - run: npm run build
