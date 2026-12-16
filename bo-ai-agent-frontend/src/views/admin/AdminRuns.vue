@@ -76,6 +76,75 @@
         </template>
       </p>
 
+      <div class="ad-card ad-section">
+        <div class="ad-card-head">
+          <h2>附件解析进度</h2>
+          <span>{{ progressUpdatedText }}</span>
+        </div>
+        <div class="ad-progress">
+          <div class="ad-progress-block">
+            <div class="ad-progress-title">解析任务状态（合计 {{ formatNumber(progress.taskTotal || 0) }}）</div>
+            <div class="ad-progress-tags">
+              <span
+                v-for="(count, status) in taskCounts"
+                :key="status"
+                class="ad-badge"
+                :class="taskTone(status)"
+              >{{ status }} {{ formatNumber(count) }}</span>
+            </div>
+          </div>
+          <div class="ad-progress-block">
+            <div class="ad-progress-title">附件状态（合计 {{ formatNumber(progress.attachmentTotal || 0) }}）</div>
+            <div class="ad-progress-tags">
+              <span
+                v-for="(count, status) in attachmentCounts"
+                :key="status"
+                class="ad-badge"
+                :class="attachmentTone(status)"
+              >{{ status }} {{ formatNumber(count) }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="ad-table-wrap">
+          <table class="ad-table">
+            <thead>
+              <tr>
+                <th>批次</th>
+                <th class="num">附件总数</th>
+                <th class="num">INDEXED</th>
+                <th class="num">NEEDS_EXTERNAL_PARSE</th>
+                <th class="num">PENDING</th>
+                <th class="num">FAILED</th>
+                <th>解析任务状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="batch in progressBatches" :key="batch.batchId">
+                <td><code>{{ batch.batchId }}</code></td>
+                <td class="num">{{ formatNumber(batch.total) }}</td>
+                <td class="num">{{ formatNumber(batch.INDEXED) }}</td>
+                <td class="num">{{ formatNumber(batch.NEEDS_EXTERNAL_PARSE) }}</td>
+                <td class="num">{{ formatNumber(batch.PENDING) }}</td>
+                <td class="num">{{ formatNumber(batch.FAILED) }}</td>
+                <td>
+                  <span
+                    v-for="(count, status) in batch.taskStatus || {}"
+                    :key="status"
+                    class="ad-badge"
+                    :class="taskTone(status)"
+                    style="margin-right: 4px"
+                  >{{ status }} {{ count }}</span>
+                  <span v-if="!batch.taskStatus || !Object.keys(batch.taskStatus).length" class="ad-note">—</span>
+                </td>
+              </tr>
+              <tr v-if="!progressBatches.length">
+                <td colspan="7" class="ad-empty">暂无附件解析记录</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="ad-two-col ad-section">
         <div class="ad-card">
           <div class="ad-card-head">
@@ -264,17 +333,24 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getAdminRuns } from '../../api'
 
 const loading = ref(true)
 const error = ref('')
 const data = ref(null)
 const runs = computed(() => data.value?.runs || {})
-
-const successRateText = computed(() =>
-  runs.value.successRate == null ? '—' : `${runs.value.successRate}%`
+const progress = computed(() => data.value?.attachmentProgress || {})
+const taskCounts = computed(() => progress.value.tasks || {})
+const attachmentCounts = computed(() => progress.value.attachments || {})
+const progressBatches = computed(() => progress.value.batches || [])
+const updatedAt = ref(null)
+const progressUpdatedText = computed(() =>
+  updatedAt.value
+    ? `每 4 秒自动刷新 · 最近更新 ${updatedAt.value.toLocaleTimeString('zh-CN', { hour12: false })}`
+    : '每 4 秒自动刷新'
 )
+let refreshTimer = null
 
 function sumCounts(list) {
   return (list || []).reduce((sum, item) => sum + Number(item.count || 0), 0)
@@ -321,17 +397,34 @@ function taskTone(status) {
   return 'slate'
 }
 
-async function load() {
-  loading.value = true
-  error.value = ''
+function attachmentTone(status) {
+  if (status === 'INDEXED' || status === 'PARSED') return 'green'
+  if (status === 'FAILED' || status === 'REJECTED') return 'red'
+  if (status === 'NEEDS_EXTERNAL_PARSE') return 'amber'
+  return 'slate'
+}
+
+async function load(silent = false) {
+  if (!silent) {
+    loading.value = true
+    error.value = ''
+  }
   try {
     data.value = await getAdminRuns()
+    updatedAt.value = new Date()
   } catch (err) {
-    error.value = err?.response?.data?.message || '运行指标加载失败'
+    if (!silent) error.value = err?.response?.data?.message || '运行指标加载失败'
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
+    scheduleRefresh()
   }
 }
 
-onMounted(load)
+function scheduleRefresh() {
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => load(true), 4000)
+}
+
+onMounted(() => load())
+onBeforeUnmount(() => clearTimeout(refreshTimer))
 </script>

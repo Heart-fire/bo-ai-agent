@@ -28,7 +28,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 
-/** 校验采集清单与原件；不连接数据库或模型。支持本地目录与对象存储。 */
+/** 校验采集清单与原件；不连接数据库或模型。支持本地目录与对象存储，兼容 1.0 与 2.0 版清单。 */
 public final class CorpusManifestValidator {
     private final ObjectMapper mapper = new ObjectMapper(JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build())
@@ -40,10 +40,12 @@ public final class CorpusManifestValidator {
                          long successfulFetchRecords, long unchangedRecords, long failedFetchRecords,
                          long verifiedFileReferences, int distinctVerifiedHashes, List<Issue> issues) { }
 
-    @FunctionalInterface
     private interface FileVerifier {
         long verify(JsonNode node, String prefix, long line, boolean requireBytes,
                     List<Issue> issues, Set<String> verifiedHashes) throws IOException;
+
+        long verifyRef(JsonNode node, String prefix, String pathField, String shaField, boolean required,
+                       long line, List<Issue> issues, Set<String> verifiedHashes) throws IOException;
     }
 
     public Report validate(Path datasetRoot, Path manifest) throws IOException {
@@ -53,8 +55,7 @@ public final class CorpusManifestValidator {
         }
         Path manifestPath = manifest.isAbsolute() ? manifest : root.resolve(manifest);
         try (var reader = Files.newBufferedReader(manifestPath, StandardCharsets.UTF_8)) {
-            return validateLines(reader, (node, prefix, line, requireBytes, issues, verifiedHashes) ->
-                    verifyFile(root, node, prefix, line, requireBytes, issues, verifiedHashes));
+            return validateLines(reader, new PathVerifier(root));
         }
     }
 
@@ -62,8 +63,7 @@ public final class CorpusManifestValidator {
     public Report validate(ObjectStore store, String manifestKey) throws IOException {
         byte[] content = store.get(manifestKey);
         try (var reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(content), StandardCharsets.UTF_8))) {
-            return validateLines(reader, (node, prefix, line, requireBytes, issues, verifiedHashes) ->
-                    verifyStoreFile(store, node, prefix, line, requireBytes, issues, verifiedHashes));
+            return validateLines(reader, new StoreVerifier(store));
         }
     }
 
@@ -89,9 +89,10 @@ public final class CorpusManifestValidator {
                 issues.add(new Issue(records, "$", "每行必须包含一个 JSON 对象"));
                 continue;
             }
-            requiredText(entry, "schema_version", records, issues);
-            if (entry.hasNonNull("schema_version") && !"1.0".equals(entry.path("schema_version").asText())) {
-                issues.add(new Issue(records, "schema_version", "目前只支持 1.0 版清单"));
+            String schema = requiredText(entry, "schema_version", records, issues);
+            boolean schema2 = "2.0".equals(schema);
+            if (schema != null && !"1.0".equals(schema) && !"2.0".equals(schema)) {
+                issues.add(new Issue(records, "schema_version", "目前只支持 1.0 或 2.0 版清单"));
             }
             requiredText(entry, "batch_id", records, issues);
             requiredText(entry, "source_id", records, issues);
@@ -118,11 +119,15 @@ public final class CorpusManifestValidator {
                 issues.add(new Issue(records, "http_status", "状态必须是整数或 null"));
             } else if (status.intValue() == 304) {
                 unchanged++;
-                references += verifier.verify(entry, "", records, true, issues, verifiedHashes);
+                references += schema2
+                        ? verifyV2Entry(entry, records, issues, verifier, verifiedHashes)
+                        : verifier.verify(entry, "", records, true, issues, verifiedHashes);
             } else if (status.intValue() >= 200 && status.intValue() < 300) {
                 successful++;
                 requiredText(entry, "content_type", records, issues);
-                references += verifier.verify(entry, "", records, true, issues, verifiedHashes);
+                references += schema2
+                        ? verifyV2Entry(entry, records, issues, verifier, verifiedHashes)
+                        : verifier.verify(entry, "", records, true, issues, verifiedHashes);
             } else {
                 failed++;
                 requiredText(entry, "fetch_error", records, issues);
@@ -158,6 +163,147 @@ public final class CorpusManifestValidator {
         }
         return new Report(issues.isEmpty(), records, valid, records - valid, successful, unchanged,
                 failed, references, verifiedHashes.size(), List.copyOf(issues));
+    }
+
+    /** 2.0 清单：页面原件在 raw_page，规范化产物在 normalized_html / markdown。 */
+    private long verifyV2Entry(JsonNode entry, long line, List<Issue> issues, FileVerifier verifier,
+                               Set<String> verifiedHashes) throws IOException {
+        long count = 0;
+        JsonNode rawPage = entry.get("raw_page");
+        if (rawPage == null || rawPage.isNull()) {
+            issues.add(new Issue(line, "raw_page", "2.0 清单必须提供 raw_page 对象"));
+        } else if (!rawPage.isObject()) {
+            issues.add(new Issue(line, "raw_page", "必须是对象"));
+        } else {
+            count += verifier.verify(rawPage, "raw_page.", line, true, issues, verifiedHashes);
+        }
+        count += verifier.verifyRef(entry.get("normalized_html"), "normalized_html", "path", "sha256",
+                true, line, issues, verifiedHashes);
+        count += verifier.verifyRef(entry.get("markdown"), "markdown", "path", "sha256",
+                false, line, issues, verifiedHashes);
+        return count;
+    }
+
+    private final class PathVerifier implements FileVerifier {
+        private final Path root;
+        private PathVerifier(Path root) {
+            this.root = root;
+        }
+
+        @Override
+        public long verify(JsonNode node, String prefix, long line, boolean requireBytes,
+                           List<Issue> issues, Set<String> verifiedHashes) {
+            return verifyFile(root, node, prefix, line, requireBytes, issues, verifiedHashes);
+        }
+
+        @Override
+        public long verifyRef(JsonNode node, String prefix, String pathField, String shaField, boolean required,
+                              long line, List<Issue> issues, Set<String> verifiedHashes) {
+            int before = issues.size();
+            if (node == null || node.isNull()) {
+                if (required) issues.add(new Issue(line, prefix, "必须提供对象"));
+                return 0;
+            }
+            if (!node.isObject()) {
+                issues.add(new Issue(line, prefix, "必须是对象"));
+                return 0;
+            }
+            String value = requiredText(node, pathField, prefix + ".", line, issues);
+            String expectedHash = requiredText(node, shaField, prefix + ".", line, issues);
+            if (expectedHash != null && !expectedHash.matches("[0-9a-fA-F]{64}")) {
+                issues.add(new Issue(line, prefix + "." + shaField, "哈希必须是 64 位十六进制字符"));
+            }
+            if (value == null || issues.size() != before) {
+                return 0;
+            }
+            try {
+                Path relative = Path.of(value);
+                Path candidate = root.resolve(relative).normalize();
+                if (relative.isAbsolute() || !candidate.startsWith(root)) {
+                    issues.add(new Issue(line, prefix + "." + pathField, "必须使用数据集内的相对路径"));
+                    return 0;
+                }
+                Path file = candidate.toRealPath();
+                if (!file.startsWith(root) || !Files.isRegularFile(file)) {
+                    issues.add(new Issue(line, prefix + "." + pathField, "文件不存在、不可读或路径无效"));
+                    return 0;
+                }
+                MessageDigest digest = sha256();
+                long actualBytes;
+                try (var input = new DigestInputStream(Files.newInputStream(file), digest)) {
+                    actualBytes = input.transferTo(java.io.OutputStream.nullOutputStream());
+                }
+                return finishRef(line, prefix, shaField, issues, verifiedHashes, before, expectedHash,
+                        actualBytes, HexFormat.of().formatHex(digest.digest()));
+            } catch (IOException | InvalidPathException e) {
+                issues.add(new Issue(line, prefix + "." + pathField, "文件不存在、不可读或路径无效"));
+            }
+            return 0;
+        }
+    }
+
+    private final class StoreVerifier implements FileVerifier {
+        private final ObjectStore store;
+        private StoreVerifier(ObjectStore store) {
+            this.store = store;
+        }
+
+        @Override
+        public long verify(JsonNode node, String prefix, long line, boolean requireBytes,
+                           List<Issue> issues, Set<String> verifiedHashes) {
+            return verifyStoreFile(store, node, prefix, line, requireBytes, issues, verifiedHashes);
+        }
+
+        @Override
+        public long verifyRef(JsonNode node, String prefix, String pathField, String shaField, boolean required,
+                              long line, List<Issue> issues, Set<String> verifiedHashes) {
+            int before = issues.size();
+            if (node == null || node.isNull()) {
+                if (required) issues.add(new Issue(line, prefix, "必须提供对象"));
+                return 0;
+            }
+            if (!node.isObject()) {
+                issues.add(new Issue(line, prefix, "必须是对象"));
+                return 0;
+            }
+            String value = requiredText(node, pathField, prefix + ".", line, issues);
+            String expectedHash = requiredText(node, shaField, prefix + ".", line, issues);
+            if (expectedHash != null && !expectedHash.matches("[0-9a-fA-F]{64}")) {
+                issues.add(new Issue(line, prefix + "." + shaField, "哈希必须是 64 位十六进制字符"));
+            }
+            if (value == null || issues.size() != before) {
+                return 0;
+            }
+            try {
+                String safeKey = CorpusFiles.normalizeKey(value);
+                if (!store.exists(safeKey)) {
+                    issues.add(new Issue(line, prefix + "." + pathField, "文件不存在、不可读或路径无效"));
+                    return 0;
+                }
+                byte[] content = store.get(safeKey);
+                return finishRef(line, prefix, shaField, issues, verifiedHashes, before, expectedHash,
+                        content.length, CorpusFiles.hash(content));
+            } catch (IOException | IllegalArgumentException e) {
+                issues.add(new Issue(line, prefix + "." + pathField, "文件不存在、不可读或路径无效"));
+            }
+            return 0;
+        }
+    }
+
+    private long finishRef(long line, String prefix, String shaField, List<Issue> issues,
+                           Set<String> verifiedHashes, int before, String expectedHash,
+                           long actualBytes, String actualHash) {
+        if (actualBytes == 0) {
+            issues.add(new Issue(line, prefix + "." + shaField, "空文件不能作为有效产物"));
+        }
+        if (expectedHash != null && !actualHash.equalsIgnoreCase(expectedHash)) {
+            issues.add(new Issue(line, prefix + "." + shaField, "文件哈希与清单不一致"));
+        }
+        if (issues.size() == before) {
+            verifiedHashes.add(actualHash);
+            return 1;
+        }
+        return 0;
     }
 
     private long verifyFile(Path root, JsonNode node, String prefix, long line, boolean requireBytes,

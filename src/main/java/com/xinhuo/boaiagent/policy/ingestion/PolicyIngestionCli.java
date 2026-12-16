@@ -17,7 +17,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -75,6 +75,18 @@ public final class PolicyIngestionCli {
                     output = new HtmlCorpusImporter(corpus).importManifest(store, args[2], null, null);
                 } else {
                     output = new HtmlCorpusImporter(corpus).importManifest(Path.of(args[1]), Path.of(args[2]), null, null);
+                }
+            }
+            case "import-capture" -> {
+                requireArgs(args, 3);
+                var publisher = publisherFromEnv();
+                if (args[1].startsWith("minio://")) {
+                    var store = ObjectStores.fromLocation(args[1]);
+                    output = new CaptureManifestV2Importer(corpus).importManifest(store, args[2],
+                            publisher.profile(), publisher.encoder());
+                } else {
+                    output = new CaptureManifestV2Importer(corpus).importManifest(Path.of(args[1]), Path.of(args[2]),
+                            publisher.profile(), publisher.encoder());
                 }
             }
             case "submit" -> {
