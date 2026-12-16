@@ -6,9 +6,9 @@ const routes = [
     name: 'Home',
     component: () => import('../views/PolicyChat.vue'),
     meta: {
-      title: '政策通 · 北京政策助手',
+      title: '政策通 · 政策问答与写作助手',
       description:
-        '北京政策智能助手平台提供政策问答和信息采集研究员服务，帮您快速了解北京最新政策'
+        '政策智能问答与写作平台，基于已入库政策资料回答申请条件、办理材料与政策变化，回答附原文引用'
     }
   },
   {

@@ -198,10 +198,10 @@ import { chatWithResearchAgent } from '../api'
 import { parseMessage, MessageType } from '../types/structured-message'
 
 useHead({
-  title: '政策分析 Agent - 北京政策智能助手平台',
+  title: '政策分析 Agent - 政策通',
   meta: [
     { name: 'description', content: '自主搜索公开信息、生成政策研究报告，支持积分落户、社保、交通等多类政策' },
-    { name: 'keywords', content: '政策研究,信息采集,Agent,北京政策,研究报告' }
+    { name: 'keywords', content: '政策研究,信息采集,Agent,政策分析,研究报告' }
   ]
 })
 

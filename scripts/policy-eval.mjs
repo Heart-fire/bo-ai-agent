@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
  * 政策通固定评测基线脚本
- * 用法：node scripts/policy-eval.mjs [--case id] [--model deepseek-flash] [--out file]
+ * 用法：node scripts/policy-eval.mjs [--case id] [--category 类别] [--model deepseek-flash] [--out file]
+ * 每题支持：expectedKeywordGroups（每组至少命中一个）、forbiddenPatterns（不得命中的正则）、
+ * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、requireCitations。
+ * 报告保存完整 answer 与 sourceList，供人工复核语义正确性。
  * 研究模式需要登录：设置 EVAL_USERNAME / EVAL_PASSWORD 环境变量。
  */
 import fs from 'node:fs'
@@ -17,10 +20,11 @@ const opt = (name, fallback) => {
 const baseUrl = (process.env.POLICY_EVAL_BASE_URL || 'http://127.0.0.1:8123/api').replace(/\/$/, '')
 const model = opt('--model', process.env.POLICY_EVAL_MODEL || 'deepseek-flash')
 const onlyCase = opt('--case', '')
+const onlyCategory = opt('--category', '')
 const dataset = JSON.parse(fs.readFileSync(path.join(root, 'eval', 'policy-eval-set.json'), 'utf8'))
-const cases = onlyCase ? dataset.cases.filter((c) => c.id === onlyCase) : dataset.cases
+const cases = dataset.cases.filter((c) => (!onlyCase || c.id === onlyCase) && (!onlyCategory || c.category === onlyCategory))
 if (!cases.length) {
-  console.error(`未找到评测用例：${onlyCase}`)
+  console.error(`未找到评测用例：case=${onlyCase || '*'} category=${onlyCategory || '*'}`)
   process.exit(2)
 }
 
@@ -56,7 +60,7 @@ async function runCase(c, cookie) {
   })
   if (!res.ok) {
     const body = await res.text()
-    return { id: c.id, mode: c.mode, ok: false, httpStatus: res.status, error: body.slice(0, 200), latencyMs: Date.now() - started }
+    return { id: c.id, category: c.category, mode: c.mode, ok: false, pass: false, httpStatus: res.status, error: body.slice(0, 200), latencyMs: Date.now() - started }
   }
   const reader = res.body.getReader()
   const decoder = new TextDecoder('utf-8')
@@ -109,15 +113,45 @@ async function runCase(c, cookie) {
     handleEvent()
   }
   const latencyMs = Date.now() - started
-  const citations = (text.match(/\[E\d+/g) || []).length
-  const hits = (c.expectedKeywords || []).filter((k) => text.includes(k))
-  const missing = (c.expectedKeywords || []).filter((k) => !text.includes(k))
+  const citations = (text.match(/[\[［]E\d+/g) || []).length
+  const keywordGroups = c.expectedKeywordGroups || (c.expectedKeywords || []).map((k) => [k])
+  const groupResults = keywordGroups.map((group) => {
+    const hitBy = group.find((k) => text.includes(k)) || null
+    return { anyOf: group, hit: hitBy !== null, hitBy }
+  })
+  const hits = groupResults.filter((g) => g.hit).map((g) => g.hitBy)
+  const missing = groupResults.filter((g) => !g.hit).map((g) => g.anyOf.join('|'))
+  const forbiddenHits = []
+  for (const pattern of c.forbiddenPatterns || []) {
+    try {
+      const re = new RegExp(pattern, 'gm')
+      for (const m of text.matchAll(re)) {
+        forbiddenHits.push(String(m[0]).slice(0, 40))
+        if (forbiddenHits.length >= 5) break
+      }
+    } catch {
+      forbiddenHits.push(`[无效正则:${pattern}]`)
+    }
+  }
+  const sourceList = Array.isArray(sources) ? sources.map((s) => ({
+    id: s.id, title: s.title || '', url: s.url || null, location: s.location || null,
+    textPreview: String(s.text || '').replace(/\s+/g, ' ').slice(0, 80)
+  })) : []
+  const sourceExpected = c.expectedSourceAnyOf || []
+  let sourceMatched = null
+  if (sourceExpected.length) {
+    sourceMatched = Array.isArray(sources) && sources.some((s) => {
+      const hay = [s.title, s.url, s.text].filter(Boolean).join('\n')
+      return sourceExpected.some((marker) => hay.includes(marker))
+    })
+  }
   const completed = ['COMPLETED', 'FINISHED'].includes(doneStatus) && !errorMessage && text.trim().length > 0
-  const pass = completed && missing.length === 0 && (!c.requireCitations || (citations > 0 && sources.length > 0))
+  const evidenceOk = !c.requireCitations || (citations > 0 && sourceList.length > 0)
+  const pass = completed && missing.length === 0 && forbiddenHits.length === 0 && evidenceOk && sourceMatched !== false
   return {
-    id: c.id, mode: c.mode, model, pass, completed, doneStatus, error: errorMessage || null,
-    keywordHits: hits, keywordMissing: missing, citations, sources: sources.length,
-    textChars: text.length, latencyMs, textPreview: text.slice(0, 120).replace(/\s+/g, ' ')
+    id: c.id, category: c.category, mode: c.mode, model, pass, completed, doneStatus, error: errorMessage || null,
+    keywordHits: hits, keywordMissing: missing, forbiddenHits, sourceMatched, citations, sources: sourceList.length,
+    textChars: text.length, latencyMs, answer: text, sourceList
   }
 }
 
@@ -125,20 +159,30 @@ const cookie = await login()
 const results = []
 for (const c of cases) {
   if (c.requireLogin && !cookie) {
-    results.push({ id: c.id, mode: c.mode, model, pass: false, skipped: true, reason: '需要设置 EVAL_USERNAME/EVAL_PASSWORD 登录后运行' })
+    results.push({ id: c.id, category: c.category, mode: c.mode, model, pass: false, skipped: true, reason: '需要设置 EVAL_USERNAME/EVAL_PASSWORD 登录后运行' })
     continue
   }
   try {
     const r = await runCase(c, cookie)
     results.push(r)
-    console.log(`${r.pass ? 'PASS' : r.skipped ? 'SKIP' : 'FAIL'} ${r.id} [${r.mode}] ${r.skipped ? r.reason : `完成=${r.completed} 引用=${r.citations}/${r.sources} 缺失关键词=${(r.keywordMissing || []).join(',') || '-'} 耗时=${r.latencyMs}ms`}`)
+    const detail = `完成=${r.completed} 引用=${r.citations}/${r.sources} 缺失关键词组=${(r.keywordMissing || []).join(' ; ') || '-'} 禁用命中=${(r.forbiddenHits || []).join(' ; ') || '-'}${r.sourceMatched === null ? '' : ` 来源匹配=${r.sourceMatched}`} 耗时=${r.latencyMs}ms`
+    console.log(`${r.pass ? 'PASS' : r.skipped ? 'SKIP' : 'FAIL'} ${r.id} [${c.category || r.mode}/${r.mode}] ${r.skipped ? r.reason : detail}`)
   } catch (e) {
-    results.push({ id: c.id, mode: c.mode, model, pass: false, error: String(e?.message || e) })
+    results.push({ id: c.id, category: c.category, mode: c.mode, model, pass: false, error: String(e?.message || e) })
     console.log(`ERROR ${c.id}: ${e?.message || e}`)
   }
 }
 const passed = results.filter((r) => r.pass).length
 const skipped = results.filter((r) => r.skipped).length
+const byCategory = {}
+for (const r of results) {
+  const key = r.category || r.mode
+  if (!byCategory[key]) byCategory[key] = { total: 0, passed: 0, failed: 0, skipped: 0 }
+  byCategory[key].total += 1
+  if (r.pass) byCategory[key].passed += 1
+  else if (r.skipped) byCategory[key].skipped += 1
+  else byCategory[key].failed += 1
+}
 const summary = {
   datasetVersion: dataset.version,
   model,
@@ -147,6 +191,7 @@ const summary = {
   passed,
   failed: results.length - passed - skipped,
   skipped,
+  byCategory,
   results
 }
 const outDir = path.join(root, 'eval', 'reports')

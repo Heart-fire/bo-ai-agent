@@ -1,16 +1,60 @@
-# 政策通 · 北京政策问答与写作助手
+# 政策通 · 政策问答与写作助手
 
-基于 Java 21、Spring Boot 3、Spring AI、PostgreSQL + pgvector、Redis、MinIO 和 Vue 3 的政策问答与公文写作应用。
+基于 Java 21、Spring Boot 3、Spring AI、PostgreSQL + pgvector、Redis、MinIO 和 Vue 3 的政策智能问答与公文写作应用。  
+**面向多城市政策资料**：采集政策网页与附件 → 解析并版本化入库 → 混合检索与证据编号 → 带引用的流式回答 / 公文写作。当前已入库语料为北京及海淀政策，地区、来源与发布清单均为配置化数据，不绑定单一城市。
 
-## 功能特性
+![政策通首页](screenshots/home.png)
 
-- **快速回答**：游客可用，基于已入库政策资料检索（pgvector 向量 + 关键词 RRF + 条款补充），回答附 `[E#]` 引用，可打开原文面板查看摘录、官方链接与追溯信息；无证据时不调用模型。
-- **深度思考**：登录后使用，基于同一知识库做条件、材料与风险分析；不调用联网搜索或通用工具循环，避免不可控输出。
-- **公文写作**：工具栏「写作」技能与文种选择（通用公文、通知、请示、报告、函、会议纪要、讲话稿），按公文规范起草，事实仅来自用户素材，缺失项标注【待补】。
-- **账号与会话安全**：PBKDF2 密码哈希、登录/注册 Redis Lua 限流、认证审计、CSRF 确认头、Spring Session Redis 分布式会话、路径登录拦截与游客/账号记忆隔离。
-- **模型路由**：配置驱动模型清单（通义千问系列 + DeepSeek），支持每请求模型切换，不修改共享默认配置。
-- **数据链路**：政策网页与附件限速采集、内容哈希原件写入 MinIO、清单校验、HTML 结构化解析、附件（docx/doc/xlsx/xls/文本/扫描 PDF/正文图片）解析与 MinerU OCR、版本/片段/向量发布指针事务与并发任务队列。
-- **运维基础**：Redis 互斥/并发名额/租约的运行控制、SSE 超时取消、traceId 日志与 Redis 运行指标、固定评测基线脚本。
+## 解决什么问题
+
+- 办事人需要从政策原文和附件中快速确认申请条件、所需材料与政策新旧变化，而不是拿到一段无法核对的生成文本。
+- 管理员需要知道每份回答依据的是哪个版本、哪个片段、哪份原件，以及采集/解析/发布链路是否可靠。
+- 开发者需要可回归的评测基线，而不是只凭“看起来能答”判断改动是否有效。
+
+## 核心链路
+
+```mermaid
+flowchart LR
+    SRC["政策网页与附件"] --> CAP["限速采集<br/>原件 SHA-256 写 MinIO<br/>Capture Manifest v1/v2"]
+    CAP --> VAL["清单校验<br/>持久任务队列"]
+    VAL --> PARSE["HTML 结构化解析<br/>附件解析 docx/doc/xlsx/xls/pdf/图片<br/>MinerU OCR 回落"]
+    PARSE --> VER["版本 / 片段 / 向量<br/>短事务 + 发布指针切换"]
+    VER --> PG[(PostgreSQL + pgvector)]
+    Q["用户提问"] --> RET["混合检索<br/>pgvector 余弦 + IDF 关键词 + RRF<br/>条款扩展 / 版头版记 / 文号机关日期"]
+    PG --> RET
+    RET --> EVI["证据编号 E1..En<br/>预算 18,000 字符<br/>无证据不调用模型"]
+    EVI --> LLM["DeepSeek / 通义千问"]
+    LLM --> OUT["SSE 流式回答 + [E#] 引用<br/>sources 事件透出可追溯字段"]
+```
+
+## 功能与技术亮点
+
+- **可追溯的采集入库链路**：内容寻址原件（MinIO + SHA-256）、清单校验（兼容 v1/v2）、HTML 结构化解析、附件（doc/docx/xls/xlsx/文本/正文图片）本地解析与 MinerU OCR 回落；版本、片段、向量与发布指针在短事务内切换，重复导入幂等。
+- **混合检索与证据约束**：pgvector 余弦阈值 + 关键词 IDF 加权 + RRF 融合；针对文号/印发意图补版头版记片段，命中“上述人员/前款”自动补上一条；证据总预算 18,000 字符并编号 `[E#]`，无证据时直接返回资料缺口、不调用模型。
+- **版本元数据进入回答链路**：`document_no / issuing_organs / region / category / written_date / publish_date / implementation_date / abolition_date / validity_status` 从清单入库并随检索返回；内部字段与效力枚举不直接暴露给用户，仅在明确提问时用自然语言作答。
+- **三种模式**：快速回答（游客可用）、深度思考（登录后、仅基于已入库资料分析）、公文写作（文种白名单，事实只取用户素材，缺失项标【待补】）。
+- **运行治理与安全**：Redis Lua 会话互斥/全局并发/租约，SSE 有界线程池、超时与断连取消；PBKDF2 密码哈希、登录注册 Redis 限流、认证审计、CSRF 确认头、Spring Session Redis；`traceId=runId` 日志与 Redis 运行指标。
+- **评测与回归**：26 道固定评测题覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、深度分析、公文写作 9 类；脚本解析 SSE 校验完成状态、关键词组、禁用结论、引用与来源并输出 JSON 报告。后端 `policy-checks` 全量 147 项（含 8 项环境依赖跳过）。
+
+## 一次改动案例（可作为面试讲解主线）
+
+**问题**：问某通知的文号、发文机关或发布日期时，回答只能给出标题，或把效力一律当成 `UNKNOWN`。
+
+**排查**：检索 SQL 只返回正文片段与标题，版本表已有信息未被查询带出；`evidenceDocument` 中两处硬编码 `UNKNOWN` 掩盖了真实元数据。
+
+**改动**：
+1. 新增 `V003__version_metadata.sql`，补充版本元数据列并回填存量；附件版本继承父政策的地区/机关/日期/效力（不继承文号）。
+2. 5 条检索/扩展 SQL 统一带出版本元数据，移除硬编码；`PolicyApp` 的 `sources` SSE 同步透出。
+3. Skill 收紧用户侧措辞：只回答用户问到的内容，不带内部字段名、原始枚举和未询问的免责话术。
+
+**验证**：真实问答复现文号、机关与发布日期；集成测试覆盖元数据入库与检索透出；26 题基线通过 25 题。
+
+## 评测结果（2026-12-16，`deepseek-flash`）
+
+- 语料快照：本机 191 篇已发布文档 / 10,317 个片段 / 90 个已索引附件。
+- 结果：**25 / 26 通过**，覆盖 9 类场景；失败 1 题为 `qa-missing-amount`。
+- 失败说明：回答已正确给出计算方式并明确“查不到具体每月金额、资料未列 2026 年标准”，也未编造金额；失败原因是机械关键词组当时未收录“查不到 / 没有列出”等表达，题集随后已补齐该组词，待重跑确认。
+- 评测是自动校验（完成状态、关键词、禁用结论、引用存在性、来源匹配），语义正确性仍需结合报告中的 `answer` 人工复核，不能等同于语义准确率。
 
 ## 技术栈
 
@@ -33,7 +77,11 @@ docker compose -f compose.policy-local.yml up -d
 
 ### 2. 配置环境变量
 
-在项目根目录创建 `.env`（不要提交到 Git），参考需要：
+复制 `.env.example` 为 `.env`（不要提交到 Git），填写模型 API Key：
+
+```bash
+cp .env.example .env
+```
 
 ```text
 DASHSCOPE_API_KEY=...
@@ -68,7 +116,7 @@ npx vite --host 0.0.0.0 --port 5173 --strictPort
 
 打开 `http://127.0.0.1:5173/`。
 
-## 测试
+## 测试与评测
 
 ```bash
 # 后端核心测试（可选启用真实测试库/Redis/MinIO 集成）
@@ -91,28 +139,34 @@ node scripts/policy-eval.mjs --model deepseek-flash
 ```text
 src/main/java/com/xinhuo/boaiagent/
   app/             PolicyApp 三模式 Skill 路由与流式回答
-  controller/      PolicyController / AuthController / ObservabilityController
+  controller/      PolicyController / AuthController / AdminController / ObservabilityController
   config/          模型注册表、写作类型、访问拦截、CORS
   policy/
     auth/          账号、密码哈希、限流、审计、会话过滤
     conversation/  对话记忆与归属隔离
     document/      对象存储（MinIO/本地）、资料库访问
     ingestion/     采集、清单校验、导入与 CLI
-    parsing/       HTML 解析与 MinerU 适配
+    parsing/       HTML 解析、附件解析与 MinerU 适配
     retrieval/     证据检索与混合召回
     runtime/       Redis 运行控制与 SSE 协调
     observability/ 运行指标记录
-bo-ai-agent-frontend/  Vue 3 前端（首页问答、引用面板、写作模式）
+bo-ai-agent-frontend/  Vue 3 前端（首页问答、引用面板、写作模式、只读管理后台）
+policy-crawler/    独立政策抓取模块
 src/main/resources/
-  skills/         内置 Prompt Skill（问答/分析/公文写作）
+  skills/         内置 Prompt Skill（问答/深度思考/公文写作）
   db/             PostgreSQL 迁移脚本
-eval/             固定评测题集
-scripts/          评测脚本
+eval/              固定评测题集
+scripts/           评测脚本
 ```
 
-## 说明与边界
+## 边界与后续方向
 
+- 当前语料以北京/海淀政策为主；多城市扩展依赖来源清单与 `region` 字段，尚未实现按地区/时效/版本的强过滤。
+- 评测为机械校验基线，尚未接入 LLM-as-judge 引用支持度、多模型 A/B 与评测门禁（CI 仅运行后端测试与前端测试/构建）。
+- 对话记忆仍为进程内 30 分钟窗口；多租户、RBAC、生产级 SLA、Prometheus/告警、真实 token 成本统计未实现。
 - 历史办事准备模块保留后端接口与数据，前端入口已撤下。
-- 登录会话与运行指标依赖 Redis；本地生成文件与日志在 `tmp/`（已忽略）。
-- 模型效果、OCR 解析与多租户权限仍在持续完善，不承诺生产级 SLA。
 - 第三方公文写作行业包不随仓库分发；如需商用请自行确认相应许可。
+
+## 许可证
+
+[MIT](LICENSE)

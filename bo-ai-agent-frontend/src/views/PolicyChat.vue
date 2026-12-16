@@ -18,7 +18,7 @@
           @click="handleNewChat"
         >
           <img class="brand-logo" src="/logo.svg" alt="" /><span
-            ><strong>政策通</strong><small>北京政策助手</small></span
+            ><strong>政策通</strong><small>政策问答与写作助手</small></span
           ></button
         ><button
           class="collapse-sidebar"
@@ -189,7 +189,7 @@
           </button>
           <div class="header-title">
             <span class="session-title">{{
-              currentSession?.title || '北京政策，直接问'
+              currentSession?.title || '政策问题，直接问'
             }}</span
             ><small v-if="hasConversation"
               >回答附有原文依据，办理以官方规定为准</small
@@ -1152,16 +1152,16 @@ import { renderAnswer } from '../utils/markdown.js'
 import { answerWithSources, citedSources } from '../utils/evidence.js'
 
 useHead({
-  title: '政策问答 - 北京政策智能助手平台',
+  title: '政策问答 - 政策通',
   meta: [
     {
       name: 'description',
       content:
-        '基于RAG知识库的北京政策问答助手，快速解答社保、交通、积分落户等政策问题'
+        '基于政策知识库的智能问答助手，解答申请条件、办理材料和政策变化，回答附原文引用'
     },
     {
       name: 'keywords',
-      content: '北京政策,社保查询,进京证,积分落户,政策问答,RAG知识库'
+      content: '政策问答,政策解读,办事指南,政策助手,RAG知识库'
     }
   ]
 })
