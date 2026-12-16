@@ -1275,10 +1275,14 @@
 }
 
 /* 概览工作区 */
+.ad-dash-summary {
+  container-type: inline-size;
+  padding: 14px 16px;
+}
 .ad-dash-summary h1,
 .ad-dashboard-title {
   color: var(--ad-text);
-  font-size: 23px;
+  font-size: 18px;
   font-weight: 650;
   line-height: 1.4;
 }
@@ -1286,60 +1290,68 @@
 .ad-overview-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 16px;
+  margin-top: 10px;
   border-top: 1px solid var(--ad-line);
 }
 .ad-overview-metric {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
-  padding: 16px 14px;
+  padding: 10px 8px;
 }
-.ad-overview-metric:nth-child(even) {
+.ad-overview-metric:nth-child(even):not(.ad-overview-activity) {
   border-left: 1px solid var(--ad-line);
-  padding-left: 22px;
 }
 .ad-overview-metric:nth-child(n+3) {
   border-top: 1px solid var(--ad-line);
 }
+.ad-overview-activity {
+  grid-column: span 2;
+}
 .ad-overview-metric .ad-stat-icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ad-radius);
 }
 .ad-overview-metric .ad-stat-icon svg {
-  width: 21px;
-  height: 21px;
+  width: 15px;
+  height: 15px;
 }
 .ad-overview-metric h2 {
-  margin: 0 0 3px;
-  font-size: 13px;
+  margin: 0 0 2px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ad-text-muted);
 }
 .ad-overview-metric p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   font-size: 12px;
   color: var(--ad-text-secondary);
+  overflow-wrap: anywhere;
 }
 .ad-summary-value,
 .ad-summary-number {
-  display: inline-block;
+  display: block;
   overflow-wrap: anywhere;
-  line-height: 1.3;
+  line-height: 1.25;
   font-weight: 650;
   color: var(--ad-text);
 }
-.ad-summary-value {
-  font-size: clamp(14px, 1.35vw, 20px);
-}
+.ad-summary-value { font-size: 14px; }
 .ad-summary-number {
   font-variant-numeric: tabular-nums;
-  font-size: clamp(22px, 2.2vw, 31px);
+  font-size: 22px;
 }
-.ad-summary-value:hover,
-.ad-summary-number:hover { color: var(--ad-primary); }
+a.ad-summary-value:hover,
+a.ad-summary-number:hover { color: var(--ad-primary); }
+@container (min-width: 560px) {
+  .ad-overview-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ad-overview-metric + .ad-overview-metric:not(:nth-child(5)) {
+    border-left: 1px solid var(--ad-line);
+  }
+  .ad-overview-metric:nth-child(-n+4) { border-top: 0; }
+}
 .ad-trend-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1391,19 +1403,8 @@
 .ad-shortcuts svg { width: 18px; height: 18px; }
 @media (max-width: 540px) {
   .ad-dash-summary,
-  .ad-trend-panel { padding: 14px 11px; }
-  .ad-overview-metric { gap: 7px; padding: 11px 6px; }
-  .ad-overview-metric:nth-child(even) { padding-left: 9px; }
-  .ad-overview-metric .ad-stat-icon { width: 28px; height: 28px; }
-  .ad-overview-metric .ad-stat-icon svg { width: 16px; height: 16px; }
-  .ad-overview-metric h2,
-  .ad-overview-metric p { font-size: 11px; }
+  .ad-trend-panel { padding: 12px 10px; }
+  .ad-overview-metric { gap: 6px; padding-inline: 5px; }
   .ad-trend-panel .ad-card-head { flex-wrap: wrap; }
   .ad-trend-chart text { font-size: 17px; }
-}
-
-@media (max-width: 455px) {
-  .ad-overview-metrics { grid-template-columns: minmax(0, 1fr); }
-  .ad-overview-metric:nth-child(even) { border-left: 0; padding-left: 6px; }
-  .ad-overview-metric + .ad-overview-metric { border-top: 1px solid var(--ad-line); }
 }

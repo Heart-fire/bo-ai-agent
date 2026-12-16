@@ -3,6 +3,43 @@
     <h1 id="ad-overview-heading">政策数据概览</h1>
     <div class="ad-overview-metrics">
       <section class="ad-overview-metric">
+        <span class="ad-stat-icon purple"><AdminIcon name="snapshot" /></span>
+        <div class="ad-stat-body">
+          <h2>入库快照</h2>
+          <RouterLink class="ad-summary-number" to="/admin/resources/snapshots">{{ formatCount(stats.captures) }}</RouterLink>
+          <p>已登记采集记录</p>
+        </div>
+      </section>
+
+      <section class="ad-overview-metric">
+        <span class="ad-stat-icon"><AdminIcon name="knowledge" /></span>
+        <div class="ad-stat-body">
+          <h2>知识库文档</h2>
+          <strong class="ad-summary-number">{{ formatCount(stats.documents) }}</strong>
+          <p>已登记文档</p>
+        </div>
+      </section>
+
+      <section class="ad-overview-metric">
+        <span class="ad-stat-icon green"><AdminIcon name="knowledge" /></span>
+        <div class="ad-stat-body">
+          <h2>已发布索引</h2>
+          <RouterLink class="ad-summary-number" to="/admin/knowledge">{{ formatCount(stats.indexedDocuments) }}</RouterLink>
+          <p>可用于问答检索</p>
+        </div>
+      </section>
+
+      <section class="ad-overview-metric">
+        <span class="ad-stat-icon purple"><AdminIcon name="users" /></span>
+        <div class="ad-stat-body">
+          <h2>注册用户</h2>
+          <RouterLink class="ad-summary-number" to="/admin/users" aria-label="查看注册用户列表">
+            {{ formatCount(stats.users) }}
+          </RouterLink>
+        </div>
+      </section>
+
+      <section class="ad-overview-metric ad-overview-activity">
         <span class="ad-stat-icon"><AdminIcon name="collect" /></span>
         <div class="ad-stat-body">
           <h2>最近抓取</h2>
@@ -19,25 +56,7 @@
         </div>
       </section>
 
-      <section class="ad-overview-metric">
-        <span class="ad-stat-icon purple"><AdminIcon name="snapshot" /></span>
-        <div class="ad-stat-body">
-          <h2>入库快照</h2>
-          <RouterLink class="ad-summary-number" to="/admin/resources/snapshots">{{ formatCount(stats.captures) }}</RouterLink>
-          <p>已登记的采集观察</p>
-        </div>
-      </section>
-
-      <section class="ad-overview-metric">
-        <span class="ad-stat-icon green"><AdminIcon name="knowledge" /></span>
-        <div class="ad-stat-body">
-          <h2>已发布索引</h2>
-          <RouterLink class="ad-summary-number" to="/admin/knowledge">{{ formatCount(stats.indexedDocuments) }}</RouterLink>
-          <p>当前可用于问答检索的文档索引</p>
-        </div>
-      </section>
-
-      <section class="ad-overview-metric">
+      <section class="ad-overview-metric ad-overview-activity">
         <span class="ad-stat-icon amber"><AdminIcon name="updates" /></span>
         <div class="ad-stat-body">
           <h2>最近政策更新</h2>
