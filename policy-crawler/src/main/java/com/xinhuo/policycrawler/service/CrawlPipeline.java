@@ -189,6 +189,10 @@ public class CrawlPipeline {
                     BeijingPolicyAdapter.SITE_CODE, run.targetLimit(), indexes.size(), success, failed, skipped,
                     attachments, status, run.createdAt() == null ? null : run.createdAt().toString(),
                     OffsetDateTime.now().toString(), manifestKey, null));
+            CaptureManifestV2.ChangeSummary changeSummary = buildChangeSummary(guides, run, manifestKey);
+            String changesKey = manifestWriter.writeChangeSummary(changeSummary);
+            log.info("【变更清单】runId={} new={} changed={} unchanged={} key={}", run.id(),
+                    changeSummary.new_count(), changeSummary.changed_count(), changeSummary.unchanged_count(), changesKey);
             String report = buildReport(startedAt, run, manifestKey, null);
             service.finish(run.id(), status, report, null, null);
             log.info("【抓取结束】runId={} status={} success={} failed={} manifest={}", run.id(), status, success, failed, manifestKey);
@@ -203,6 +207,41 @@ public class CrawlPipeline {
             String report = buildReport(startedAt, run, null, "PIPELINE_ERROR");
             service.finish(run.id(), "FAILED", report, "PIPELINE_ERROR", message(e));
             return result(service.findRun(run.id()).orElseThrow(), report, message(e));
+        }
+    }
+
+    private CaptureManifestV2.ChangeSummary buildChangeSummary(List<CrawlModels.Guide> guides, CrawlModels.Run run,
+                                                               String manifestKey) {
+        int newCount = 0, changedCount = 0, unchangedCount = 0;
+        List<CaptureManifestV2.ChangedItem> items = new ArrayList<>();
+        for (CrawlModels.Guide guide : guides) {
+            String type = guide.changeType() == null ? "UNCHANGED" : guide.changeType();
+            switch (type) {
+                case "NEW" -> newCount++;
+                case "CHANGED" -> changedCount++;
+                default -> unchangedCount++;
+            }
+            if (!"UNCHANGED".equals(type)) {
+                items.add(new CaptureManifestV2.ChangedItem(guide.externalId(), guide.url(), guide.title(),
+                        guide.documentNo(), dateText(guide.publishTime()), type, guide.contentMd5(),
+                        changedFields(guide.changeDetailJson())));
+            }
+        }
+        return new CaptureManifestV2.ChangeSummary(CaptureManifestV2.CHANGE_SCHEMA_VERSION,
+                BeijingPolicyAdapter.SOURCE_ID, run.batchId(), BeijingPolicyAdapter.SITE_CODE, manifestKey,
+                OffsetDateTime.now().toString(), newCount, changedCount, unchangedCount, List.copyOf(items));
+    }
+
+    private List<String> changedFields(String detailJson) {
+        if (detailJson == null || detailJson.isBlank()) return List.of();
+        try {
+            var node = mapper.readTree(detailJson).path("changedFields");
+            if (!node.isArray()) return List.of();
+            List<String> fields = new ArrayList<>();
+            for (var field : node) if (field.isTextual() && !field.asText().isBlank()) fields.add(field.asText());
+            return List.copyOf(fields);
+        } catch (IOException e) {
+            return List.of();
         }
     }
 

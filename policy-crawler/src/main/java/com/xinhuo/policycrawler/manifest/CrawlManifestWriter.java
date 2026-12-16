@@ -31,6 +31,10 @@ public final class CrawlManifestWriter {
         return "capture/" + segment(sourceId) + "/" + segment(batchId) + "/batch.json";
     }
 
+    public String changesKey(String sourceId, String batchId) {
+        return "capture/" + segment(sourceId) + "/" + segment(batchId) + "/changes.json";
+    }
+
     public String writeManifest(String sourceId, String batchId, List<CaptureManifestV2.Entry> entries)
             throws IOException {
         StringBuilder lines = new StringBuilder();
@@ -44,6 +48,13 @@ public final class CrawlManifestWriter {
 
     public String writeBatchSummary(CaptureManifestV2.BatchSummary summary) throws IOException {
         String key = batchKey(summary.source_id(), summary.batch_id());
+        store.put(key, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(summary)
+                .getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
+        return key;
+    }
+
+    public String writeChangeSummary(CaptureManifestV2.ChangeSummary summary) throws IOException {
+        String key = changesKey(summary.source_id(), summary.batch_id());
         store.put(key, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(summary)
                 .getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
         return key;
