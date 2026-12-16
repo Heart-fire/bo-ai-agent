@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 政策通固定评测基线脚本
- * 用法：node scripts/policy-eval.mjs [--case id] [--category 类别] [--model deepseek-flash] [--out file]
+ * 用法：node scripts/policy-eval.mjs [--case id] [--category 类别] [--model deepseek-flash] [--concurrency 2] [--out file]
+ * --concurrency 默认 2，需不超过后端 policy.runtime.max-concurrent-runs（本地配置为 2），否则多余请求会被限流拒绝。
  * 每题支持：expectedKeywordGroups（每组至少命中一个）、forbiddenPatterns（不得命中的正则）、
  * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、
  * expectedEffectiveStatusAnyOf（命中来源的时效状态至少一个匹配）、requireCitations、
@@ -175,22 +176,30 @@ async function runCase(c, cookie) {
 }
 
 const cookie = await login()
-const results = []
-for (const c of cases) {
-  if (c.requireLogin && !cookie) {
-    results.push({ id: c.id, category: c.category, mode: c.mode, model, pass: false, skipped: true, reason: '需要设置 EVAL_USERNAME/EVAL_PASSWORD 登录后运行' })
-    continue
-  }
-  try {
-    const r = await runCase(c, cookie)
-    results.push(r)
-    const detail = `完成=${r.completed} 引用=${r.citations}/${r.sources} 无效引用=${(r.invalidCitations || []).length} 缺失关键词组=${(r.keywordMissing || []).join(' ; ') || '-'} 禁用命中=${(r.forbiddenHits || []).join(' ; ') || '-'}${r.sourceMatched === null ? '' : ` 来源匹配=${r.sourceMatched}`}${r.effectiveStatusMatched === null ? '' : ` 时效状态匹配=${r.effectiveStatusMatched}`} 耗时=${r.latencyMs}ms`
-    console.log(`${r.pass ? 'PASS' : r.skipped ? 'SKIP' : 'FAIL'} ${r.id} [${c.category || r.mode}/${r.mode}] ${r.skipped ? r.reason : detail}`)
-  } catch (e) {
-    results.push({ id: c.id, category: c.category, mode: c.mode, model, pass: false, error: String(e?.message || e) })
-    console.log(`ERROR ${c.id}: ${e?.message || e}`)
+const concurrency = Math.max(1, Number(opt('--concurrency', '2')) || 2)
+const results = new Array(cases.length)
+let cursor = 0
+async function worker() {
+  while (cursor < cases.length) {
+    const index = cursor++
+    const c = cases[index]
+    if (c.requireLogin && !cookie) {
+      results[index] = { id: c.id, category: c.category, mode: c.mode, model, pass: false, skipped: true, reason: '需要设置 EVAL_USERNAME/EVAL_PASSWORD 登录后运行' }
+      console.log(`SKIP ${c.id} [${c.category || c.mode}/${c.mode}] 需要设置 EVAL_USERNAME/EVAL_PASSWORD 登录后运行`)
+      continue
+    }
+    try {
+      const r = await runCase(c, cookie)
+      results[index] = r
+      const detail = `完成=${r.completed} 引用=${r.citations}/${r.sources} 无效引用=${(r.invalidCitations || []).length} 缺失关键词组=${(r.keywordMissing || []).join(' ; ') || '-'} 禁用命中=${(r.forbiddenHits || []).join(' ; ') || '-'}${r.sourceMatched === null ? '' : ` 来源匹配=${r.sourceMatched}`}${r.effectiveStatusMatched === null ? '' : ` 时效状态匹配=${r.effectiveStatusMatched}`} 耗时=${r.latencyMs}ms`
+      console.log(`${r.pass ? 'PASS' : r.skipped ? 'SKIP' : 'FAIL'} ${r.id} [${c.category || r.mode}/${r.mode}] ${r.skipped ? r.reason : detail}`)
+    } catch (e) {
+      results[index] = { id: c.id, category: c.category, mode: c.mode, model, pass: false, error: String(e?.message || e) }
+      console.log(`ERROR ${c.id}: ${e?.message || e}`)
+    }
   }
 }
+await Promise.all(Array.from({ length: Math.min(concurrency, cases.length) }, worker))
 const passed = results.filter((r) => r.pass).length
 const skipped = results.filter((r) => r.skipped).length
 const byCategory = {}
