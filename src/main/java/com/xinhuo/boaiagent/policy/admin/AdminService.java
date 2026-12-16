@@ -333,7 +333,98 @@ public class AdminService {
             });
         } catch (RuntimeException ignored) { }
         result.put("ingestTasks", tasks);
+        result.put("attachmentProgress", attachmentProgress());
         return result;
+    }
+
+    /** 附件解析进度：解析任务状态汇总、附件状态汇总与按批次拆分。 */
+    private Map<String, Object> attachmentProgress() {
+        Map<String, Object> progress = new LinkedHashMap<>();
+        Map<String, Long> taskCounts = new LinkedHashMap<>();
+        for (String status : List.of("PENDING", "RETRY_WAIT", "RUNNING", "SUCCEEDED", "FAILED", "REJECTED")) {
+            taskCounts.put(status, 0L);
+        }
+        try {
+            jdbc.query("""
+                    SELECT status, count(*) AS count
+                    FROM policy_ingestion.t_policy_ingest_task
+                    WHERE task_type = 'PARSE_ATTACHMENT'
+                    GROUP BY status
+                    """, rs -> {
+                taskCounts.put(rs.getString("status"), rs.getLong("count"));
+            });
+        } catch (RuntimeException ignored) { }
+        progress.put("tasks", taskCounts);
+        progress.put("taskTotal", taskCounts.values().stream().mapToLong(Long::longValue).sum());
+
+        Map<String, Long> attachmentCounts = new LinkedHashMap<>();
+        for (String status : List.of("PENDING", "PARSED", "INDEXED", "NEEDS_EXTERNAL_PARSE", "REJECTED", "FAILED")) {
+            attachmentCounts.put(status, 0L);
+        }
+        try {
+            jdbc.query("""
+                    SELECT status, count(*) AS count
+                    FROM policy_corpus.t_policy_attachment
+                    GROUP BY status
+                    """, rs -> {
+                attachmentCounts.put(rs.getString("status"), rs.getLong("count"));
+            });
+        } catch (RuntimeException ignored) { }
+        progress.put("attachments", attachmentCounts);
+        progress.put("attachmentTotal", attachmentCounts.values().stream().mapToLong(Long::longValue).sum());
+
+        Map<String, Map<String, Object>> byBatch = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT s.batch_id, a.status, count(*) AS count
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_policy_version v ON v.id = a.parent_version_id
+                    JOIN policy_corpus.t_source_capture s ON s.id = v.origin_capture_id
+                    GROUP BY s.batch_id, a.status
+                    ORDER BY s.batch_id DESC
+                    """, rs -> {
+                Map<String, Object> row = batchProgress(byBatch, rs.getString("batch_id"));
+                long count = rs.getLong("count");
+                row.put(rs.getString("status"), count);
+                row.put("total", ((Number) row.get("total")).longValue() + count);
+            });
+        } catch (RuntimeException ignored) { }
+        try {
+            jdbc.query("""
+                    SELECT s.batch_id, t.status, count(*) AS count
+                    FROM policy_ingestion.t_policy_ingest_task t
+                    JOIN policy_corpus.t_policy_attachment a ON a.id::text = t.payload->>'attachmentId'
+                    JOIN policy_corpus.t_policy_version v ON v.id = a.parent_version_id
+                    JOIN policy_corpus.t_source_capture s ON s.id = v.origin_capture_id
+                    WHERE t.task_type = 'PARSE_ATTACHMENT'
+                    GROUP BY s.batch_id, t.status
+                    """, rs -> {
+                Map<String, Object> row = batchProgress(byBatch, rs.getString("batch_id"));
+                @SuppressWarnings("unchecked")
+                Map<String, Long> taskStatus = (Map<String, Long>) row.computeIfAbsent(
+                        "taskStatus", k -> new LinkedHashMap<String, Long>());
+                taskStatus.put(rs.getString("status"), rs.getLong("count"));
+            });
+        } catch (RuntimeException ignored) { }
+        List<Map<String, Object>> batches = new ArrayList<>(byBatch.values());
+        if (batches.size() > 10) batches = batches.subList(0, 10);
+        progress.put("batches", batches);
+        return progress;
+    }
+
+    private static Map<String, Object> batchProgress(Map<String, Map<String, Object>> byBatch, String batchId) {
+        return byBatch.computeIfAbsent(batchId, key -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("batchId", key);
+            row.put("total", 0L);
+            row.put("PENDING", 0L);
+            row.put("PARSED", 0L);
+            row.put("INDEXED", 0L);
+            row.put("NEEDS_EXTERNAL_PARSE", 0L);
+            row.put("REJECTED", 0L);
+            row.put("FAILED", 0L);
+            return row;
+        });
     }
 
     private Map<String, Object> stats() {
@@ -401,7 +492,7 @@ public class AdminService {
             return jdbc.query("""
                     SELECT v.id AS version_id, v.title, d.source_id, COALESCE(s.manifest_entry->>'final_url', s.url) AS url,
                            s.status, s.batch_id, s.dataset_root,
-                           COALESCE(s.manifest_entry->>'published_at_raw', '') AS published_at,
+                           COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time', '') AS published_at,
                            (SELECT count(*) FROM policy_corpus.t_policy_chunk c WHERE c.version_id=v.id) AS chunks
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -479,15 +570,23 @@ public class AdminService {
                 JsonNode entry = null;
                 try { entry = CorpusFiles.JSON.readTree(rs.getString("manifest_entry")); }
                 catch (Exception ignored) { }
-                row.put("title", entry == null ? "" : entry.path("title_raw").asText(""));
+                String title = entry == null ? "" : entry.path("title_raw").asText("");
+                if (title.isBlank() && entry != null) title = entry.path("title").asText("");
+                row.put("title", title);
                 if (entry != null) {
                     Map<String, Object> origin = new LinkedHashMap<>();
+                    JsonNode rawPage = entry.path("raw_page");
                     String rawPath = entry.path("raw_path").asText("");
+                    if (rawPath.isBlank() && rawPage.isObject()) rawPath = rawPage.path("raw_path").asText("");
+                    long rawBytes = entry.path("raw_bytes").asLong(0);
+                    if (rawBytes == 0 && rawPage.isObject()) rawBytes = rawPage.path("raw_bytes").asLong(0);
+                    String rawSha = entry.path("raw_sha256").asText("");
+                    if (rawSha.isBlank() && rawPage.isObject()) rawSha = rawPage.path("raw_sha256").asText("");
                     boolean originAvailable = available(datasetRoot, rawPath);
                     origin.put("key", rawPath);
                     origin.put("contentType", entry.path("content_type").asText(""));
-                    origin.put("size", entry.path("raw_bytes").asLong(0));
-                    origin.put("sha256", entry.path("raw_sha256").asText(""));
+                    origin.put("size", rawBytes);
+                    origin.put("sha256", rawSha);
                     origin.put("available", originAvailable);
                     origin.put("downloadUrl", originAvailable ? "/ai/admin/objects?key=" + encode(rawPath) : null);
                     row.put("origin", origin);
@@ -587,7 +686,9 @@ public class AdminService {
                 JsonNode entry;
                 try { entry = CorpusFiles.JSON.readTree(rs.getString("manifest_entry")); }
                 catch (Exception ignored) { return null; }
-                if (key.equals(entry.path("raw_path").asText(""))) {
+                String rawPath = entry.path("raw_path").asText("");
+                if (rawPath.isBlank()) rawPath = entry.path("raw_page").path("raw_path").asText("");
+                if (key.equals(rawPath)) {
                     return new ObjectMeta(entry.path("content_type").asText("application/octet-stream"),
                             filenameFromUrl(entry.path("final_url").asText(pageUrl), "document.html"));
                 }

@@ -291,9 +291,9 @@ public final class PolicyCorpusRepository {
                            END AS title,
                            i.document_id,s.id AS capture_id,
                            COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
-                           COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
-                           COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
-                           s.manifest_entry->>'published_at_raw' AS published_at,
+                           COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
+                           COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
+                           COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
                            1-(e.embedding <=> ?::vector) AS score
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -346,9 +346,9 @@ public final class PolicyCorpusRepository {
                        END AS title,
                        i.document_id,s.id AS capture_id,
                        COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
-                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
-                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
-                       s.manifest_entry->>'published_at_raw' AS published_at,
+                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
+                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
+                       COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
                        (SELECT count(*) FROM unnest(?::text[]) term WHERE strpos(lower(c.text),lower(term))>0) AS hits
                 FROM policy_corpus.t_document_index i
                 JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -390,9 +390,9 @@ public final class PolicyCorpusRepository {
                        END AS title,
                        i.document_id,s.id AS capture_id,
                        COALESCE(att.attachment_url, s.manifest_entry->>'final_url', s.url) AS url,
-                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path') AS raw_path,
-                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256') AS raw_sha256,
-                       s.manifest_entry->>'published_at_raw' AS published_at
+                       COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
+                       COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
+                       COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at
                 FROM policy_corpus.t_document_index i
                 JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
                 JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id

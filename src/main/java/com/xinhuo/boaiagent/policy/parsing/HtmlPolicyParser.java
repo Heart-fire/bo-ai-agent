@@ -22,6 +22,11 @@ public final class HtmlPolicyParser {
     }
 
     public Parsed parse(byte[] bytes, String url, String selector) throws java.io.IOException {
+        return parse(bytes, url, selector, null);
+    }
+
+    /** titleHint 仅在页面缺少 ArticleTitle meta 与 <title> 时兜底（例如抓取侧已清洗的正文片段）。 */
+    public Parsed parse(byte[] bytes, String url, String selector, String titleHint) throws java.io.IOException {
         if (bytes.length > 2_000_000) throw new IllegalArgumentException("HTML超过2MB，请单独处理");
         var document = Jsoup.parse(new ByteArrayInputStream(bytes), null, url);
         document.select("script,style,nav,header,footer,noscript,form").remove();
@@ -37,6 +42,7 @@ public final class HtmlPolicyParser {
         Element articleTitle = document.selectFirst("meta[name=ArticleTitle]");
         String title = articleTitle == null ? "" : articleTitle.attr("content").strip();
         if (title.isEmpty()) title = document.title().strip();
+        if (title.isEmpty() && titleHint != null) title = titleHint.strip();
         if (title.isEmpty()) title = "未命名资料";
         String canonical = title + "\n" + blocks.stream().map(b -> b.kind() + ":" + b.text())
                 .collect(java.util.stream.Collectors.joining("\n"));
