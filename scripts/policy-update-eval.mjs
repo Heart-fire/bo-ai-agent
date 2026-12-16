@@ -40,8 +40,17 @@ const judgeOut = opt('--judge-out', path.join(outDir, `update-${stamp}-judge.jso
 const outFile = opt('--out', path.join(outDir, `update-${stamp}-regression.json`))
 
 const { items, affected } = matchAffectedCases(dataset, changesData)
+const field = (snake, camel) => changesData?.[snake] ?? changesData?.[camel] ?? null
+const declaredNew = field('new_count', 'newCount')
+const declaredChanged = field('changed_count', 'changedCount')
 const report = {
   generatedAt: new Date().toISOString(),
+  sourceId: field('source_id', 'sourceId'),
+  batchId: field('batch_id', 'batchId'),
+  manifestKey: field('manifest_key', 'manifestKey'),
+  newCount: Number.isFinite(Number(declaredNew)) ? Number(declaredNew) : items.filter((i) => i.changeType === 'NEW').length,
+  changedCount: Number.isFinite(Number(declaredChanged)) ? Number(declaredChanged) : items.filter((i) => i.changeType === 'CHANGED').length,
+  unchangedCount: Number(field('unchanged_count', 'unchangedCount') ?? 0),
   changesFile: path.relative(root, changesPath),
   changedItems: items,
   affectedCases: affected.map((item) => ({ id: item.id, category: item.category, mode: item.mode, matchedBy: item.matchedBy })),

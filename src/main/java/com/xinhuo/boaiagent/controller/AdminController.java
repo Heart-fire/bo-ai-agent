@@ -50,6 +50,9 @@ public class AdminController {
     @GetMapping("/runs")
     public Map<String, Object> runs() { return adminService.runs(); }
 
+    @GetMapping("/policy-updates")
+    public Map<String, Object> policyUpdates() { return adminService.policyUpdates(); }
+
     @GetMapping("/objects")
     public ResponseEntity<byte[]> object(@RequestParam String key,
                                          @RequestParam(defaultValue = "false") boolean download) {
