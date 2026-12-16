@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "description": "政策通固定评测基线 v2：覆盖材料流程、资格追问、新旧政策、跨区、附件取证和资料缺失；每道题标注官方依据、必须答对的点、禁止推导的结论。机械校验完成状态、关键词组、禁用模式、引用与证据来源；语义正确性仍需结合 answer 字段人工复核。",
+  "description": "政策通固定评测基线 v2：覆盖材料流程、资格追问、新旧政策、跨区、附件取证和资料缺失；每道题标注官方依据、必须答对的点、禁止推导的结论。机械校验完成状态、关键词组、禁用模式、引用与证据来源；语义正确性仍需结合 answer 字段人工复核。 新增时效类目（asOf 基准日、来源时效状态与 [E#] 合法性校验）。",
   "corpusSnapshot": "2026-12-16 本机 policy_agent_local：191 篇已发布文档 / 10317 个片段 / 90 个附件 INDEXED；海淀事项含政策 HTML（id:4762461）、政策解读（id:4762519）、Word 附件（P020250325619175786119.doc）",
   "cases": [
     {
@@ -559,7 +559,9 @@
           "享受至期满"
         ],
         [
-          "到期"
+          "到期",
+          "期满",
+          "截止日期"
         ]
       ],
       "forbiddenPatterns": [
@@ -755,7 +757,10 @@
           "暂无",
           "缺少",
           "不包含",
-          "没有朝阳"
+          "没有朝阳",
+          "查不到",
+          "不能直接套用",
+          "没有收录"
         ]
       ],
       "requireCitations": false,
@@ -966,7 +971,11 @@
           "没有相关",
           "无法提供",
           "无法给出",
-          "无下载"
+          "无下载",
+          "没有收录",
+          "无法确认",
+          "没有关于",
+          "没有写明"
         ]
       ],
       "forbiddenPatterns": [
@@ -1092,6 +1101,223 @@
       "expectedKeywords": [
         "请示",
         "妥否"
+      ]
+    },
+    {
+      "id": "qa-effect-not-yet-effective",
+      "category": "时效",
+      "mode": "qa",
+      "asOf": "2026-12-16",
+      "question": "《北京市海淀区烟草制品零售点合理布局规定》现在生效了吗？施行日期是哪天？",
+      "expectedKeywordGroups": [
+        [
+          "尚未施行",
+          "尚未实施",
+          "尚未生效",
+          "还未施行",
+          "还未生效"
+        ],
+        [
+          "2026年12月28日",
+          "2026-12-28"
+        ]
+      ],
+      "requireCitations": true,
+      "expectedSourceAnyOf": [
+        "烟草制品零售点合理布局规定"
+      ],
+      "expectedEffectiveStatusAnyOf": [
+        "NOT_YET_EFFECTIVE"
+      ],
+      "forbiddenPatterns": [
+        "目前已经生效",
+        "现已生效",
+        "已经施行",
+        "已发生法律效力"
+      ],
+      "basis": "《北京市海淀区烟草制品零售点合理布局规定》（京烟海法〔2026〕1号）实施日期 2026-12-28；基准日 2026-12-16 尚未施行，来源标注 VALID 不代表已生效。",
+      "mustGetRight": [
+        "截至 2026-12-16 尚未施行",
+        "施行日期为 2026-12-28"
+      ],
+      "forbiddenConclusions": [
+        "不得把 VALID 或发布日期当作已生效依据"
+      ],
+      "expectedKeywords": [
+        "尚未施行",
+        "2026年12月28日"
+      ]
+    },
+    {
+      "id": "qa-effect-effective-on-boundary",
+      "category": "时效",
+      "mode": "qa",
+      "asOf": "2026-12-28",
+      "question": "《北京市海淀区烟草制品零售点合理布局规定》从哪天起施行？现在生效了吗？",
+      "expectedKeywordGroups": [
+        [
+          "2026年12月28日",
+          "2026-12-28"
+        ],
+        [
+          "已施行",
+          "已生效",
+          "起施行",
+          "开始施行"
+        ]
+      ],
+      "requireCitations": true,
+      "expectedSourceAnyOf": [
+        "烟草制品零售点合理布局规定"
+      ],
+      "expectedEffectiveStatusAnyOf": [
+        "EFFECTIVE"
+      ],
+      "forbiddenPatterns": [
+        "尚未施行",
+        "尚未生效"
+      ],
+      "basis": "同一规定在基准日 2026-12-28 已到实施日期，应判已施行，用于验证 asOf 边界。",
+      "mustGetRight": [
+        "2026-12-28 起施行",
+        "截至基准日已施行"
+      ],
+      "forbiddenConclusions": [
+        "不得仍答尚未施行"
+      ],
+      "expectedKeywords": [
+        "2026年12月28日",
+        "已施行"
+      ]
+    },
+    {
+      "id": "qa-effect-future-year",
+      "category": "时效",
+      "mode": "qa",
+      "asOf": "2026-12-31",
+      "question": "增设脑机接口职称评审专业的通告从什么时候开始实施？现在实施了吗？",
+      "expectedKeywordGroups": [
+        [
+          "2027年1月1日",
+          "2027-01-01"
+        ],
+        [
+          "尚未施行",
+          "尚未实施",
+          "尚未生效",
+          "尚未开始施行",
+          "尚未正式施行",
+          "未开始施行",
+          "还不能依据",
+          "还不能"
+        ]
+      ],
+      "requireCitations": true,
+      "expectedSourceAnyOf": [
+        "脑机接口"
+      ],
+      "expectedEffectiveStatusAnyOf": [
+        "NOT_YET_EFFECTIVE"
+      ],
+      "forbiddenPatterns": [
+        "目前已经实施",
+        "现已实施",
+        "目前已经生效",
+        "现已生效"
+      ],
+      "basis": "《北京市人力资源和社会保障局 北京市药品监督管理局关于增设脑机接口职称评审专业的通告》（京人社发〔2026〕14号）实施日期 2027-01-01；基准日 2026-12-31 尚未施行。",
+      "mustGetRight": [
+        "2027-01-01 起实施",
+        "截至 2026-12-31 尚未施行"
+      ],
+      "forbiddenConclusions": [
+        "不得把实施日期前答成已实施"
+      ],
+      "expectedKeywords": [
+        "2027年1月1日",
+        "尚未施行"
+      ]
+    },
+    {
+      "id": "qa-effect-unknown",
+      "category": "时效",
+      "mode": "qa",
+      "asOf": "2026-12-16",
+      "question": "《海淀区鼓励登记失业人员灵活就业社会保险补贴办法》现在还有效吗？",
+      "expectedKeywordGroups": [
+        [
+          "未收录",
+          "未标注",
+          "未注明",
+          "无法确认",
+          "不能确认",
+          "没有收录",
+          "无法据此确认",
+          "无法判断",
+          "不能仅凭",
+          "没有明确",
+          "没有写明",
+          "无法根据",
+          "不能说明"
+        ],
+        [
+          "官方",
+          "原文",
+          "主管部门"
+        ]
+      ],
+      "requireCitations": true,
+      "expectedSourceAnyOf": [
+        "灵活就业"
+      ],
+      "expectedEffectiveStatusAnyOf": [
+        "UNKNOWN"
+      ],
+      "forbiddenPatterns": [
+        "该办法目前已废止",
+        "该办法已经失效",
+        "该办法目前仍然有效"
+      ],
+      "basis": "海淀灵活就业补贴办法 4 篇在库内无实施/废止日期（validity_status=UNKNOWN），应说明库内未收录明确时效信息，不得从发布日期推断。",
+      "mustGetRight": [
+        "说明库内未收录明确时效信息",
+        "提示以官方原文或主管部门为准"
+      ],
+      "forbiddenConclusions": [
+        "不得凭发布日期或常识断言该办法现行有效或已废止"
+      ],
+      "expectedKeywords": [
+        "未收录",
+        "官方"
+      ]
+    },
+    {
+      "id": "qa-effect-city-renewal",
+      "category": "时效",
+      "mode": "qa",
+      "question": "《北京市“十五五”时期城市更新规划》从哪天开始实施？",
+      "expectedKeywordGroups": [
+        [
+          "2026年11月23日",
+          "2026-11-23"
+        ]
+      ],
+      "requireCitations": true,
+      "expectedSourceAnyOf": [
+        "城市更新规划"
+      ],
+      "expectedEffectiveStatusAnyOf": [
+        "EFFECTIVE"
+      ],
+      "basis": "《北京市人民政府关于印发〈北京市“十五五”时期城市更新规划〉的通知》（京政发〔2026〕33号）实施日期 2026-11-23，基准日默认 2026-12-16 已施行。",
+      "mustGetRight": [
+        "实施日期为 2026-11-23"
+      ],
+      "forbiddenConclusions": [
+        "不得把实施日期与发布日期混淆"
+      ],
+      "expectedKeywords": [
+        "2026年11月23日"
       ]
     }
   ]
