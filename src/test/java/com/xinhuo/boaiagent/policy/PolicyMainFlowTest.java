@@ -179,4 +179,48 @@ class PolicyMainFlowTest {
         assertEquals(2, tool.formatSearchResult(response, 2).size());
         assertEquals("旧依据", response.getSearch_result().getFirst().getTitle());
     }
+
+    @Test void answerPromptCarriesEffectivenessRulesAndSourcesExposeStatus() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenReturn("查询");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("该规定自2026年12月28日起施行。",
+                Map.of("title", "烟草制品零售点合理布局规定", "validity_status", "VALID",
+                        "implementation_date", "2026-12-28", "source_url", "https://example.gov.cn/a"))));
+        var model = new RecordingModel("尚未施行 [E1]");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var events = app.streamAnswer("这个规定现在生效了吗？", "effect-chat", model).collectList().block();
+        assertNotNull(events);
+        var sources = (List<?>) events.getFirst().data();
+        var first = (Map<?, ?>) sources.getFirst();
+        assertEquals("NOT_YET_EFFECTIVE", first.get("effectiveStatus"));
+        assertTrue(String.valueOf(first.get("effectiveBasis")).contains("2026-12-28"));
+        assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString(), first.get("effectiveAsOf"));
+        var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
+        assertTrue(system.contains("时效判断规则"));
+        assertTrue(system.contains("时效标注（截至 " + first.get("effectiveAsOf") + "） 尚未施行"));
+        assertTrue(system.contains("库内未收录明确时效信息"));
+    }
+
+    @Test void explicitAsOfControlsBoundaryEffectiveness() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenReturn("查询");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("本规定自2026年12月28日起施行。",
+                Map.of("title", "烟草制品零售点合理布局规定", "validity_status", "VALID",
+                        "implementation_date", "2026-12-28"))));
+        var model = new RecordingModel("自基准日已施行 [E1]");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+        var events = app.streamAnswer("这个规定现在生效了吗？", "asof-chat", model, memory, null,
+                java.time.LocalDate.of(2026, 12, 28)).collectList().block();
+        assertNotNull(events);
+        var first = (Map<?, ?>) ((List<?>) events.getFirst().data()).getFirst();
+        assertEquals("EFFECTIVE", first.get("effectiveStatus"));
+        assertEquals("2026-12-28", first.get("effectiveAsOf"));
+        var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
+        assertTrue(system.contains("本次请求日期（北京时间）：2026-12-28"));
+        assertTrue(system.contains("时效标注（截至 2026-12-28） 已施行（依据：实施日期 2026-12-28）"));
+    }
 }

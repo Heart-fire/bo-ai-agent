@@ -31,6 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -67,23 +69,27 @@ public class PolicyController {
     public List<WritingTypeCatalog.TypeView> writingTypes() { return writingTypeCatalog.list(); }
 
     @GetMapping(value = "/policy_app/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, HttpServletRequest request) {
+    public SseEmitter doChatWithPolicyAppBySse(String message, String chatId, String model, String asOf,
+                                               HttpServletRequest request) {
         validateMessage(message);
+        LocalDate requestDate = parseAsOf(asOf);
         var selected = resolveModel(model);
         String rawChatId = conversationId(chatId);
         String scope = GuestConversationIdentity.scope(request, rawChatId);
         return runChat(message, request, rawChatId, scope, "qa", "/ai/policy_app/chat/sse", selected, Map.of(),
-                memory -> policyApp.streamAnswer(message, scope, selected.chatModel(), memory, selected.options()));
+                memory -> policyApp.streamAnswer(message, scope, selected.chatModel(), memory, selected.options(), requestDate));
     }
 
     @GetMapping(value = "/research/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter doChatWithResearchAgent(String message, String model, String chatId, HttpServletRequest request) {
+    public SseEmitter doChatWithResearchAgent(String message, String model, String chatId, String asOf,
+                                              HttpServletRequest request) {
         validateMessage(message);
+        LocalDate requestDate = parseAsOf(asOf);
         var selected = resolveModel(model);
         String rawChatId = conversationId(chatId);
         String scope = GuestConversationIdentity.scope(request, rawChatId);
         return runChat(message, request, rawChatId, scope, "research", "/ai/research/chat", selected, Map.of(),
-                memory -> policyApp.streamAnalysis(message, scope, selected.chatModel(), memory, selected.options()));
+                memory -> policyApp.streamAnalysis(message, scope, selected.chatModel(), memory, selected.options(), requestDate));
     }
 
     @GetMapping(value = "/writing/chat/sse", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -164,6 +170,12 @@ public class PolicyController {
         catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
+    }
+
+    private static LocalDate parseAsOf(String asOf) {
+        if (asOf == null || asOf.isBlank()) return null;
+        try { return LocalDate.parse(asOf.trim()); }
+        catch (DateTimeParseException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "基准日格式需为 YYYY-MM-DD"); }
     }
 
     private static void validateMessage(String message) {
