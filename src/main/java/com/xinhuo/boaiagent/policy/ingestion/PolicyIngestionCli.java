@@ -7,9 +7,13 @@ import com.xinhuo.boaiagent.policy.document.ObjectStores;
 import com.xinhuo.boaiagent.policy.document.PolicyCorpusRepository;
 
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,7 +21,7 @@ import java.util.UUID;
 public final class PolicyIngestionCli {
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
+            throw new IllegalArgumentException("用法：init 建表；fetch <计划JSON> <数据集目录或minio://bucket/prefix>；import-html <数据集目录或minio://bucket/prefix> <清单>；import-capture <数据集目录或minio://bucket/prefix> <清单>；apply-update <数据集目录或minio://bucket/prefix> <changes.json 键或路径>；submit <操作键> <数据集目录> <清单>；work [任务上限] [并发数]；enqueue-attachments <数据集目录或minio://bucket/prefix> <清单>；work-attachments [任务上限] [并发数]；status <任务编号>；migrate-objects <本地数据集目录> <本地清单> <minio://bucket/prefix>");
         }
         ObjectMapper mapper = new ObjectMapper();
         String url = env("POLICY_INGEST_JDBC_URL", "jdbc:postgresql://127.0.0.1:55432/policy_agent_local");
@@ -88,6 +92,10 @@ public final class PolicyIngestionCli {
                     output = new CaptureManifestV2Importer(corpus).importManifest(Path.of(args[1]), Path.of(args[2]),
                             publisher.profile(), publisher.encoder());
                 }
+            }
+            case "apply-update" -> {
+                requireArgs(args, 3);
+                output = applyUpdate(args[1], args[2], corpus);
             }
             case "submit" -> {
                 requireArgs(args, 4);
@@ -182,6 +190,58 @@ public final class PolicyIngestionCli {
         return new AttachmentParseWorker.MineruSupport(
                 new com.xinhuo.boaiagent.policy.parsing.MineruClient(token),
                 java.time.Duration.ofMillis(interval), java.time.Duration.ofSeconds(timeout));
+    }
+
+    /** 消费 changes.json，仅导入 NEW/CHANGED 条目，返回导入结果摘要；同批重跑由入库幂等约束保证不重复建版本。 */
+    private static Object applyUpdate(String location, String changesArg, PolicyCorpusRepository corpus) throws Exception {
+        ObjectStore store = null;
+        Path root = null;
+        String changesKey;
+        PolicyUpdatePlan plan;
+        if (location.startsWith("minio://")) {
+            store = ObjectStores.fromLocation(location);
+            changesKey = changesArg;
+            plan = PolicyUpdatePlan.parse(store.get(changesKey));
+        } else {
+            root = Path.of(location).toAbsolutePath().normalize();
+            Path changesPath = Path.of(changesArg);
+            if (!changesPath.isAbsolute()) changesPath = root.resolve(changesPath);
+            changesPath = changesPath.normalize();
+            if (!changesPath.startsWith(root)) throw new IllegalArgumentException("changes.json 路径越界");
+            changesKey = root.relativize(changesPath).toString().replace('\\', '/');
+            plan = PolicyUpdatePlan.parse(Files.readAllBytes(changesPath));
+        }
+        Set<String> targets = plan.targetExternalIds();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("changesKey", changesKey);
+        result.put("sourceId", plan.sourceId());
+        result.put("batchId", plan.batchId());
+        result.put("manifestKey", plan.manifestKey());
+        result.put("newCount", plan.newCount());
+        result.put("changedCount", plan.changedCount());
+        result.put("unchangedCount", plan.unchangedCount());
+        result.put("targetExternalIds", targets);
+        if (targets.isEmpty()) {
+            result.put("skipped", true);
+            result.put("message", "本批无 NEW/CHANGED 条目，跳过导入");
+            return result;
+        }
+        var publisher = publisherFromEnv();
+        var importer = new CaptureManifestV2Importer(corpus);
+        List<HtmlCorpusImporter.Outcome> outcomes = store != null
+                ? importer.importManifest(store, plan.manifestKey(), publisher.profile(), publisher.encoder(), targets)
+                : importer.importManifest(root, Path.of(plan.manifestKey()), publisher.profile(), publisher.encoder(), targets);
+        Map<String, Integer> states = new LinkedHashMap<>();
+        int imported = 0;
+        for (var outcome : outcomes) {
+            states.merge(outcome.state(), 1, Integer::sum);
+            if ("INDEXED".equals(outcome.state()) || "PARSED".equals(outcome.state())) imported++;
+        }
+        result.put("imported", imported);
+        result.put("failed", outcomes.size() - imported);
+        result.put("states", states);
+        result.put("outcomes", outcomes);
+        return result;
     }
 
     /** 读取清单并为本批次已登记的附件关联提交解析任务；操作键包含原件哈希与向量档位，重复提交幂等。 */

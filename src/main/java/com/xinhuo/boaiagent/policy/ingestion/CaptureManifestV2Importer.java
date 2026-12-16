@@ -41,6 +41,14 @@ public final class CaptureManifestV2Importer {
     public List<HtmlCorpusImporter.Outcome> importManifest(Path root, Path manifest,
                                                            PolicyCorpusRepository.Profile profile,
                                                            HtmlCorpusImporter.Encoder encoder) throws Exception {
+        return importManifest(root, manifest, profile, encoder, null);
+    }
+
+    /** externalIds 为 null 时导入全部条目；否则只导入指定 external_id 的 NEW/CHANGED 条目，跳过的条目保留原有行号。 */
+    public List<HtmlCorpusImporter.Outcome> importManifest(Path root, Path manifest,
+                                                           PolicyCorpusRepository.Profile profile,
+                                                           HtmlCorpusImporter.Encoder encoder,
+                                                           java.util.Set<String> externalIds) throws Exception {
         var report = new CorpusManifestValidator().validate(root, manifest);
         if (!report.valid()) throw new IllegalArgumentException("采集清单未通过验收：" + report.issues());
         if ((profile == null) != (encoder == null)) throw new IllegalArgumentException("索引需要同时提供profile与模型");
@@ -55,12 +63,19 @@ public final class CaptureManifestV2Importer {
             byte[] bytes = Files.readAllBytes(CorpusFiles.resolve(realRoot, path));
             verifyNormalizedHash(bytes, normalized.path("sha256").asText(""));
             return bytes;
-        }, profile, encoder);
+        }, profile, encoder, externalIds);
     }
 
     public List<HtmlCorpusImporter.Outcome> importManifest(ObjectStore store, String manifestKey,
                                                            PolicyCorpusRepository.Profile profile,
                                                            HtmlCorpusImporter.Encoder encoder) throws Exception {
+        return importManifest(store, manifestKey, profile, encoder, null);
+    }
+
+    public List<HtmlCorpusImporter.Outcome> importManifest(ObjectStore store, String manifestKey,
+                                                           PolicyCorpusRepository.Profile profile,
+                                                           HtmlCorpusImporter.Encoder encoder,
+                                                           java.util.Set<String> externalIds) throws Exception {
         byte[] manifestBytes = store.get(manifestKey);
         var report = new CorpusManifestValidator().validate(store, manifestKey);
         if (!report.valid()) throw new IllegalArgumentException("采集清单未通过验收：" + report.issues());
@@ -76,12 +91,13 @@ public final class CaptureManifestV2Importer {
             byte[] bytes = store.get(path);
             verifyNormalizedHash(bytes, normalized.path("sha256").asText(""));
             return bytes;
-        }, profile, encoder);
+        }, profile, encoder, externalIds);
     }
 
     private List<HtmlCorpusImporter.Outcome> importBytes(String datasetRoot, byte[] manifestBytes, HtmlLoader loader,
                                                          PolicyCorpusRepository.Profile profile,
-                                                         HtmlCorpusImporter.Encoder encoder) throws Exception {
+                                                         HtmlCorpusImporter.Encoder encoder,
+                                                         java.util.Set<String> externalIds) throws Exception {
         List<HtmlCorpusImporter.Outcome> outcomes = new ArrayList<>();
         int lineNumber = 0;
         try (var reader = new BufferedReader(new InputStreamReader(
@@ -94,6 +110,9 @@ public final class CaptureManifestV2Importer {
                 JsonNode entry = CorpusFiles.JSON.readTree(line);
                 if (!SCHEMA_VERSION.equals(entry.path("schema_version").asText(""))) {
                     throw new IllegalArgumentException("第 " + lineNumber + " 行不是 2.0 版清单");
+                }
+                if (externalIds != null && !externalIds.contains(entry.path("external_id").asText(""))) {
+                    continue;
                 }
                 GovernmentWebReaderTool.officialUri(entry.path("url").asText());
                 if (entry.hasNonNull("final_url")) {
