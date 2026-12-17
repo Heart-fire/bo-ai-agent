@@ -674,6 +674,12 @@ public final class PolicyCorpusRepository {
 
     /** 按“第X条”边界补齐条款；includeBoundaries 为 true 时再补每份命中版本的版头前 2 片段与版记末 2 片段。 */
     public List<Document> expandSections(Profile profile, List<Document> ranked, int maximum, boolean includeBoundaries) throws SQLException {
+        return expandSections(profile, ranked, maximum, includeBoundaries, false);
+    }
+
+    /** includeNeighborClauses 为 true 时额外补命中条款相邻的上一条/下一条，避免资金标准等相邻条款漏召回。 */
+    public List<Document> expandSections(Profile profile, List<Document> ranked, int maximum, boolean includeBoundaries,
+                                         boolean includeNeighborClauses) throws SQLException {
         var expanded = new LinkedHashMap<String, Document>();
         ranked.forEach(document -> expanded.put(document.getId(), document));
         try (var connection = connections.open()) {
@@ -718,17 +724,27 @@ public final class PolicyCorpusRepository {
                     WHERE i.profile_id=?
                       AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
                            OR att.id IS NOT NULL)
-                      AND c.ordinal>=COALESCE(
-                        (SELECT max(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
-                         AND h.ordinal<=seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal)
-                      AND c.ordinal<COALESCE(
-                        (SELECT min(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
-                         AND h.ordinal>seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal+1)
+                      AND (
+                        (c.ordinal>=COALESCE(
+                          (SELECT max(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
+                           AND h.ordinal<=seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal)
+                         AND c.ordinal<COALESCE(
+                          (SELECT min(h.ordinal) FROM policy_corpus.t_policy_chunk h WHERE h.version_id=seed.version_id
+                           AND h.ordinal>seed.ordinal AND h.text ~ '^第[一二三四五六七八九十百0-9]+条'),seed.ordinal+1))
+                        OR (
+                          (SELECT count(*) FROM policy_corpus.t_policy_chunk sc WHERE sc.version_id=seed.version_id) <= 10
+                          AND NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_chunk sn WHERE sn.version_id=seed.version_id
+                                          AND sn.text ~ '^第[一二三四五六七八九十百0-9]+条')
+                        )
+                        OR (? AND (c.ordinal=seed.ordinal-1 OR c.ordinal=seed.ordinal+1)
+                            AND c.text ~ '^第[一二三四五六七八九十百0-9]+条')
+                      )
                     ORDER BY c.ordinal LIMIT 12
                     """)) {
                 for (Document document : ranked) {
                     if (expanded.size() >= maximum) break;
                     statement.setObject(1, UUID.fromString(document.getId())); statement.setString(2, profile.id());
+                    statement.setBoolean(3, includeNeighborClauses);
                     try (var result = statement.executeQuery()) {
                         while (result.next() && expanded.size() < maximum) {
                             Document sibling = evidenceDocument(result, profile);

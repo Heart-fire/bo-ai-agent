@@ -125,8 +125,10 @@ async function runCase(c, cookie) {
   const sourceIds = new Set((Array.isArray(sources) ? sources : []).map((s) => s.id))
   const invalidCitations = citationIds.filter((id) => !sourceIds.has(id))
   const keywordGroups = c.expectedKeywordGroups || (c.expectedKeywords || []).map((k) => [k])
+  // 去掉 Markdown 强调/行内代码标记，避免 **本区**户籍 这类排版导致关键词漏判
+  const keywordText = text.replace(/\*\*|__|`/g, '')
   const groupResults = keywordGroups.map((group) => {
-    const hitBy = group.find((k) => text.includes(k)) || null
+    const hitBy = group.find((k) => keywordText.includes(k)) || null
     return { anyOf: group, hit: hitBy !== null, hitBy }
   })
   const hits = groupResults.filter((g) => g.hit).map((g) => g.hitBy)

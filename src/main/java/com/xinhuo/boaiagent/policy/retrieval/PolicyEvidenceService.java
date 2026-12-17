@@ -43,12 +43,13 @@ public class PolicyEvidenceService {
             for (Evidence item : evidence) {
                 result.append('[').append(item.id()).append("] ").append(item.title()).append(" | ")
                         .append("来源：").append(item.sourceUrl() == null ? "本地文件，官方链接未知" : item.sourceUrl())
-                        .append(" | 网页标注发布日期：").append(isBlank(item.publishedAt()) ? "未知" : item.publishedAt());
+                        .append(" | 网页标注发布日期（可能晚于成文/印发日期）：").append(isBlank(item.publishedAt()) ? "未知" : item.publishedAt());
                 var labels = new ArrayList<String>();
                 appendField(labels, "时效标注（截至 " + asOf + "）", effectivenessText(item));
                 appendField(labels, "文号", item.documentNo());
                 appendField(labels, "发文机关", item.issuingOrgans());
                 appendField(labels, "地区", item.region());
+                appendField(labels, "成文/印发日期", item.writtenDate());
                 appendField(labels, "实施日期", item.implementationDate());
                 appendField(labels, "废止日期", item.abolitionDate());
                 if (!labels.isEmpty()) result.append(" | 资料标注：").append(String.join("；", labels));
@@ -88,7 +89,7 @@ public class PolicyEvidenceService {
     }
 
     public Bundle retrieve(String originalQuestion, LocalDate asOf) {
-        return retrieve(originalQuestion, store instanceof PolicyHybridRetriever ? Math.max(topK, 12) : topK, asOf);
+        return retrieve(originalQuestion, store instanceof PolicyHybridRetriever ? Math.max(topK, 16) : topK, asOf);
     }
 
     public Bundle retrieveForPreparation(String originalQuestion) {
@@ -128,6 +129,7 @@ public class PolicyEvidenceService {
         }
         List<Evidence> result = new ArrayList<>();
         int remaining = 18_000;
+        Map<String, AbolitionLink> abolitionLinks = abolitionLinks(documents);
         if (documents != null) for (Document document : documents) {
             String text = document.getText();
             if (text == null || text.isBlank() || remaining <= 0 || result.size() >= (store instanceof PolicyHybridRetriever ? 60 : limit)) continue;
@@ -137,8 +139,21 @@ public class PolicyEvidenceService {
             String published = value(metadata, "published_at", "");
             String validity = value(metadata, "validity_status", "UNKNOWN");
             PolicyEffectiveness effectiveness = effectiveness(metadata, asOf);
-            result.add(new Evidence("E" + (result.size() + 1), value(metadata, "document_id", document.getId()),
-                    value(metadata, "title", value(metadata, "filename", "未命名资料")),
+            String effectiveStatus = effectiveness.status().name();
+            String effectiveBasis = effectiveness.basis();
+            String documentId = value(metadata, "document_id", document.getId());
+            String title = value(metadata, "title", value(metadata, "filename", "未命名资料"));
+            for (AbolitionLink link : abolitionLinks.values()) {
+                if (link.noticeDocumentId().equals(documentId)) continue;
+                if (link.effectiveDate() == null || link.effectiveDate().isAfter(asOf)) continue;
+                if (title.contains(link.target())) {
+                    effectiveStatus = PolicyEffectiveness.Status.ABOLISHED.name();
+                    effectiveBasis = "依据检索到的废止通知：" + link.noticeTitle();
+                    break;
+                }
+            }
+            result.add(new Evidence("E" + (result.size() + 1), documentId,
+                    title,
                     httpUrl(metadata.get("source_url")),
                     value(metadata, "location", metadata.containsKey("page_no") ? "第" + metadata.get("page_no") + "页" : "定位信息待补"), text,
                     document.getId(), value(metadata, "version_id", null), value(metadata, "capture_id", null),
@@ -148,9 +163,59 @@ public class PolicyEvidenceService {
                     value(metadata, "written_date", ""), value(metadata, "publish_date", ""),
                     value(metadata, "implementation_date", ""), value(metadata, "abolition_date", ""),
                     validity, value(metadata, "validity_raw", ""),
-                    effectiveness.status().name(), effectiveness.basis()));
+                    effectiveStatus, effectiveBasis));
         }
         return new Bundle(query, asOf, List.copyOf(result));
+    }
+
+    private record AbolitionLink(String target, String noticeTitle, String noticeDocumentId, LocalDate effectiveDate) { }
+
+    private static final Pattern ABOLISH_NOTICE_TITLE = Pattern.compile(".*(废止|失效).*");
+    private static final Pattern ABOLISH_TARGET = Pattern.compile("(?:决定废止|予以废止|现废止|废止)\\s*《([^》]{2,80})》");
+    private static final Pattern NOTICE_EFFECTIVE_FROM_PUBLISH = Pattern.compile(
+            "自(?:本通知|本办法|本规定)?发布之日起(?:施行|实施|执行|生效)");
+    private static final Pattern NOTICE_EFFECTIVE_FROM_ISSUE = Pattern.compile(
+            "自(?:本通知|本办法|本规定)?印发之日起(?:施行|实施|执行|生效)");
+
+    /** 在同一轮证据内把“关于废止《X》的通知”与 X 本人的片段关联起来，临时把 X 标为已废止。 */
+    private static Map<String, AbolitionLink> abolitionLinks(List<Document> documents) {
+        if (documents == null || documents.isEmpty()) return Map.of();
+        Map<String, StringBuilder> texts = new java.util.LinkedHashMap<>();
+        Map<String, Document> first = new java.util.HashMap<>();
+        for (Document document : documents) {
+            if (document == null || document.getMetadata() == null) continue;
+            String title = value(document.getMetadata(), "title", "");
+            if (title.contains("附件：")) continue;
+            String documentId = value(document.getMetadata(), "document_id", document.getId());
+            first.putIfAbsent(documentId, document);
+            texts.computeIfAbsent(documentId, key -> new StringBuilder())
+                    .append(' ').append(document.getText() == null ? "" : document.getText());
+        }
+        Map<String, AbolitionLink> links = new java.util.HashMap<>();
+        for (var entry : texts.entrySet()) {
+            Document source = first.get(entry.getKey());
+            if (source == null) continue;
+            String title = value(source.getMetadata(), "title", "");
+            if (!ABOLISH_NOTICE_TITLE.matcher(title).matches()) continue;
+            String text = entry.getValue().toString();
+            LocalDate effectiveDate = parseDate(value(source.getMetadata(), "implementation_date", ""));
+            if (effectiveDate == null) {
+                LocalDate written = parseDate(value(source.getMetadata(), "written_date", ""));
+                LocalDate published = parseDate(value(source.getMetadata(), "published_at", ""));
+                if (NOTICE_EFFECTIVE_FROM_ISSUE.matcher(text).find()) {
+                    effectiveDate = written != null ? written : published;
+                } else if (NOTICE_EFFECTIVE_FROM_PUBLISH.matcher(text).find()) {
+                    effectiveDate = written != null ? written : published;
+                }
+            }
+            var matcher = ABOLISH_TARGET.matcher(text);
+            while (matcher.find()) {
+                String target = matcher.group(1).strip();
+                if (!target.isBlank()) links.putIfAbsent(target,
+                        new AbolitionLink(target, title, entry.getKey(), effectiveDate));
+            }
+        }
+        return links;
     }
 
     private static String dedupKey(String text) {

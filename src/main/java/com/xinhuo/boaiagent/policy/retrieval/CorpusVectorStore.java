@@ -31,10 +31,17 @@ public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriev
     @Override public List<Document> hybridSearch(String originalQuestion, SearchRequest request) {
         List<Document> semantic = similaritySearch(request);
         try {
+            // 查询改写可能波动：同时保留原始问题的语义召回，避免改写差异导致关键条款时有时无。
+            List<Document> originalSemantic = List.of();
+            if (originalQuestion != null && !originalQuestion.isBlank()
+                    && (request.getQuery() == null || !request.getQuery().strip().equals(originalQuestion.strip()))) {
+                originalSemantic = repository.search(profile, encoder.apply(originalQuestion),
+                        request.getTopK(), request.getSimilarityThreshold());
+            }
             List<Document> keyword = repository.searchKeywords(profile, keywords(originalQuestion), Math.max(request.getTopK(), 20));
             var merged = new java.util.LinkedHashMap<String, Document>();
             var scores = new java.util.HashMap<String, Double>();
-            for (List<Document> channel : List.of(semantic, keyword)) {
+            for (List<Document> channel : List.of(semantic, originalSemantic, keyword)) {
                 for (int rank = 0; rank < channel.size(); rank++) {
                     Document document = channel.get(rank);
                     merged.putIfAbsent(document.getId(), document);
@@ -46,17 +53,26 @@ public final class CorpusVectorStore implements VectorStore, PolicyHybridRetriev
                             .thenComparing(Document::getId))
                     .limit(request.getTopK()).toList();
             // 条件、材料等条款可能跨段，保留各段原始片段编号；文号/印发等文件级信息在版头版记，补充命中版本的边界片段。
-            return repository.expandSections(profile, ranked, 60, asksDocumentBoundary(originalQuestion));
+            // 资金/补贴/条件等问题补充命中条款的相邻条款，避免相邻的金额标准段落漏召回。
+            return repository.expandSections(profile, ranked, 60,
+                    asksDocumentBoundary(originalQuestion), asksNeighborClauses(originalQuestion));
         } catch (SQLException e) {
             throw new IllegalStateException("政策混合检索失败", e);
         }
     }
 
     private static final java.util.regex.Pattern DOCUMENT_BOUNDARY_INTENT =
-            java.util.regex.Pattern.compile("(?s).*(发文字号|文号|文件号|印发|版记|落款|发文机关).*");
+            java.util.regex.Pattern.compile("(?s).*(发文字号|文号|文件号|印发|版记|落款|发文机关|施行|实施|生效|废止|失效|有效期|时效|还有效).*");
 
     private static boolean asksDocumentBoundary(String question) {
         return question != null && DOCUMENT_BOUNDARY_INTENT.matcher(question).matches();
+    }
+
+    private static final java.util.regex.Pattern NEIGHBOR_CLAUSE_INTENT = java.util.regex.Pattern.compile(
+            "(?s).*(资助|补贴|奖励|金额|标准|经费|每月|一次性|期限|材料|条件|待遇|扶持|费用|多少钱|多少).*");
+
+    private static boolean asksNeighborClauses(String question) {
+        return question != null && NEIGHBOR_CLAUSE_INTENT.matcher(question).matches();
     }
 
     private static String[] keywords(String question) {

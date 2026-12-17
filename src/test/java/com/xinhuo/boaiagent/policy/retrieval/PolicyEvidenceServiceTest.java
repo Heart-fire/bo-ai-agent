@@ -96,4 +96,31 @@ class PolicyEvidenceServiceTest {
         assertEquals("HTML正文", bundle.evidence().getFirst().title());
         assertEquals("其他条款", bundle.evidence().get(1).title());
     }
+
+    @Test void abolitionNoticeMarksAbolishedDocumentInSameEvidenceAndContextShowsWrittenDate() {
+        Map<String, Object> noticeMeta = new java.util.HashMap<>();
+        noticeMeta.put("document_id", "notice-1");
+        noticeMeta.put("title", "北京市大兴区新兴产业促进服务中心关于废止《旧办法》的通知");
+        noticeMeta.put("validity_status", "VALID");
+        noticeMeta.put("written_date", "2026-12-07");
+        Document notice = Document.builder().id("chunk-notice").text("现决定废止《旧办法》。本通知自发布之日起施行。")
+                .metadata(noticeMeta).build();
+        Map<String, Object> oldMeta = new java.util.HashMap<>();
+        oldMeta.put("document_id", "old-1");
+        oldMeta.put("title", "北京市大兴区新兴产业促进服务中心关于废止《旧办法》的通知 附件：旧办法");
+        oldMeta.put("validity_status", "VALID");
+        Document old = Document.builder().id("chunk-old").text("旧办法规定奖励十万元。").metadata(oldMeta).build();
+
+        var bundle = serviceReturning(List.of(notice, old)).retrieve("旧办法还有效吗？", DAY);
+
+        var oldEvidence = bundle.evidence().stream().filter(item -> item.text().contains("旧办法规定")).findFirst().orElseThrow();
+        assertEquals("ABOLISHED", oldEvidence.effectiveStatus());
+        assertTrue(oldEvidence.effectiveBasis().contains("废止通知"));
+        assertEquals("UNKNOWN", bundle.evidence().getFirst().effectiveStatus(), "废止通知本身不应被标成已废止");
+        assertTrue(bundle.context().contains("成文/印发日期 2026-12-07"));
+
+        var before = serviceReturning(List.of(notice, old)).retrieve("旧办法还有效吗？", LocalDate.of(2026, 12, 6));
+        var oldBefore = before.evidence().stream().filter(item -> item.text().contains("旧办法规定")).findFirst().orElseThrow();
+        assertNotEquals("ABOLISHED", oldBefore.effectiveStatus(), "基准日早于废止通知生效日时不得标为已废止");
+    }
 }

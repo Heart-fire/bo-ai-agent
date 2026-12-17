@@ -122,4 +122,41 @@ class BeijingPolicyParserTest {
                 """;
         assertEquals("INVALID", parser.parseDetail(invalid, "https://www.beijing.gov.cn/b.html", "标题").validityStatus());
     }
+
+    @Test
+    void derivesDistrictRegionAndEffectiveDateFromIssueClause() {
+        String tongzhou = """
+                <ul class="doc-info clearfix">
+                  <li>[发文机构]<span>北京市通州区人力资源和社会保障局</span></li>
+                  <li>[成文日期]<span>2026年11月12日</span></li>
+                  <li>[发布日期]<span>2026-12-02</span></li>
+                </ul>
+                <div class="mainTextBox"><h1>通州区办法</h1><p>第三十二条 本办法自印发之日起施行。</p></div>
+                """;
+        var detail = parser.parseDetail(tongzhou,
+                "https://www.beijing.gov.cn/zhengce/zhengcefagui/202612/t20261202_4962451.html",
+                "北京市通州区人力资源和社会保障局关于印发《通州区办法》的通知");
+        assertEquals("通州区", detail.region());
+        assertEquals(LocalDate.of(2026, 11, 12), detail.implementationDate());
+
+        String daxing = """
+                <ul class="doc-info clearfix">
+                  <li>[发文机构]<span>北京市大兴区新兴产业促进服务中心</span></li>
+                  <li>[成文日期]<span>2026年12月7日</span></li>
+                  <li>[发布日期]<span>2026-12-07</span></li>
+                </ul>
+                <div class="mainTextBox"><p>现决定废止《大兴区核心团队奖励和服务办法》。本通知自发布之日起施行。</p></div>
+                """;
+        var abolish = parser.parseDetail(daxing, "https://www.beijing.gov.cn/a.html", "关于废止《大兴区核心团队奖励和服务办法》的通知");
+        assertEquals("大兴区", abolish.region());
+        assertEquals(LocalDate.of(2026, 12, 7), abolish.implementationDate());
+
+        String organOnly = """
+                <ul class="doc-info clearfix"><li>[发文机构]<span>北京市顺义区城市管理委员会</span></li></ul>
+                <div class="mainTextBox"><p>规划内容说明正文，内容长度足够用于解析测试。</p></div>
+                """;
+        var shunyi = parser.parseDetail(organOnly, "https://www.beijing.gov.cn/b.html", "部分街区户外广告设施设置规划");
+        assertEquals("顺义区", shunyi.region());
+        assertNull(shunyi.implementationDate(), "没有施行日期条款时不得把发布日期当实施日期");
+    }
 }

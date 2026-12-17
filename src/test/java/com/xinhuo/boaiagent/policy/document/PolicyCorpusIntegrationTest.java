@@ -435,4 +435,16 @@ class PolicyCorpusIntegrationTest {
         assertTrue(sourcesJson.contains("validityStatus=VALID"));
         verify(model).stream(any(org.springframework.ai.chat.prompt.Prompt.class));
     }
+
+    @Test void neighborClauseExpansionAppliesOnlyToFundingOrConditionQuestions() throws Exception {
+        String body = "第一条 合成资助条款甲。</p><p>第二条 相邻内容乙。</p><p>第三条 无关内容丙。";
+        index(manifest("neighbor", "2026-12-14T10:00:00+08:00", body));
+        var store = new CorpusVectorStore(repository, PROFILE, text -> new float[]{0, 1, 0});
+        var withIntent = store.hybridSearch("第一条 合成资助条款",
+                SearchRequest.builder().query("第一条 合成资助条款").topK(3).similarityThreshold(0.6).build());
+        assertTrue(withIntent.stream().anyMatch(document -> document.getText().contains("相邻内容乙")));
+        var withoutIntent = store.hybridSearch("第一条 合成条款",
+                SearchRequest.builder().query("第一条 合成条款").topK(3).similarityThreshold(0.6).build());
+        assertFalse(withoutIntent.stream().anyMatch(document -> document.getText().contains("相邻内容乙")));
+    }
 }
