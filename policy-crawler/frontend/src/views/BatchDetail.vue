@@ -187,19 +187,6 @@
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-head">
-          <div class="panel-title">原始 JSON</div>
-          <el-button size="small" @click="copyRaw">复制 JSON</el-button>
-        </div>
-        <div class="panel-body">
-          <el-collapse>
-            <el-collapse-item title="展开 / 收起报告数据" name="raw">
-              <pre class="json-view tall">{{ pretty(sanitizedDetail) }}</pre>
-            </el-collapse-item>
-          </el-collapse>
-        </div>
-      </div>
     </template>
 
     <div v-else-if="loading" class="panel panel-body table-empty">正在加载批次详情…</div>
@@ -225,12 +212,9 @@ import {
   canResumeStatus,
   changeLabel,
   changeTagType,
-  copyText,
   formatTime,
   isActiveStatus,
-  pretty,
   runStageText,
-  sanitizeForDisplay,
   stageLabel,
   statusLabel,
   statusTagType,
@@ -286,7 +270,6 @@ const canTriggerVector = computed(() => {
   return (d.status === 'SUCCESS' || d.status === 'PARTIAL') && d.vectorStatus !== 'TRIGGERING'
 })
 const needPolling = computed(() => isActive.value || detail.value?.vectorStatus === 'TRIGGERING')
-const sanitizedDetail = computed(() => (detail.value ? sanitizeForDisplay(detail.value) : null))
 
 const interruptedText = computed(() => {
   const d = detail.value
@@ -435,11 +418,6 @@ async function openGuide(row) {
   } finally {
     drawerLoading.value = false
   }
-}
-
-async function copyRaw() {
-  const ok = await copyText(pretty(sanitizedDetail.value))
-  ElMessage[ok ? 'success' : 'error'](ok ? '已复制到剪贴板' : '复制失败')
 }
 
 onMounted(() => {

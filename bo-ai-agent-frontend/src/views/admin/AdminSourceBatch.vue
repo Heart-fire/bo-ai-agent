@@ -51,8 +51,10 @@
           <div>
             <dt>向量状态</dt>
             <dd>
-              <span class="ad-status" :data-tone="vectorInfo(batch.vectorStatus).tone">{{ vectorInfo(batch.vectorStatus).label }}</span>
-              <span v-if="batch.vectorTriggeredAt" class="ad-cell-time"> {{ formatAdminTime(batch.vectorTriggeredAt) }}</span>
+              <div class="ad-vector-cell">
+                <span class="ad-status" :data-tone="vectorInfo(batch.vectorStatus).tone">{{ vectorInfo(batch.vectorStatus).label }}</span>
+                <span v-if="batch.vectorTriggeredAt" class="ad-vector-time">{{ formatAdminTime(batch.vectorTriggeredAt) }}</span>
+              </div>
             </dd>
           </div>
         </dl>
@@ -172,16 +174,6 @@
         </div>
       </section>
 
-      <section class="ad-list-panel" aria-labelledby="raw-heading">
-        <div class="ad-list-head">
-          <div><h2 id="raw-heading">原始 JSON</h2><p>已脱敏，不含抓取地址与 root 信息。</p></div>
-          <button type="button" class="ad-btn" @click="copyRaw">{{ copied ? '已复制' : '复制 JSON' }}</button>
-        </div>
-        <details class="ad-json-details">
-          <summary>展开 / 收起报告数据</summary>
-          <pre class="ad-json-view">{{ pretty(sanitizedDetail) }}</pre>
-        </details>
-      </section>
     </template>
 
     <CollectorJsonDrawer
@@ -215,11 +207,8 @@ import {
   STAGE_STEPS,
   canResumeStatus,
   changeInfo,
-  copyText,
   isActiveStatus,
-  pretty,
   runStageText,
-  sanitizeForDisplay,
   stageLabel,
   statusInfo,
   stepClass,
@@ -253,11 +242,9 @@ const drawerError = ref('')
 const guideData = ref(null)
 const drawerSubtitle = ref('')
 
-const copied = ref(false)
 const notice = ref('')
 const noticeTone = ref('ad-success')
 let noticeTimer = null
-let copiedTimer = null
 let pollTimer = null
 
 const stats = computed(() => batch.value?.stats || {})
@@ -277,7 +264,6 @@ const canTriggerVector = computed(() => {
   return (b.status === 'SUCCESS' || b.status === 'PARTIAL') && b.vectorStatus !== 'TRIGGERING'
 })
 const needPolling = computed(() => isActive.value || batch.value?.vectorStatus === 'TRIGGERING')
-const sanitizedDetail = computed(() => (batch.value ? sanitizeForDisplay(batch.value) : null))
 
 const interruptedText = computed(() => {
   const b = batch.value
@@ -423,17 +409,6 @@ async function openGuide(row) {
   }
 }
 
-async function copyRaw() {
-  const ok = await copyText(pretty(sanitizedDetail.value))
-  if (ok) {
-    copied.value = true
-    if (copiedTimer) clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => { copied.value = false }, 2000)
-  } else {
-    flash('复制失败，请展开后手动复制', 'error')
-  }
-}
-
 function resetState() {
   batch.value = null
   guides.value = []
@@ -458,6 +433,5 @@ watch([siteCode, batchId], () => {
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer)
   if (noticeTimer) clearTimeout(noticeTimer)
-  if (copiedTimer) clearTimeout(copiedTimer)
 })
 </script>
