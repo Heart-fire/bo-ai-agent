@@ -28,7 +28,7 @@ public class PolicyVectorTriggerController {
         this.internalToken = internalToken;
     }
 
-    public record TriggerRequest(String location, String manifestKey) { }
+    public record TriggerRequest(String location, String manifestKey, String changesKey) { }
 
     @PostMapping("/vector-trigger")
     public ResponseEntity<Map<String, Object>> trigger(
@@ -44,10 +44,15 @@ public class PolicyVectorTriggerController {
                     .body(Map.of("status", "FAILED", "message", "内部 Token 校验失败"));
         }
         try {
-            return ResponseEntity.ok(service.trigger(request.location(), request.manifestKey()));
+            return ResponseEntity.ok(service.trigger(request.location(), request.manifestKey(), request.changesKey()));
         } catch (ResponseStatusException e) {
             return ResponseEntity.status(e.getStatusCode())
                     .body(Map.of("status", "FAILED", "message", e.getReason() == null ? "向量入库失败" : e.getReason()));
+        } catch (IllegalArgumentException e) {
+            String message = e.getMessage() == null ? "更新清单或采集数据无效" : e.getMessage();
+            if (message.length() > 300) message = message.substring(0, 300);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("status", "FAILED", "message", message));
         } catch (Exception e) {
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             if (message.length() > 300) message = message.substring(0, 300);

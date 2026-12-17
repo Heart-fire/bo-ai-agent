@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,8 +35,8 @@ public class PolicyVectorTriggerService {
         this.corpusLocation = corpusLocation;
     }
 
-    /** 串行执行导入，避免同一时间多批次同时写资料库。 */
-    public synchronized Map<String, Object> trigger(String location, String manifestKey) throws Exception {
+    /** 串行执行更新与发布核验，避免同一时间多批次同时写资料库。 */
+    public synchronized Map<String, Object> trigger(String location, String manifestKey, String changesKey) throws Exception {
         PolicyCorpusRepository repository = repositories.getIfAvailable();
         PolicyCorpusRepository.Profile profile = profiles.getIfAvailable();
         EmbeddingModel model = embeddingModels.getIfAvailable();
@@ -51,6 +50,11 @@ public class PolicyVectorTriggerService {
         if (manifestKey == null || manifestKey.isBlank() || manifestKey.contains("..")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "manifestKey 无效");
         }
+        String manifest = manifestKey.strip();
+        String changes = changesKey == null || changesKey.isBlank() ? deriveChangesKey(manifest) : changesKey.strip();
+        if (changes.contains("..")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "changesKey 无效");
+        }
         var store = ObjectStores.fromLocation(loc);
         HtmlCorpusImporter.Encoder encoder = texts -> {
             List<float[]> vectors = new ArrayList<>();
@@ -59,11 +63,13 @@ public class PolicyVectorTriggerService {
             }
             return vectors;
         };
-        List<HtmlCorpusImporter.Outcome> outcomes =
-                new CaptureManifestV2Importer(repository).importManifest(store, manifestKey.strip(), profile, encoder);
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("status", "SUCCESS");
-        result.put("imported", outcomes.size());
-        return result;
+        return new PolicyUpdateService(repository).apply(store, changes, manifest,
+                new PolicyUpdateService.Publisher(profile, encoder));
+    }
+
+    /** 与清单同目录的 changes.json 为默认更新清单。 */
+    static String deriveChangesKey(String manifestKey) {
+        int slash = manifestKey.lastIndexOf('/');
+        return slash < 0 ? "changes.json" : manifestKey.substring(0, slash + 1) + "changes.json";
     }
 }

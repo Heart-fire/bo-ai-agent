@@ -1,4 +1,4 @@
-import { batchStatus } from './admin-format'
+import { batchStatus } from './admin-format.js'
 
 export const STAGE_STEPS = [
   { code: 'INDEX', label: '索引列表' },
@@ -71,6 +71,27 @@ export function changeInfo(v) {
 const VALIDITY_LABELS = { VALID: '有效', INVALID: '失效', REVISED: '已修订', ABOLISHED: '已废止', UNKNOWN: '未知' }
 export function validityLabel(v) {
   return VALIDITY_LABELS[v] || v || '—'
+}
+
+const VECTOR_REASON_LABELS = {
+  PUBLISHED: '已发布',
+  DOCUMENT_NOT_FOUND: '文档未找到',
+  NOT_INDEXED: '未索引',
+  METADATA_MISMATCH: '元数据不一致'
+}
+export function vectorReasonLabel(reason) {
+  return VECTOR_REASON_LABELS[reason] || reason || '—'
+}
+export function vectorReasonTone(reason) {
+  return reason === 'PUBLISHED' ? 'green' : 'red'
+}
+/** 向量发布核验摘要：目标、已发布与失败分类。 */
+export function vectorResultSummary(result) {
+  if (!result) return ''
+  if (result.skipped) return result.message || '本批无新增或变更条目，无需导入'
+  const s = result.publicationSummary || {}
+  const head = result.verified ? '发布核验通过' : '发布核验未通过'
+  return `${head}：目标 ${s.targets ?? 0} 条，已发布 ${s.published ?? 0} 条，未索引 ${s.notIndexed ?? 0} 条，元数据不一致 ${s.metadataMismatch ?? 0} 条`
 }
 
 /** 阶段步骤条状态：done / active / error / '' */

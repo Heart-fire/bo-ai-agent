@@ -60,6 +60,46 @@
         </dl>
       </section>
 
+      <section v-if="batch.vectorResult" class="ad-list-panel" aria-labelledby="vector-result-heading">
+        <div class="ad-list-head">
+          <div>
+            <h2 id="vector-result-heading">向量发布核验</h2>
+            <p>{{ vectorResultSummary(batch.vectorResult) }}</p>
+          </div>
+        </div>
+        <div v-if="vectorEntries.length" class="ad-table-wrap">
+          <table class="ad-table">
+            <thead>
+              <tr>
+                <th scope="col">目标条目</th>
+                <th scope="col">变更类型</th>
+                <th scope="col">文档</th>
+                <th scope="col">已索引</th>
+                <th scope="col">元数据一致</th>
+                <th scope="col">结果</th>
+                <th scope="col">废止日期</th>
+                <th scope="col">有效性</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(p, i) in vectorEntries" :key="p.externalId || i">
+                <td>
+                  <div class="ad-record-title">{{ p.externalId || '—' }}</div>
+                  <div v-if="p.title" class="ad-cell-muted ad-cell-sub">{{ p.title }}</div>
+                </td>
+                <td><span class="ad-status" :data-tone="changeInfo(p.changeType).tone">{{ changeInfo(p.changeType).label }}</span></td>
+                <td>{{ p.found ? '已找到' : '未找到' }}</td>
+                <td>{{ p.indexed ? '是' : '否' }}</td>
+                <td>{{ p.metadataMatches ? '是' : '否' }}</td>
+                <td><span class="ad-status" :data-tone="vectorReasonTone(p.reason)">{{ vectorReasonLabel(p.reason) }}</span></td>
+                <td>{{ p.abolitionDate || '—' }}</td>
+                <td>{{ validityLabel(p.validityStatus) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section v-if="batch.status !== 'SUCCESS' || batch.stage !== 'DONE'" class="ad-list-panel ad-run-card" aria-label="抓取阶段">
         <ol class="ad-steps">
           <li v-for="(step, idx) in STAGE_STEPS" :key="step.code" :class="stepClass(batch.status, batch.stage, idx)">{{ step.label }}</li>
@@ -214,7 +254,10 @@ import {
   stepClass,
   triggerLabel,
   validityLabel,
-  vectorInfo
+  vectorInfo,
+  vectorReasonLabel,
+  vectorReasonTone,
+  vectorResultSummary
 } from './collector-utils'
 
 const route = useRoute()
@@ -264,6 +307,10 @@ const canTriggerVector = computed(() => {
   return (b.status === 'SUCCESS' || b.status === 'PARTIAL') && b.vectorStatus !== 'TRIGGERING'
 })
 const needPolling = computed(() => isActive.value || batch.value?.vectorStatus === 'TRIGGERING')
+const vectorEntries = computed(() => {
+  const list = batch.value?.vectorResult?.publication
+  return Array.isArray(list) ? list : []
+})
 
 const interruptedText = computed(() => {
   const b = batch.value

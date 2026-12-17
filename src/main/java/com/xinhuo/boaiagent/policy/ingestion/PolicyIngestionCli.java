@@ -226,90 +226,26 @@ public final class PolicyIngestionCli {
     /** 消费 changes.json，仅导入 NEW/CHANGED 条目，返回导入结果摘要；同批重跑由入库幂等约束保证不重复建版本。 */
     private static Object applyUpdate(String location, String changesArg, Path reportPath,
                                       PolicyCorpusRepository corpus, ObjectMapper mapper) throws Exception {
-        ObjectStore store = null;
-        Path root = null;
+        ObjectStore store;
         String changesKey;
-        PolicyUpdatePlan plan;
         if (location.startsWith("minio://")) {
             store = ObjectStores.fromLocation(location);
             changesKey = changesArg;
-            plan = PolicyUpdatePlan.parse(store.get(changesKey));
         } else {
-            root = Path.of(location).toAbsolutePath().normalize();
+            Path root = Path.of(location).toAbsolutePath().normalize();
             Path changesPath = Path.of(changesArg);
             if (!changesPath.isAbsolute()) changesPath = root.resolve(changesPath);
             changesPath = changesPath.normalize();
             if (!changesPath.startsWith(root)) throw new IllegalArgumentException("changes.json 路径越界");
             changesKey = root.relativize(changesPath).toString().replace('\\', '/');
-            plan = PolicyUpdatePlan.parse(Files.readAllBytes(changesPath));
-        }
-        Set<String> targets = plan.targetExternalIds();
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("changesKey", changesKey);
-        result.put("sourceId", plan.sourceId());
-        result.put("batchId", plan.batchId());
-        result.put("manifestKey", plan.manifestKey());
-        result.put("newCount", plan.newCount());
-        result.put("changedCount", plan.changedCount());
-        result.put("unchangedCount", plan.unchangedCount());
-        result.put("targetExternalIds", targets);
-        List<Map<String, Object>> itemViews = new ArrayList<>();
-        for (var item : plan.items()) {
-            if (!"NEW".equals(item.changeType()) && !"CHANGED".equals(item.changeType())) continue;
-            Map<String, Object> view = new LinkedHashMap<>();
-            view.put("external_id", item.externalId());
-            view.put("url", item.url());
-            view.put("title", item.title());
-            view.put("document_no", item.documentNo());
-            view.put("change_type", item.changeType());
-            view.put("content_md5", item.contentMd5());
-            view.put("changed_fields", item.changedFields());
-            itemViews.add(view);
-        }
-        result.put("items", itemViews);
-        if (targets.isEmpty()) {
-            result.put("skipped", true);
-            result.put("message", "本批无 NEW/CHANGED 条目，跳过导入");
-            result.put("publication", List.of());
-            result.put("publicationSummary", Map.of("targets", 0, "published", 0,
-                    "notIndexed", 0, "metadataMismatch", 0, "verified", true));
-            writeUpdateReport(reportPath, result, mapper);
-            return result;
+            store = new com.xinhuo.boaiagent.policy.document.LocalObjectStore(root);
         }
         var publisher = publisherFromEnv();
-        var importer = new CaptureManifestV2Importer(corpus);
-        List<HtmlCorpusImporter.Outcome> outcomes = store != null
-                ? importer.importManifest(store, plan.manifestKey(), publisher.profile(), publisher.encoder(), targets)
-                : importer.importManifest(root, Path.of(plan.manifestKey()), publisher.profile(), publisher.encoder(), targets);
-        Map<String, Integer> states = new LinkedHashMap<>();
-        int imported = 0;
-        for (var outcome : outcomes) {
-            states.merge(outcome.state(), 1, Integer::sum);
-            if ("INDEXED".equals(outcome.state()) || "PARSED".equals(outcome.state())) imported++;
+        if (publisher.profile() == null || publisher.encoder() == null) {
+            throw new IllegalArgumentException("缺少嵌入模型配置，无法执行 apply-update（需配置 DASHSCOPE_API_KEY）");
         }
-        result.put("imported", imported);
-        result.put("failed", outcomes.size() - imported);
-        result.put("states", states);
-        result.put("outcomes", outcomes);
-        List<Map<String, Object>> publication = new ArrayList<>();
-        int published = 0;
-        int metadataMismatch = 0;
-        for (var item : plan.items()) {
-            if (!"NEW".equals(item.changeType()) && !"CHANGED".equals(item.changeType())) continue;
-            Map<String, Object> check = corpus.verifyUpdatePublication(plan.sourceId(), plan.batchId(), item.externalId());
-            publication.add(check);
-            if (Boolean.TRUE.equals(check.get("indexed")) && Boolean.TRUE.equals(check.get("metadataMatches"))) {
-                published++;
-            } else if (Boolean.TRUE.equals(check.get("indexed"))) {
-                metadataMismatch++;
-            }
-        }
-        result.put("publication", publication);
-        result.put("publicationSummary", Map.of(
-                "targets", publication.size(), "published", published,
-                "notIndexed", publication.size() - published - metadataMismatch,
-                "metadataMismatch", metadataMismatch,
-                "verified", publication.size() == published));
+        Map<String, Object> result = new PolicyUpdateService(corpus).apply(store, changesKey, null,
+                new PolicyUpdateService.Publisher(publisher.profile(), publisher.encoder()));
         writeUpdateReport(reportPath, result, mapper);
         return result;
     }

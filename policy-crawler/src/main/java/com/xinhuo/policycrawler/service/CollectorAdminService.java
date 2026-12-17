@@ -118,6 +118,7 @@ public class CollectorAdminService {
         view.put("vectorStatus", run.vectorStatus());
         view.put("vectorError", run.vectorError());
         view.put("vectorTriggeredAt", run.vectorTriggeredAt());
+        view.put("vectorResult", parseJson(run.vectorResult()));
         return view;
     }
 
@@ -324,6 +325,7 @@ public class CollectorAdminService {
         view.put("vectorStatus", run.vectorStatus());
         view.put("vectorError", run.vectorError());
         view.put("vectorTriggeredAt", run.vectorTriggeredAt());
+        view.put("vectorResult", parseJson(run.vectorResult()));
         attachCompare(view, run);
         view.put("stats", statsView(run));
         return view;
@@ -418,6 +420,7 @@ public class CollectorAdminService {
         view.put("vectorStatus", run.vectorStatus());
         view.put("vectorError", run.vectorError());
         view.put("vectorTriggeredAt", run.vectorTriggeredAt());
+        view.put("vectorResult", parseJson(run.vectorResult()));
         view.put("report", parseJson(run.reportJson()));
         return view;
     }

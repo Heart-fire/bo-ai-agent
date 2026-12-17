@@ -13,7 +13,8 @@ public final class CrawlModels {
                       OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime heartbeatAt,
                       String reportJson, String errorCode, String errorMessage, String createdBy,
                       OffsetDateTime createdAt, OffsetDateTime updatedAt,
-                      String vectorStatus, String vectorError, OffsetDateTime vectorTriggeredAt) { }
+                      String vectorStatus, String vectorError, OffsetDateTime vectorTriggeredAt,
+                      String vectorResult) { }
 
     public record ScheduleConfig(Integer id, boolean scheduledEnabled, String scheduleTime, int fullCrawlPages,
                                  boolean vectorAutoTrigger, int maxConcurrentRuns, int requestIntervalMs,
