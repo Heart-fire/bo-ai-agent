@@ -131,10 +131,15 @@ public final class BeijingPolicyParser {
             attachments.addAll(extractAttachments(main, pageUrl));
         }
         String contentHash = CrawlKeys.sha256((title + "\n" + bodyText).getBytes(StandardCharsets.UTF_8));
+        LocalDate writtenTime = parseDate(writtenTimeRaw);
+        LocalDate publishTime = parseDate(publishTimeRaw);
+        LocalDate implementationDate = parseDate(implementationDateRaw);
+        if (implementationDate == null) implementationDate = inferredImplementationDate(bodyText, writtenTime, publishTime);
         return new BeijingPolicyModels.ParsedDetail(title, blankToNull(writtenText), List.copyOf(organs),
-                blankToNull(subject), parseDate(writtenTimeRaw), parseDate(publishTimeRaw),
-                parseDate(implementationDateRaw), parseDate(abolitionDateRaw), blankToNull(validityRaw),
-                validityStatus, source, "北京市", null, bodyHtml, bodyText, contentHash, List.copyOf(attachments));
+                blankToNull(subject), writtenTime, publishTime,
+                implementationDate, parseDate(abolitionDateRaw), blankToNull(validityRaw),
+                validityStatus, source, extractRegion(title, organs), null, bodyHtml, bodyText, contentHash,
+                List.copyOf(attachments));
     }
 
     private List<BeijingPolicyModels.AttachmentCandidate> extractAttachments(Element main, String pageUrl) {
@@ -234,6 +239,42 @@ public final class BeijingPolicyParser {
         Matcher m = ID_IN_URL.matcher(url.replaceAll("[?#].*$", ""));
         if (m.find()) return m.group(1);
         return "";
+    }
+
+    private static final List<String> DISTRICTS = List.of(
+            "东城区", "西城区", "朝阳区", "丰台区", "石景山区", "海淀区", "门头沟区", "房山区",
+            "通州区", "顺义区", "昌平区", "大兴区", "怀柔区", "平谷区", "密云区", "延庆区");
+    private static final Pattern DISTRICT_AT_START = Pattern.compile(
+            "^(?:中共)?(?:北京市)?(" + String.join("|", DISTRICTS) + ").*");
+    private static final Pattern EFFECTIVE_FROM_ISSUE = Pattern.compile(
+            "自(?:本通知|本办法|本规定|本细则|本意见)?印发之日起(?:施行|实施|执行|生效)");
+    private static final Pattern EFFECTIVE_FROM_PUBLISH = Pattern.compile(
+            "自(?:本通知|本办法|本规定|本细则|本意见)?发布之日起(?:施行|实施|执行|生效)");
+
+    /** 发文机关或标题以某区开头时归到区级，否则保留北京市；避免把区级文件统一标成全市适用。 */
+    static String extractRegion(String title, List<String> organs) {
+        if (title != null) {
+            Matcher matcher = DISTRICT_AT_START.matcher(title.strip());
+            if (matcher.matches()) return matcher.group(1);
+        }
+        if (organs != null) {
+            for (String organ : organs) {
+                if (organ == null) continue;
+                Matcher matcher = DISTRICT_AT_START.matcher(organ.strip());
+                if (matcher.matches()) return matcher.group(1);
+            }
+        }
+        return "北京市";
+    }
+
+    /** 页面未标注实施日期时，从正文“自印发/发布之日起施行”条款结合成文/发布日期推定；不改变其他缺日期场景。 */
+    static LocalDate inferredImplementationDate(String bodyText, LocalDate writtenTime, LocalDate publishTime) {
+        if (bodyText == null || bodyText.isBlank()) return null;
+        if (EFFECTIVE_FROM_ISSUE.matcher(bodyText).find() && writtenTime != null) return writtenTime;
+        if (EFFECTIVE_FROM_PUBLISH.matcher(bodyText).find()) {
+            return publishTime != null ? publishTime : writtenTime;
+        }
+        return null;
     }
 
     private static String validityStatus(String raw) {
