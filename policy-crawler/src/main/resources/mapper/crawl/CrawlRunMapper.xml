@@ -5,7 +5,7 @@
         id, site_code, batch_id, trigger_type, stage, status, target_limit, date_from, date_to, stop_requested,
         root_count, index_count, guide_count, success_count, failed_count, skipped_count, attachment_count,
         started_at, finished_at, heartbeat_at, report::text AS report_json, error_code, error_message, created_by,
-        created_at, updated_at
+        created_at, updated_at, vector_status, vector_error, vector_triggered_at
     </sql>
 
     <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Run" resultType="long">
@@ -62,8 +62,7 @@
 
     <update id="finish">
         UPDATE policy_crawl.crawl_run
-        SET stage = CASE WHEN #{status} = 'STOPPED' THEN 'STOPPED'
-                         WHEN #{status} = 'FAILED' THEN 'FAILED' ELSE 'DONE' END,
+        SET stage = CASE WHEN #{status} IN ('SUCCESS','PARTIAL') THEN 'DONE' ELSE stage END,
             status = #{status}, report = CAST(#{reportJson} AS jsonb), error_code = #{errorCode},
             error_message = #{errorMessage}, finished_at = clock_timestamp(), updated_at = clock_timestamp()
         WHERE id = #{id}
@@ -73,8 +72,35 @@
         UPDATE policy_crawl.crawl_run
         SET stop_requested = FALSE, status = 'RUNNING', stage = CASE WHEN stage IN ('DONE','STOPPED','FAILED') THEN 'GUIDE' ELSE stage END,
             finished_at = NULL, error_code = NULL, error_message = NULL, heartbeat_at = clock_timestamp(),
+            vector_status = 'NONE', vector_error = NULL, vector_triggered_at = NULL,
             updated_at = clock_timestamp()
         WHERE id = #{id}
+    </update>
+
+    <update id="updateVectorStatus">
+        UPDATE policy_crawl.crawl_run
+        SET vector_status = #{vectorStatus}, vector_error = #{vectorError},
+            vector_triggered_at = COALESCE(#{vectorTriggeredAt}, vector_triggered_at),
+            updated_at = clock_timestamp()
+        WHERE id = #{id}
+    </update>
+
+    <!-- 服务重启恢复：进程内执行中的抓取任务已丢失，统一收敛为 STOPPED（保留中断阶段，可续抓） -->
+    <update id="markInterruptedRuns">
+        UPDATE policy_crawl.crawl_run
+        SET status = 'STOPPED', error_code = 'SERVICE_RESTART',
+            error_message = '抓取服务重启，任务中断，可点击续抓',
+            finished_at = clock_timestamp(), updated_at = clock_timestamp()
+        WHERE status IN ('PENDING', 'RUNNING')
+    </update>
+
+    <!-- 服务重启恢复：仍处于 TRIGGERING 的向量触发已被中断，标记 FAILED 允许重新触发 -->
+    <update id="markInterruptedVectorTriggers">
+        UPDATE policy_crawl.crawl_run
+        SET vector_status = 'FAILED',
+            vector_error = '抓取服务重启导致向量触发中断，请重新触发',
+            updated_at = clock_timestamp()
+        WHERE vector_status = 'TRIGGERING'
     </update>
 
     <update id="requestStop">

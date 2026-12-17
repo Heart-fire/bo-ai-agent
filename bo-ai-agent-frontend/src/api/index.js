@@ -237,6 +237,28 @@ export const getAdminRuns = () =>
   request.get('/ai/admin/runs').then((r) => r.data)
 export const getAdminPolicyUpdates = () =>
   request.get('/ai/admin/policy-updates').then((r) => r.data)
+export const getAdminSourceOverview = (siteCode, params) =>
+  request.get(`/ai/admin/sources/${encodeURIComponent(siteCode)}/overview`, { params }).then((r) => r.data)
+export const startAdminRun = (payload) =>
+  request.post('/ai/admin/runs', payload).then((r) => r.data)
+export const stopAdminRun = (id) =>
+  request.post(`/ai/admin/runs/${encodeURIComponent(id)}/stop`).then((r) => r.data)
+export const resumeAdminRun = (id) =>
+  request.post(`/ai/admin/runs/${encodeURIComponent(id)}/resume`).then((r) => r.data)
+export const getAdminGuides = (params) =>
+  request.get('/ai/admin/guides', { params }).then((r) => r.data)
+export const getAdminGuide = (id) =>
+  request.get(`/ai/admin/guides/${encodeURIComponent(id)}`).then((r) => r.data)
+export const getAdminErrors = (params) =>
+  request.get('/ai/admin/errors', { params }).then((r) => r.data)
+export const getAdminSchedule = () =>
+  request.get('/ai/admin/schedule').then((r) => r.data)
+export const updateAdminSchedule = (payload) =>
+  request.put('/ai/admin/schedule', payload).then((r) => r.data)
+export const triggerAdminVector = (siteCode, id) =>
+  request
+    .post(`/ai/admin/sources/${encodeURIComponent(siteCode)}/batches/${encodeURIComponent(id)}/vector-trigger`)
+    .then((r) => r.data)
 
 export default {
   chatWithPolicyApp,

@@ -36,6 +36,7 @@ public final class BeijingPolicyAdapter {
     private final HttpTransport transport;
     private final CrawlArtifacts artifacts;
     private final BeijingPolicyParser parser;
+    private final java.util.function.LongSupplier intervalMsSupplier;
 
     public BeijingPolicyAdapter(BeijingConfig config, HttpTransport transport, CrawlArtifacts artifacts) {
         this(config, transport, artifacts, new BeijingPolicyParser());
@@ -43,9 +44,15 @@ public final class BeijingPolicyAdapter {
 
     public BeijingPolicyAdapter(BeijingConfig config, HttpTransport transport, CrawlArtifacts artifacts,
                                 BeijingPolicyParser parser) {
+        this(config, transport, artifacts, parser, config::intervalMinMs);
+    }
+
+    public BeijingPolicyAdapter(BeijingConfig config, HttpTransport transport, CrawlArtifacts artifacts,
+                                BeijingPolicyParser parser, java.util.function.LongSupplier intervalMsSupplier) {
         this.config = config;
         this.transport = transport;
         this.artifacts = artifacts;
+        this.intervalMsSupplier = intervalMsSupplier;
         this.parser = parser;
     }
 
@@ -175,9 +182,10 @@ public final class BeijingPolicyAdapter {
                         null, "下载被中断", null);
             } catch (Exception e) {
                 lastError = e;
-                if (attempt < 3 && config.intervalMinMs() > 0) {
+                long retryIntervalMs = currentIntervalMs();
+                if (attempt < 3 && retryIntervalMs > 0) {
                     try {
-                        Thread.sleep(config.intervalMinMs());
+                        Thread.sleep(retryIntervalMs);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         return new ProcessedAttachment(candidate, "failed", null, null, null, null,
@@ -211,7 +219,12 @@ public final class BeijingPolicyAdapter {
     }
 
     private void throttle() throws InterruptedException {
-        if (config.intervalMinMs() > 0) Thread.sleep(config.intervalMinMs());
+        long intervalMs = currentIntervalMs();
+        if (intervalMs > 0) Thread.sleep(intervalMs);
+    }
+
+    private long currentIntervalMs() {
+        return Math.max(0, intervalMsSupplier == null ? config.intervalMinMs() : intervalMsSupplier.getAsLong());
     }
 
     private String listPageUrl(int page) {

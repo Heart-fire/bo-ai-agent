@@ -20,6 +20,11 @@ mybatis:
     arg-name-based-constructor-auto-mapping: true
 server:
   port: ${POLICY_CRAWL_PORT:8124}
+policy:
+  agent:
+    # 主应用带 /api 上下文路径；内部向量触发接口为 {base-url}/ai/internal/policy-crawler/vector-trigger
+    base-url: ${POLICY_AGENT_BASE_URL:http://127.0.0.1:8123/api}
+    internal-token: ${POLICY_INTERNAL_TOKEN:}
 crawler:
   storage:
     location: ${POLICY_CRAWL_STORAGE:minio://policy-corpus/corpus}

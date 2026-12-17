@@ -130,3 +130,15 @@ API（无登录鉴权，本地管理用，默认仅内网使用）：
 | GET | `/api/collector/guides/{id}` | 抓取内容详情（含 attachments + markdown + changeDetail） |
 | GET | `/api/collector/errors?runId=&stage=&limit=&offset=` | 错误记录 |
 | GET | `/api/collector/objects?key=&download=` | 读取抓取产物（限 raw/、normalized/、capture/ 前缀） |
+| GET | `/api/collector/schedule` | 调度与资源控制配置（定时全量抓取、向量自动触发、并发、请求间隔） |
+| PUT | `/api/collector/schedule` | 保存调度配置，并发与请求间隔立即生效 |
+| POST | `/api/collector/sites/{siteCode}/batches/{id}/vector-trigger` | 手动触发该批次向量入库（调用主应用内部接口，异步） |
+
+### 调度与向量触发配置
+
+- 定时抓取：抓取服务内置 `CrawlScheduler`，每天到达配置时间触发一次全量抓取，`triggerType=SCHEDULE`；抓取页数按每页约 15 条换算目标条数，默认 7 页约 100 条。
+- 向量触发：主应用新增内部接口 `POST /ai/internal/policy-crawler/vector-trigger`（实际路径带 `/api` 上下文，即 `POST /api/ai/internal/policy-crawler/vector-trigger`），请求头 `X-Internal-Token`。
+- 环境变量：
+  - `POLICY_INTERNAL_TOKEN`：主应用与抓取服务共享的内部调用 Token，两边必须一致；未配置时手动触发会记录失败状态。
+  - `POLICY_AGENT_BASE_URL`：抓取服务调用主应用的地址，默认 `http://127.0.0.1:8123/api`。
+- 向量状态存于 `crawl_run.vector_status`：`NONE/TRIGGERING/SUCCESS/FAILED`，失败原因记录在 `vector_error`。

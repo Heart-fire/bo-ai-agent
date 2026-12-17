@@ -8,11 +8,14 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.LongSupplier;
 
 /** 北京站 HTTP 访问：仅允许配置的官方域名，随机限速，正常 TLS 校验（不绕过证书）。 */
 public final class JdkHttpTransport implements HttpTransport {
     private final BeijingConfig config;
     private final HttpClient client;
+    private final LongSupplier intervalMinMs;
+    private final LongSupplier intervalMaxMs;
     private long lastRequestNanos;
 
     public JdkHttpTransport(BeijingConfig config) {
@@ -23,8 +26,21 @@ public final class JdkHttpTransport implements HttpTransport {
     }
 
     public JdkHttpTransport(BeijingConfig config, HttpClient client) {
+        this(config, client, config::intervalMinMs, config::intervalMaxMs);
+    }
+
+    public JdkHttpTransport(BeijingConfig config, HttpClient client, LongSupplier intervalMinMs, LongSupplier intervalMaxMs) {
         this.config = config;
         this.client = client;
+        this.intervalMinMs = intervalMinMs;
+        this.intervalMaxMs = intervalMaxMs;
+    }
+
+    public JdkHttpTransport(BeijingConfig config, LongSupplier intervalMinMs, LongSupplier intervalMaxMs) {
+        this(config, HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(config.timeoutMs()))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build(), intervalMinMs, intervalMaxMs);
     }
 
     @Override
@@ -58,9 +74,9 @@ public final class JdkHttpTransport implements HttpTransport {
     }
 
     private void throttle() throws InterruptedException {
-        long waitMs = config.intervalMinMs() == config.intervalMaxMs()
-                ? config.intervalMinMs()
-                : ThreadLocalRandom.current().nextLong(config.intervalMinMs(), config.intervalMaxMs() + 1);
+        long min = Math.max(0, intervalMinMs.getAsLong());
+        long max = Math.max(min, intervalMaxMs.getAsLong());
+        long waitMs = min == max ? min : ThreadLocalRandom.current().nextLong(min, max + 1);
         long waitNanos = waitMs * 1_000_000L - (System.nanoTime() - lastRequestNanos);
         if (lastRequestNanos != 0 && waitNanos > 0) {
             Thread.sleep(waitNanos / 1_000_000L, (int) (waitNanos % 1_000_000L));

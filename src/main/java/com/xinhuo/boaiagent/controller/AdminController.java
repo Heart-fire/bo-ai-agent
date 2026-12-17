@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -53,6 +56,63 @@ public class AdminController {
     @GetMapping("/sources/{siteCode}/batches/{id}")
     public JsonNode sourceBatch(@PathVariable("siteCode") String siteCode, @PathVariable("id") long id) {
         return collector.batch(siteCode, id);
+    }
+
+    @GetMapping("/sources/{siteCode}/overview")
+    public JsonNode sourceOverview(@PathVariable("siteCode") String siteCode,
+                                   @RequestParam(defaultValue = "20") int policyLimit,
+                                   @RequestParam(defaultValue = "0") int policyOffset) {
+        return collector.overview(siteCode, policyLimit, policyOffset);
+    }
+
+    @PostMapping("/runs")
+    public JsonNode startRun(@RequestBody JsonNode request) {
+        return collector.startRun(request);
+    }
+
+    @PostMapping("/runs/{id}/stop")
+    public JsonNode stopRun(@PathVariable("id") long id) {
+        return collector.stopRun(id);
+    }
+
+    @PostMapping("/runs/{id}/resume")
+    public JsonNode resumeRun(@PathVariable("id") long id) {
+        return collector.resumeRun(id);
+    }
+
+    @GetMapping("/guides")
+    public JsonNode guides(@RequestParam("site") String siteCode,
+                           @RequestParam(required = false) Long runId,
+                           @RequestParam(defaultValue = "20") int limit,
+                           @RequestParam(defaultValue = "0") int offset) {
+        return collector.guides(siteCode, runId, limit, offset);
+    }
+
+    @GetMapping("/guides/{id}")
+    public JsonNode guide(@PathVariable("id") long id) {
+        return collector.guide(id);
+    }
+
+    @GetMapping("/errors")
+    public JsonNode errors(@RequestParam("runId") long runId,
+                           @RequestParam(defaultValue = "50") int limit,
+                           @RequestParam(defaultValue = "0") int offset) {
+        return collector.errors(runId, limit, offset);
+    }
+
+    @GetMapping("/schedule")
+    public JsonNode schedule() {
+        return collector.schedule();
+    }
+
+    @PutMapping("/schedule")
+    public JsonNode updateSchedule(@RequestBody JsonNode request) {
+        return collector.updateSchedule(request);
+    }
+
+    @PostMapping("/sources/{siteCode}/batches/{id}/vector-trigger")
+    public JsonNode triggerVector(@PathVariable("siteCode") String siteCode, @PathVariable("id") long id) {
+        return collector.triggerVector(siteCode, id);
     }
 
     @GetMapping("/documents")

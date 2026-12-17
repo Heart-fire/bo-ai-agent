@@ -26,6 +26,9 @@ spring:
 policy:
   collector:
     base-url: ${POLICY_COLLECTOR_BASE_URL:http://127.0.0.1:8124}
+  crawler:
+    # 抓取服务内部调用向量触发接口的共享 Token（与 policy-crawler 的 POLICY_INTERNAL_TOKEN 保持一致）
+    internal-token: ${POLICY_INTERNAL_TOKEN:}
   storage:
     corpus-location: ${POLICY_CORPUS_STORAGE:minio://policy-corpus/corpus}
     avatar-location: ${POLICY_AVATAR_STORAGE:minio://policy-corpus/avatars}
