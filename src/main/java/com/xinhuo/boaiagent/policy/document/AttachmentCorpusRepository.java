@@ -139,7 +139,10 @@ public final class AttachmentCorpusRepository {
                         VALUES(?,?,?, 'SOURCE_URL') ON CONFLICT DO NOTHING
                         """, documentId, record.sourceId(), identityKey);
                 UUID versionId = writeVersionAndChunks(connection, documentId, record, parsed, profile,
-                        vectors, identityKey);
+                        vectors, identityKey).versionId();
+                UUID metadataId = PolicyCorpusRepository.ensureMetadataSnapshot(connection, record.sourceId(),
+                        documentId, inheritedMetadata(connection, record.parentCaptureId()), record.parentCaptureId(),
+                        record.observedAt());
                 execute(connection, """
                         UPDATE policy_corpus.t_policy_attachment
                         SET status='INDEXED', parser_recipe=?, mime_type=?, document_id=?, version_id=?,
@@ -148,11 +151,12 @@ public final class AttachmentCorpusRepository {
                         """, parsed.recipe(), stringMetadata(parsed.metadata(), "mimeType"), documentId, versionId,
                         metadataJson, record.id(), record.rawSha256());
                 execute(connection, """
-                        INSERT INTO policy_corpus.t_document_index(document_id, profile_id, version_id, capture_id, observed_at)
-                        VALUES(?,?,?,?,?) ON CONFLICT(document_id, profile_id) DO UPDATE SET
-                            version_id=EXCLUDED.version_id, capture_id=EXCLUDED.capture_id, observed_at=EXCLUDED.observed_at
+                        INSERT INTO policy_corpus.t_document_index(document_id, profile_id, version_id, metadata_id, capture_id, observed_at)
+                        VALUES(?,?,?,?,?,?) ON CONFLICT(document_id, profile_id) DO UPDATE SET
+                            version_id=EXCLUDED.version_id, metadata_id=EXCLUDED.metadata_id,
+                            capture_id=EXCLUDED.capture_id, observed_at=EXCLUDED.observed_at
                         WHERE policy_corpus.t_document_index.observed_at <= EXCLUDED.observed_at
-                        """, documentId, profile.id(), versionId, record.parentCaptureId(), record.observedAt());
+                        """, documentId, profile.id(), versionId, metadataId, record.parentCaptureId(), record.observedAt());
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("attachmentId", record.id().toString());
                 result.put("status", "INDEXED");
@@ -194,7 +198,7 @@ public final class AttachmentCorpusRepository {
                         INSERT INTO policy_corpus.t_policy_document(id, source_id, identity_key, identity_basis)
                         VALUES(?,?,?, 'SOURCE_URL') ON CONFLICT DO NOTHING
                         """, documentId, record.sourceId(), identityKey);
-                UUID versionId = writeVersionAndChunks(connection, documentId, record, parsed, null, null, identityKey);
+                UUID versionId = writeVersionAndChunks(connection, documentId, record, parsed, null, null, identityKey).versionId();
                 execute(connection, """
                         UPDATE policy_corpus.t_policy_attachment
                         SET status=CASE WHEN status='INDEXED' THEN 'INDEXED' ELSE 'PARSED' END,
@@ -357,13 +361,17 @@ public final class AttachmentCorpusRepository {
         }
     }
 
-    private UUID writeVersionAndChunks(Connection connection, UUID documentId, AttachmentRecord record,
-                                       ParsedAttachment parsed, PolicyCorpusRepository.Profile profile,
-                                       List<float[]> vectors, String identityKey) throws SQLException, IOException {
+    private record WrittenVersion(UUID versionId, UUID metadataId) { }
+
+    private WrittenVersion writeVersionAndChunks(Connection connection, UUID documentId, AttachmentRecord record,
+                                                 ParsedAttachment parsed, PolicyCorpusRepository.Profile profile,
+                                                 List<float[]> vectors, String identityKey) throws SQLException, IOException {
         UUID versionId = CorpusFiles.id(documentId + "\n" + parsed.recipe() + "\n" + parsed.contentHash());
         var metadata = inheritedMetadata(connection, record.parentCaptureId());
         PolicyCorpusRepository.insertVersion(connection, versionId, documentId, parsed.contentHash(), parsed.recipe(),
                 record.parentCaptureId(), parsed.title(), CorpusFiles.JSON.writeValueAsString(parsed.blocks()), metadata);
+        UUID metadataId = PolicyCorpusRepository.ensureMetadataSnapshot(connection, record.sourceId(), documentId,
+                metadata, record.parentCaptureId(), record.observedAt());
         for (int i = 0; i < parsed.blocks().size(); i++) {
             HtmlPolicyParser.Block block = parsed.blocks().get(i);
             UUID chunkId = CorpusFiles.id(versionId + "\n" + i);
@@ -380,7 +388,7 @@ public final class AttachmentCorpusRepository {
                         PolicyCorpusRepository.vectorLiteral(vectors.get(i), profile.dimensions()));
             }
         }
-        return versionId;
+        return new WrittenVersion(versionId, metadataId);
     }
 
     private static PolicyCorpusRepository.VersionMetadata inheritedMetadata(Connection connection, UUID captureId)

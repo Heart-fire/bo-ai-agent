@@ -270,6 +270,9 @@ public final class PolicyIngestionCli {
         if (targets.isEmpty()) {
             result.put("skipped", true);
             result.put("message", "本批无 NEW/CHANGED 条目，跳过导入");
+            result.put("publication", List.of());
+            result.put("publicationSummary", Map.of("targets", 0, "published", 0,
+                    "notIndexed", 0, "metadataMismatch", 0, "verified", true));
             writeUpdateReport(reportPath, result, mapper);
             return result;
         }
@@ -288,6 +291,25 @@ public final class PolicyIngestionCli {
         result.put("failed", outcomes.size() - imported);
         result.put("states", states);
         result.put("outcomes", outcomes);
+        List<Map<String, Object>> publication = new ArrayList<>();
+        int published = 0;
+        int metadataMismatch = 0;
+        for (var item : plan.items()) {
+            if (!"NEW".equals(item.changeType()) && !"CHANGED".equals(item.changeType())) continue;
+            Map<String, Object> check = corpus.verifyUpdatePublication(plan.sourceId(), plan.batchId(), item.externalId());
+            publication.add(check);
+            if (Boolean.TRUE.equals(check.get("indexed")) && Boolean.TRUE.equals(check.get("metadataMatches"))) {
+                published++;
+            } else if (Boolean.TRUE.equals(check.get("indexed"))) {
+                metadataMismatch++;
+            }
+        }
+        result.put("publication", publication);
+        result.put("publicationSummary", Map.of(
+                "targets", publication.size(), "published", published,
+                "notIndexed", publication.size() - published - metadataMismatch,
+                "metadataMismatch", metadataMismatch,
+                "verified", publication.size() == published));
         writeUpdateReport(reportPath, result, mapper);
         return result;
     }

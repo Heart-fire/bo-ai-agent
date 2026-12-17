@@ -42,6 +42,7 @@ public class CrawlPipeline {
     private final CrawlObjectStore store;
     private final BeijingConfig config;
     private final ObjectMapper mapper;
+    private final ChangeDetector changeDetector;
 
     public CrawlPipeline(CrawlRunService service, BeijingPolicyAdapter adapter, CrawlManifestWriter manifestWriter,
                          CrawlObjectStore store, BeijingConfig config, ObjectMapper mapper) {
@@ -51,6 +52,7 @@ public class CrawlPipeline {
         this.store = store;
         this.config = config;
         this.mapper = mapper;
+        this.changeDetector = new ChangeDetector(mapper);
     }
 
     public CrawlResult run(CrawlRunService.StartRunRequest request) throws IOException {
@@ -271,13 +273,11 @@ public class CrawlPipeline {
         return service.addGuide(guide);
     }
 
-    /** 变更判定：以元数据 + 正文 content_md5 + 附件指纹作为快照，对比政策台账的上一次快照。 */
     private String classifyChange(CrawlModels.Run run, CrawlModels.Guide guide) throws IOException {
         var fresh = service.findGuide(guide.id()).orElseThrow();
         if (fresh.changeType() != null) return fresh.changeType();
         List<CrawlModels.Attachment> atts = service.listAttachments(fresh.id());
-        Map<String, Object> snapshot = buildSnapshot(fresh, atts);
-        String snapshotJson = mapper.writeValueAsString(snapshot);
+        String snapshotJson = changeDetector.snapshotJson(fresh, atts);
         String fingerprint = CrawlKeys.sha256(snapshotJson.getBytes(StandardCharsets.UTF_8));
         String policyKey = fresh.externalId() == null || fresh.externalId().isBlank()
                 ? fresh.url() : fresh.externalId();
@@ -286,41 +286,6 @@ public class CrawlPipeline {
                 fingerprint, snapshotJson);
         log.info("【变更判定】runId={} item={} changeType={}", run.id(), policyKey, changeType);
         return changeType;
-    }
-
-    private Map<String, Object> buildSnapshot(CrawlModels.Guide g, List<CrawlModels.Attachment> atts)
-            throws IOException {
-        Map<String, Object> snapshot = new TreeMap<>();
-        snapshot.put("abolitionDate", dateText(g.abolitionDate()));
-        List<Map<String, Object>> attachmentList = new ArrayList<>();
-        List<CrawlModels.Attachment> sorted = new ArrayList<>(atts);
-        sorted.sort(Comparator.comparing(CrawlModels.Attachment::attachmentId,
-                        Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparing(CrawlModels.Attachment::originalUrl, Comparator.nullsFirst(Comparator.naturalOrder())));
-        for (var a : sorted) {
-            Map<String, Object> item = new TreeMap<>();
-            item.put("attachmentId", a.attachmentId());
-            item.put("downloadStatus", a.downloadStatus());
-            item.put("sha256", a.rawSha256());
-            item.put("url", a.originalUrl());
-            attachmentList.add(item);
-        }
-        snapshot.put("attachments", attachmentList);
-        snapshot.put("categories", readList(g.categoriesJson()));
-        snapshot.put("contentMd5", g.contentMd5());
-        snapshot.put("documentNo", g.documentNo());
-        snapshot.put("documentSpecies", g.documentSpecies());
-        snapshot.put("implementationDate", dateText(g.implementationDate()));
-        snapshot.put("issuingOrgans", readList(g.issuingOrgansJson()));
-        snapshot.put("publishTime", dateText(g.publishTime()));
-        snapshot.put("region", g.region());
-        snapshot.put("source", g.source());
-        snapshot.put("subject", g.subject());
-        snapshot.put("title", g.title());
-        snapshot.put("validityRaw", g.validityRaw());
-        snapshot.put("validityStatus", g.validityStatus());
-        snapshot.put("writtenTime", dateText(g.writtenTime()));
-        return snapshot;
     }
 
     private void processAttachments(CrawlModels.Run run, CrawlModels.Guide guide,

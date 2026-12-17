@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /** 小事务发布，解析和模型调用在事务外完成。 */
@@ -36,7 +37,8 @@ public final class PolicyCorpusRepository {
     private static final String[] MIGRATIONS = {
             "/db/policy-corpus/V001__create_corpus.sql",
             "/db/policy-corpus/V002__attachment_ingest.sql",
-            "/db/policy-corpus/V003__version_metadata.sql"
+            "/db/policy-corpus/V003__version_metadata.sql",
+            "/db/policy-corpus/V004__metadata_snapshot.sql"
     };
 
     /** 版本级元数据，来源于采集清单（v2）或附件继承；缺失字段为空的默认值，效力类别默认 UNKNOWN。 */
@@ -46,6 +48,36 @@ public final class PolicyCorpusRepository {
         public static VersionMetadata empty() {
             return new VersionMetadata("", "[]", "", "", null, null, null, null, "UNKNOWN", "");
         }
+
+        /** 规范化元数据文本：字段以 chr(31) 分隔，发文机关元素以 chr(30) 连接。 */
+        String canonical() {
+            return String.join("\u001f",
+                    nz(documentNo), organsKey(issuingOrgansJson), nz(region), nz(category),
+                    dateKey(writtenDate), dateKey(publishDate), dateKey(implementationDate),
+                    dateKey(abolitionDate), nz(validityStatus), nz(validityRaw));
+        }
+
+        /** 元数据快照唯一键；同一元数据重复观察得到相同哈希。 */
+        public String metadataSha256() {
+            return CorpusFiles.hash(canonical().getBytes(StandardCharsets.UTF_8));
+        }
+
+        private static String organsKey(String json) {
+            if (json == null || json.isBlank()) return "";
+            try {
+                JsonNode node = CorpusFiles.JSON.readTree(json);
+                if (node != null && node.isArray()) {
+                    List<String> organs = new ArrayList<>();
+                    for (JsonNode item : node) if (item != null && item.isTextual()) organs.add(item.asText());
+                    return String.join("\u001e", organs);
+                }
+            } catch (IOException ignored) { /* 非法JSON按原始文本参与哈希 */ }
+            return json;
+        }
+
+        private static String nz(String value) { return value == null ? "" : value; }
+
+        private static String dateKey(LocalDate date) { return date == null ? "" : date.toString(); }
 
         public static VersionMetadata fromManifest(JsonNode entry, boolean includeDocumentNo) {
             if (entry == null || !entry.isObject()) return empty();
@@ -190,9 +222,18 @@ public final class PolicyCorpusRepository {
         String payload = CorpusFiles.JSON.writeValueAsString(entry);
         String hash = CorpusFiles.hash(payload.getBytes(StandardCharsets.UTF_8));
         boolean indexed = profile != null && parsed != null;
+        UUID documentId = parsed == null ? null : CorpusFiles.id(source + "\n" + identityKey(entry));
+        UUID versionId = parsed == null ? null
+                : CorpusFiles.id(documentId + "\n" + parsed.recipe() + "\n" + parsed.contentHash());
+        VersionMetadata metadata = parsed == null ? null : VersionMetadata.fromManifest(entry, true);
         if (indexed) {
-            if (vectors == null || vectors.size() != parsed.blocks().size()) throw new IllegalArgumentException("向量与片段数量不一致");
-            vectors.forEach(vector -> vectorLiteral(vector, profile.dimensions()));
+            if (vectors == null) {
+                if (!embeddingsComplete(documentId, versionId, parsed, profile))
+                    throw new IllegalArgumentException("向量与片段数量不一致");
+            } else {
+                if (vectors.size() != parsed.blocks().size()) throw new IllegalArgumentException("向量与片段数量不一致");
+                vectors.forEach(vector -> vectorLiteral(vector, profile.dimensions()));
+            }
         }
         try (var connection = connections.open()) {
             connection.setAutoCommit(false);
@@ -206,21 +247,17 @@ public final class PolicyCorpusRepository {
                             throw new IllegalArgumentException("同一抓取观察的清单内容已变化，请使用新批次");
                     }
                 }
-                UUID versionId = null;
-                UUID documentId = null;
+                UUID metadataId = null;
                 if (indexed) ensureProfile(connection, profile);
                 if (parsed != null) {
                     String externalId = entry.path("external_id").asText("");
-                    String identity = externalId.isBlank() ? "url:" + url : "id:" + externalId;
-                    documentId = CorpusFiles.id(source + "\n" + identity);
-                    versionId = CorpusFiles.id(documentId + "\n" + parsed.recipe() + "\n" + parsed.contentHash());
+                    String identity = identityKey(entry);
                     execute(connection, """
                             INSERT INTO policy_corpus.t_policy_document(id,source_id,identity_key,identity_basis)
                             VALUES(?,?,?,?) ON CONFLICT DO NOTHING
                             """, documentId, source, identity, externalId.isBlank() ? "SOURCE_URL" : "EXTERNAL_ID");
                     insertVersion(connection, versionId, documentId, parsed.contentHash(), parsed.recipe(), captureId,
-                            parsed.title(), CorpusFiles.JSON.writeValueAsString(parsed.blocks()),
-                            VersionMetadata.fromManifest(entry, true));
+                            parsed.title(), CorpusFiles.JSON.writeValueAsString(parsed.blocks()), metadata);
                     registerAttachments(connection, entry, documentId, versionId, source);
                     for (int i = 0; i < parsed.blocks().size(); i++) {
                         var block = parsed.blocks().get(i);
@@ -229,7 +266,7 @@ public final class PolicyCorpusRepository {
                                 INSERT INTO policy_corpus.t_policy_chunk(id,version_id,ordinal,block_id,kind,location,text,embedding_text)
                                 VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
                                 """, chunkId, versionId, i, block.id(), block.kind(), block.location(), block.text(), embeddingText(parsed.title(), block.text()));
-                        if (indexed) {
+                        if (indexed && vectors != null) {
                             execute(connection, """
                                     INSERT INTO policy_corpus.t_policy_embedding(chunk_id,version_id,profile_id,dimensions,embedding)
                                     VALUES(?,?,?,?,?::vector) ON CONFLICT DO NOTHING
@@ -245,18 +282,78 @@ public final class PolicyCorpusRepository {
                         version_id=COALESCE(EXCLUDED.version_id,policy_corpus.t_source_capture.version_id),
                         error_message=EXCLUDED.error_message
                         """, captureId, source, batch, url, observed, datasetRoot, payload, hash, state, versionId, error);
+                if (metadata != null) {
+                    metadataId = ensureMetadataSnapshot(connection, source, documentId, metadata, captureId, observed);
+                }
                 if (indexed) {
                     execute(connection, """
-                            INSERT INTO policy_corpus.t_document_index(document_id,profile_id,version_id,capture_id,observed_at)
-                            VALUES(?,?,?,?,?) ON CONFLICT(document_id,profile_id) DO UPDATE SET
-                            version_id=EXCLUDED.version_id,capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at
+                            INSERT INTO policy_corpus.t_document_index(document_id,profile_id,version_id,metadata_id,capture_id,observed_at)
+                            VALUES(?,?,?,?,?,?) ON CONFLICT(document_id,profile_id) DO UPDATE SET
+                            version_id=EXCLUDED.version_id,metadata_id=EXCLUDED.metadata_id,
+                            capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at
                             WHERE policy_corpus.t_document_index.observed_at < EXCLUDED.observed_at
-                            """, documentId, profile.id(), versionId, captureId, observed);
+                            """, documentId, profile.id(), versionId, metadataId, captureId, observed);
                 }
                 connection.commit();
                 return captureId;
             } catch (SQLException | RuntimeException | IOException e) { connection.rollback(); throw e; }
         }
+    }
+
+    /** 正文版本与指定向量档位下全部片段向量是否已齐备；元数据更新可跳过重复调用模型。 */
+    public boolean hasCompleteEmbeddings(JsonNode entry, HtmlPolicyParser.Parsed parsed, Profile profile) throws SQLException {
+        String source = entry.path("source_id").asText();
+        UUID documentId = CorpusFiles.id(source + "\n" + identityKey(entry));
+        UUID versionId = CorpusFiles.id(documentId + "\n" + parsed.recipe() + "\n" + parsed.contentHash());
+        return embeddingsComplete(documentId, versionId, parsed, profile);
+    }
+
+    private boolean embeddingsComplete(UUID documentId, UUID versionId, HtmlPolicyParser.Parsed parsed, Profile profile)
+            throws SQLException {
+        try (var connection = connections.open(); var statement = connection.prepareStatement("""
+                SELECT EXISTS (SELECT 1 FROM policy_corpus.t_policy_version WHERE id=? AND document_id=?) AS version_exists,
+                       (SELECT count(*) FROM policy_corpus.t_policy_chunk c
+                        JOIN policy_corpus.t_policy_embedding e ON e.chunk_id=c.id AND e.version_id=c.version_id
+                        WHERE c.version_id=? AND e.profile_id=?) AS embedded
+                """)) {
+            statement.setObject(1, versionId); statement.setObject(2, documentId);
+            statement.setObject(3, versionId); statement.setString(4, profile.id());
+            try (var result = statement.executeQuery()) {
+                return result.next() && result.getBoolean("version_exists")
+                        && result.getInt("embedded") == parsed.blocks().size();
+            }
+        }
+    }
+
+    /** 登记不可变元数据快照；相同元数据重复观察复用同一行，不产生重复快照。 */
+    static UUID ensureMetadataSnapshot(Connection connection, String sourceId, UUID documentId,
+                                       VersionMetadata metadata, UUID captureId, OffsetDateTime observedAt)
+            throws SQLException {
+        String sha = metadata.metadataSha256();
+        execute(connection, """
+                INSERT INTO policy_corpus.t_policy_metadata_snapshot
+                  (id,document_id,source_id,metadata_sha256,document_no,issuing_organs,region,category,
+                   written_date,publish_date,implementation_date,abolition_date,validity_status,validity_raw,
+                   origin_capture_id,origin_observed_at)
+                VALUES(?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (document_id,metadata_sha256) DO NOTHING
+                """, CorpusFiles.id(documentId + "\nmetadata\n" + sha), documentId, sourceId, sha,
+                metadata.documentNo(), metadata.issuingOrgansJson(), metadata.region(), metadata.category(),
+                metadata.writtenDate(), metadata.publishDate(), metadata.implementationDate(), metadata.abolitionDate(),
+                metadata.validityStatus(), metadata.validityRaw(), captureId, observedAt);
+        try (var statement = connection.prepareStatement(
+                "SELECT id FROM policy_corpus.t_policy_metadata_snapshot WHERE document_id=? AND metadata_sha256=?")) {
+            statement.setObject(1, documentId); statement.setString(2, sha);
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) throw new SQLException("元数据快照读取失败");
+                return result.getObject(1, UUID.class);
+            }
+        }
+    }
+
+    private static String identityKey(JsonNode entry) {
+        String externalId = entry.path("external_id").asText("");
+        String url = entry.path("url").asText();
+        return externalId.isBlank() ? "url:" + url : "id:" + externalId;
     }
 
     /** 在父版本保存事务内登记附件关联；同一父版本观察重复提交保持幂等。 */
@@ -349,6 +446,80 @@ public final class PolicyCorpusRepository {
         return false;
     }
 
+    /**
+     * 核验更新批次中某条政策是否已发布且元数据与清单一致。
+     * 正文版本是否更新、发布指针指向的元数据快照是否匹配目标清单分别返回，供回归脚本判定。
+     */
+    public Map<String, Object> verifyUpdatePublication(String sourceId, String batchId, String externalId)
+            throws SQLException, IOException {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("externalId", externalId);
+        result.put("found", false);
+        result.put("indexed", false);
+        result.put("metadataMatches", false);
+        try (var connection = connections.open()) {
+            String expectedSha = null;
+            try (var capture = connection.prepareStatement("""
+                    SELECT manifest_entry::text FROM policy_corpus.t_source_capture
+                    WHERE source_id=? AND batch_id=? AND manifest_entry->>'external_id'=?
+                    ORDER BY observed_at DESC LIMIT 1
+                    """)) {
+                capture.setString(1, sourceId); capture.setString(2, batchId); capture.setString(3, externalId);
+                try (var rows = capture.executeQuery()) {
+                    if (rows.next()) {
+                        expectedSha = VersionMetadata.fromManifest(
+                                CorpusFiles.JSON.readTree(rows.getString(1)), true).metadataSha256();
+                    }
+                }
+            }
+            result.put("expectedMetadataSha256", expectedSha);
+            try (var documents = connection.prepareStatement("""
+                    SELECT d.id AS document_id, i.version_id, i.metadata_id, m.metadata_sha256,
+                           m.abolition_date::text AS abolition_date, m.validity_status
+                    FROM policy_corpus.t_policy_document d
+                    LEFT JOIN policy_corpus.t_document_index i ON i.document_id=d.id
+                    LEFT JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=i.metadata_id
+                    WHERE d.source_id=? AND d.identity_key=?
+                    ORDER BY (m.metadata_sha256 = ?) DESC NULLS LAST, i.observed_at DESC NULLS LAST
+                    """)) {
+                documents.setString(1, sourceId); documents.setString(2, "id:" + externalId);
+                documents.setString(3, expectedSha == null ? "" : expectedSha);
+                boolean found = false;
+                boolean indexed = false;
+                boolean matches = false;
+                try (var rows = documents.executeQuery()) {
+                    while (rows.next()) {
+                        if (!found) {
+                            found = true;
+                            result.put("documentId", String.valueOf(rows.getObject("document_id", UUID.class)));
+                        }
+                        if (rows.getObject("version_id", UUID.class) == null) continue;
+                        indexed = true;
+                        if (!result.containsKey("versionId")) {
+                            result.put("versionId", String.valueOf(rows.getObject("version_id", UUID.class)));
+                            result.put("metadataId", String.valueOf(rows.getObject("metadata_id", UUID.class)));
+                            result.put("metadataSha256", rows.getString("metadata_sha256"));
+                            result.put("abolitionDate", rows.getString("abolition_date"));
+                            result.put("validityStatus", rows.getString("validity_status"));
+                        }
+                        if (expectedSha != null && expectedSha.equals(rows.getString("metadata_sha256"))) {
+                            matches = true;
+                            result.put("versionId", String.valueOf(rows.getObject("version_id", UUID.class)));
+                            result.put("metadataId", String.valueOf(rows.getObject("metadata_id", UUID.class)));
+                            result.put("metadataSha256", rows.getString("metadata_sha256"));
+                            result.put("abolitionDate", rows.getString("abolition_date"));
+                            result.put("validityStatus", rows.getString("validity_status"));
+                        }
+                    }
+                }
+                result.put("found", found);
+                result.put("indexed", indexed);
+                result.put("metadataMatches", expectedSha != null && matches);
+            }
+        }
+        return result;
+    }
+
     public List<Document> search(Profile profile, float[] query, int topK, double threshold) throws SQLException {
         String vector = vectorLiteral(query, profile.dimensions());
         try (var connection = connections.open()) {
@@ -364,16 +535,16 @@ public final class PolicyCorpusRepository {
                            COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
                            COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
                            COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
-                           v.document_no,
-                           v.issuing_organs::text AS issuing_organs,
-                           v.region,
-                           v.category,
-                           v.written_date::text AS written_date,
-                           v.publish_date::text AS publish_date,
-                           v.implementation_date::text AS implementation_date,
-                           v.abolition_date::text AS abolition_date,
-                           v.validity_status,
-                           v.validity_raw,
+                           CASE WHEN att.id IS NULL THEN m.document_no ELSE v.document_no END AS document_no,
+                           m.issuing_organs::text AS issuing_organs,
+                           m.region,
+                           m.category,
+                           m.written_date::text AS written_date,
+                           m.publish_date::text AS publish_date,
+                           m.implementation_date::text AS implementation_date,
+                           m.abolition_date::text AS abolition_date,
+                           m.validity_status,
+                           m.validity_raw,
                            1-(e.embedding <=> ?::vector) AS score
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -382,7 +553,7 @@ public final class PolicyCorpusRepository {
                     JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
                     LEFT JOIN LATERAL (
                         SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
-                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title, pi.metadata_id AS parent_metadata_id
                         FROM policy_corpus.t_policy_attachment a
                         JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
                           AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
@@ -390,6 +561,8 @@ public final class PolicyCorpusRepository {
                         WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
                         ORDER BY a.observed_at DESC, a.id LIMIT 1
                     ) att ON TRUE
+                    LEFT JOIN policy_corpus.t_policy_metadata_snapshot pm ON pm.id=att.parent_metadata_id
+                    JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=COALESCE(pm.id,i.metadata_id)
                     WHERE i.profile_id=? AND 1-(e.embedding <=> ?::vector) >= ?
                       AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
                            OR att.id IS NOT NULL)
@@ -428,16 +601,16 @@ public final class PolicyCorpusRepository {
                            COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
                            COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
                            COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
-                           v.document_no,
-                           v.issuing_organs::text AS issuing_organs,
-                           v.region,
-                           v.category,
-                           v.written_date::text AS written_date,
-                           v.publish_date::text AS publish_date,
-                           v.implementation_date::text AS implementation_date,
-                           v.abolition_date::text AS abolition_date,
-                           v.validity_status,
-                           v.validity_raw,
+                           CASE WHEN att.id IS NULL THEN m.document_no ELSE v.document_no END AS document_no,
+                           m.issuing_organs::text AS issuing_organs,
+                           m.region,
+                           m.category,
+                           m.written_date::text AS written_date,
+                           m.publish_date::text AS publish_date,
+                           m.implementation_date::text AS implementation_date,
+                           m.abolition_date::text AS abolition_date,
+                           m.validity_status,
+                           m.validity_raw,
                            lower(c.text) AS body
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
@@ -445,7 +618,7 @@ public final class PolicyCorpusRepository {
                     JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
                     LEFT JOIN LATERAL (
                         SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
-                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title, pi.metadata_id AS parent_metadata_id
                         FROM policy_corpus.t_policy_attachment a
                         JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
                           AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
@@ -453,6 +626,8 @@ public final class PolicyCorpusRepository {
                         WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
                         ORDER BY a.observed_at DESC, a.id LIMIT 1
                     ) att ON TRUE
+                    LEFT JOIN policy_corpus.t_policy_metadata_snapshot pm ON pm.id=att.parent_metadata_id
+                    JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=COALESCE(pm.id,i.metadata_id)
                     WHERE i.profile_id=?
                       AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
                            OR att.id IS NOT NULL)
@@ -513,22 +688,22 @@ public final class PolicyCorpusRepository {
                            COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
                            COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
                            COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
-                           v.document_no,
-                           v.issuing_organs::text AS issuing_organs,
-                           v.region,
-                           v.category,
-                           v.written_date::text AS written_date,
-                           v.publish_date::text AS publish_date,
-                           v.implementation_date::text AS implementation_date,
-                           v.abolition_date::text AS abolition_date,
-                           v.validity_status,
-                           v.validity_raw
+                           CASE WHEN att.id IS NULL THEN m.document_no ELSE v.document_no END AS document_no,
+                           m.issuing_organs::text AS issuing_organs,
+                           m.region,
+                           m.category,
+                           m.written_date::text AS written_date,
+                           m.publish_date::text AS publish_date,
+                           m.implementation_date::text AS implementation_date,
+                           m.abolition_date::text AS abolition_date,
+                           m.validity_status,
+                           m.validity_raw
                     FROM policy_corpus.t_document_index i
                     JOIN policy_corpus.t_policy_version v ON v.id=i.version_id
                     JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
                     LEFT JOIN LATERAL (
                         SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
-                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title, pi.metadata_id AS parent_metadata_id
                         FROM policy_corpus.t_policy_attachment a
                         JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
                           AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
@@ -536,6 +711,8 @@ public final class PolicyCorpusRepository {
                         WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
                         ORDER BY a.observed_at DESC, a.id LIMIT 1
                     ) att ON TRUE
+                    LEFT JOIN policy_corpus.t_policy_metadata_snapshot pm ON pm.id=att.parent_metadata_id
+                    JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=COALESCE(pm.id,i.metadata_id)
                     JOIN policy_corpus.t_policy_chunk seed ON seed.version_id=i.version_id AND seed.id=?
                     JOIN policy_corpus.t_policy_chunk c ON c.version_id=seed.version_id
                     WHERE i.profile_id=?
@@ -592,16 +769,16 @@ public final class PolicyCorpusRepository {
                            COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
                            COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
                            COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
-                           v.document_no,
-                           v.issuing_organs::text AS issuing_organs,
-                           v.region,
-                           v.category,
-                           v.written_date::text AS written_date,
-                           v.publish_date::text AS publish_date,
-                           v.implementation_date::text AS implementation_date,
-                           v.abolition_date::text AS abolition_date,
-                           v.validity_status,
-                           v.validity_raw
+                           CASE WHEN att.id IS NULL THEN m.document_no ELSE v.document_no END AS document_no,
+                           m.issuing_organs::text AS issuing_organs,
+                           m.region,
+                           m.category,
+                           m.written_date::text AS written_date,
+                           m.publish_date::text AS publish_date,
+                           m.implementation_date::text AS implementation_date,
+                           m.abolition_date::text AS abolition_date,
+                           m.validity_status,
+                           m.validity_raw
                     FROM ref r
                     JOIN bounds pb ON pb.start_ord=r.prev_start
                     JOIN policy_corpus.t_policy_chunk c ON c.version_id=(SELECT id FROM target) AND c.ordinal>=pb.start_ord AND c.ordinal<pb.end_ord
@@ -610,7 +787,7 @@ public final class PolicyCorpusRepository {
                     JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
                     LEFT JOIN LATERAL (
                         SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
-                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                               a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title, pi.metadata_id AS parent_metadata_id
                         FROM policy_corpus.t_policy_attachment a
                         JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
                           AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
@@ -618,6 +795,8 @@ public final class PolicyCorpusRepository {
                         WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
                         ORDER BY a.observed_at DESC, a.id LIMIT 1
                     ) att ON TRUE
+                    LEFT JOIN policy_corpus.t_policy_metadata_snapshot pm ON pm.id=att.parent_metadata_id
+                    JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=COALESCE(pm.id,i.metadata_id)
                     WHERE r.prev_start IS NOT NULL
                       AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
                            OR att.id IS NOT NULL)
@@ -649,23 +828,23 @@ public final class PolicyCorpusRepository {
                                COALESCE(att.attachment_raw_path, s.manifest_entry->>'raw_path', s.manifest_entry->'raw_page'->>'raw_path') AS raw_path,
                                COALESCE(att.attachment_raw_sha256, s.manifest_entry->>'raw_sha256', s.manifest_entry->'raw_page'->>'raw_sha256') AS raw_sha256,
                                COALESCE(s.manifest_entry->>'published_at_raw', s.manifest_entry->>'publish_time') AS published_at,
-                               v.document_no,
-                               v.issuing_organs::text AS issuing_organs,
-                               v.region,
-                               v.category,
-                               v.written_date::text AS written_date,
-                               v.publish_date::text AS publish_date,
-                               v.implementation_date::text AS implementation_date,
-                               v.abolition_date::text AS abolition_date,
-                               v.validity_status,
-                               v.validity_raw
+                               CASE WHEN att.id IS NULL THEN m.document_no ELSE v.document_no END AS document_no,
+                               m.issuing_organs::text AS issuing_organs,
+                               m.region,
+                               m.category,
+                               m.written_date::text AS written_date,
+                               m.publish_date::text AS publish_date,
+                               m.implementation_date::text AS implementation_date,
+                               m.abolition_date::text AS abolition_date,
+                               m.validity_status,
+                               m.validity_raw
                         FROM policy_corpus.t_policy_chunk c
                         JOIN policy_corpus.t_policy_version v ON v.id=c.version_id
                         JOIN policy_corpus.t_document_index i ON i.version_id=v.id AND i.profile_id=?
                         JOIN policy_corpus.t_source_capture s ON s.id=v.origin_capture_id
                         LEFT JOIN LATERAL (
                             SELECT a.id, a.attachment_url, a.anchor_text, a.raw_path AS attachment_raw_path,
-                                   a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title
+                                   a.raw_sha256 AS attachment_raw_sha256, pv.title AS parent_title, pi.metadata_id AS parent_metadata_id
                             FROM policy_corpus.t_policy_attachment a
                             JOIN policy_corpus.t_document_index pi ON pi.document_id=a.parent_document_id
                               AND pi.profile_id=i.profile_id AND pi.version_id=a.parent_version_id
@@ -673,6 +852,8 @@ public final class PolicyCorpusRepository {
                             WHERE a.document_id=i.document_id AND a.version_id=i.version_id AND a.status='INDEXED'
                             ORDER BY a.observed_at DESC, a.id LIMIT 1
                         ) att ON TRUE
+                        LEFT JOIN policy_corpus.t_policy_metadata_snapshot pm ON pm.id=att.parent_metadata_id
+                        JOIN policy_corpus.t_policy_metadata_snapshot m ON m.id=COALESCE(pm.id,i.metadata_id)
                         WHERE v.id=?
                           AND (NOT EXISTS (SELECT 1 FROM policy_corpus.t_policy_attachment ax WHERE ax.document_id=i.document_id)
                                OR att.id IS NOT NULL)

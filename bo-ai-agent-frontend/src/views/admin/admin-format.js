@@ -26,6 +26,10 @@ export const batchStatus = {
 const updateStatuses = {
   ok: { label: '回归通过', tone: 'green' },
   regression: { label: '发现回退', tone: 'red' },
+  'eval-failed': { label: '评测执行失败', tone: 'red' },
+  'judge-failed': { label: '引用评审失败', tone: 'red' },
+  'not-published': { label: '发布未落地', tone: 'red' },
+  unverified: { label: '发布未核验', tone: 'amber' },
   'no-affected-cases': { label: '未命中评测题', tone: 'amber' }
 }
 

@@ -150,9 +150,12 @@ public final class CaptureManifestV2Importer {
                 if (parsed != null && encoder != null) {
                     repository.save(datasetRoot, entry, parsed, null, null, "PARSED", null);
                     var current = parsed;
-                    // 模型失败直接暴露，不把基础设施故障写成资料质量问题。
-                    vectors = encoder.encode(current.blocks().stream()
-                            .map(b -> PolicyCorpusRepository.embeddingText(current.title(), b.text())).toList());
+                    // 正文版本与向量已齐备时只更新元数据快照，不重复调用模型。
+                    if (!repository.hasCompleteEmbeddings(entry, parsed, profile)) {
+                        // 模型失败直接暴露，不把基础设施故障写成资料质量问题。
+                        vectors = encoder.encode(current.blocks().stream()
+                                .map(b -> PolicyCorpusRepository.embeddingText(current.title(), b.text())).toList());
+                    }
                     state = "INDEXED";
                     detail = "全部向量已校验，当前观察可参与检索发布";
                 }

@@ -63,7 +63,7 @@ class PreparationFlowIntegrationTest {
         try (var connection = connections.open(); var statement = connection.createStatement()) {
             statement.execute("TRUNCATE policy_preparation.t_preparation_task,policy_preparation.t_preparation_draft");
             statement.execute("TRUNCATE policy_corpus.t_policy_attachment,policy_corpus.t_document_index,policy_corpus.t_policy_embedding,policy_corpus.t_policy_chunk,"
-                    + "policy_corpus.t_source_capture,policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_embedding_profile");
+                    + "policy_corpus.t_source_capture,policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_policy_metadata_snapshot,policy_corpus.t_embedding_profile");
         }
         ingest("first", "2026-11-28T10:00:00+08:00", QUOTE);
         service = new PreparationService(evidence(new CorpusVectorStore(corpus, PROFILE, query -> new float[]{1, 0, 0})), repository);
