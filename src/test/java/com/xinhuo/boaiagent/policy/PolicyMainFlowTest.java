@@ -240,4 +240,29 @@ class PolicyMainFlowTest {
         assertTrue(answer.endsWith("享受至期满[E2]。"), answer);
         assertFalse(answer.contains("[E1]"), answer);
     }
+
+    @Test void answerAndAnalysisSkillsShareEligibilityAndMaterialsRules() {
+        VectorStore store = mock(VectorStore.class);
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenReturn("query");
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("第二条 申请条件与材料说明",
+                Map.of("title", "政策", "source_url", "https://rsj.beijing.gov.cn/policy"))));
+        var model = new RecordingModel("初步符合 [E1]");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory,
+                new PolicyEvidenceService(store, rewriter, 5, 0.6));
+
+        app.streamAnswer("我能不能申请？", "eligibility-qa", model).blockLast();
+        String qaSystem = model.prompt.get().getInstructions().stream()
+                .map(message -> message.getText()).reduce("", String::concat);
+        assertTrue(qaSystem.contains("资格初核与材料清单"));
+        assertTrue(qaSystem.contains("初步符合"));
+        assertTrue(qaSystem.contains("逐项核对条件"));
+
+        app.streamAnalysis("我能不能申请？", "eligibility-research", model, memory).blockLast();
+        String researchSystem = model.prompt.get().getInstructions().stream()
+                .map(message -> message.getText()).reduce("", String::concat);
+        assertTrue(researchSystem.contains("资格与材料类问题按“初核”结构输出"));
+        assertTrue(researchSystem.contains("材料清单"));
+    }
 }
