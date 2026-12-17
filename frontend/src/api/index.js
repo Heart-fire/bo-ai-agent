@@ -212,6 +212,12 @@ export const uploadAvatar = (file) => {
     .then((r) => r.data)
 }
 
+// 引用原文预览（公开只读）：返回文档段落块与片段编号，用于定位并高亮引用段落
+export const getDocumentPreview = (versionId) =>
+  request
+    .get(`/ai/documents/${encodeURIComponent(versionId)}/preview`)
+    .then((r) => r.data)
+
 // 管理后台（仅管理员）
 export const getAdminOverview = () =>
   request.get('/ai/admin/overview').then((r) => r.data)
@@ -289,5 +295,6 @@ export default {
   updateProfile,
   changePassword,
   uploadAvatar,
+  getDocumentPreview,
   getAdminOverview
 }

@@ -2,6 +2,7 @@ package com.xinhuo.boaiagent.app;
 
 import com.xinhuo.boaiagent.policy.retrieval.CitationCorrector;
 import com.xinhuo.boaiagent.policy.retrieval.PolicyEvidenceService;
+import com.xinhuo.boaiagent.policy.retrieval.PolicyResearchService;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
@@ -35,6 +36,7 @@ public class PolicyApp {
     private final ChatModel defaultModel;
     private final ChatMemory chatMemory;
     private final PolicyEvidenceService evidenceService;
+    private final PolicyResearchService researchService;
 
     private static String loadSkill(String name) {
         try (InputStream input = PolicyApp.class.getResourceAsStream("/skills/" + name + "/SKILL.md")) {
@@ -52,6 +54,7 @@ public class PolicyApp {
         this.defaultModel = defaultModel;
         this.chatMemory = chatMemory;
         this.evidenceService = evidenceService;
+        this.researchService = new PolicyResearchService(evidenceService, loadSkill("beijing-policy-research-plan"));
     }
 
     public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model) {
@@ -71,10 +74,10 @@ public class PolicyApp {
     /** 指定基准日（为空则按北京时间当天），用于时效问答与评测。 */
     public Flux<StreamEvent> streamAnswer(String question, String conversationId, ChatModel model,
                                           ChatMemory memory, ChatOptions options, LocalDate asOf) {
-        return streamWithEvidence(question, conversationId, model, memory, options, ANSWER_SKILL, true, asOf);
+        return streamWithEvidence(question, conversationId, model, memory, options, ANSWER_SKILL, false, asOf);
     }
 
-    /** 深度分析：同样只基于已入库资料，不使用联网搜索或外部工具。 */
+    /** 深度分析：按证据缺口在已发布知识库内继续查证。 */
     public Flux<StreamEvent> streamAnalysis(String question, String conversationId, ChatModel model, ChatMemory memory) {
         return streamAnalysis(question, conversationId, model, memory, null);
     }
@@ -121,7 +124,7 @@ public class PolicyApp {
 
     private Flux<StreamEvent> streamWithEvidence(String question, String conversationId, ChatModel model,
                                                  ChatMemory memory, ChatOptions options, String skill,
-                                                 boolean requireEvidence, LocalDate asOf) {
+                                                 boolean research, LocalDate asOf) {
         // 重写与检索在工作线程执行。
         return Flux.defer(() -> {
             var history = memory.get(conversationId).stream()
@@ -134,45 +137,59 @@ public class PolicyApp {
                 retrievalInput = "本轮问题：" + question + "\n此前用户补充（仅用于理解本轮问题）：\n" + previous;
             }
             LocalDate requestDate = asOf == null ? todayDate() : asOf;
-            var bundle = evidenceService.retrieve(retrievalInput, requestDate);
-            var sources = bundle.evidence().stream().map(item -> {
-                var source = new java.util.LinkedHashMap<String, Object>();
-                source.put("id", item.id()); source.put("documentId", item.documentId());
-                source.put("title", item.title()); source.put("url", item.sourceUrl());
-                source.put("location", item.location());
-                source.put("text", item.text());
-                source.put("chunkId", item.chunkId()); source.put("versionId", item.versionId());
-                source.put("captureId", item.captureId()); source.put("rawSha256", item.rawSha256());
-                source.put("publishedAt", item.publishedAt());
-                source.put("documentNo", item.documentNo());
-                source.put("issuingOrgans", item.issuingOrgans());
-                source.put("region", item.region());
-                source.put("category", item.category());
-                source.put("writtenDate", item.writtenDate());
-                source.put("publishDate", item.publishDate());
-                source.put("implementationDate", item.implementationDate());
-                source.put("abolitionDate", item.abolitionDate());
-                source.put("validityStatus", item.validityStatus());
-                source.put("validityRaw", item.validityRaw());
-                source.put("effectiveAsOf", bundle.asOf().toString());
-                source.put("effectiveStatus", item.effectiveStatus());
-                source.put("effectiveBasis", item.effectiveBasis());
-                return source;
-            }).toList();
-            Flux<StreamEvent> sourceEvent = Flux.just(new StreamEvent("sources", sources));
-            if (requireEvidence && bundle.evidence().isEmpty()) {
-                return sourceEvent.concatWithValues(new StreamEvent(null,
-                        "当前资料未找到足够依据，暂不能给出确定的政策条件或材料清单。请补充具体事项、地区和办理时间，或核对官方办事指南。"));
+            if (!research) {
+                return answerWithEvidence(question, conversationId, model, memory, options, skill,
+                        evidenceService.retrieve(retrievalInput, requestDate));
             }
-            ChatClient client = client(model, memory, skill);
-            var spec = client.prompt()
-                    .system(skill + "\n本次请求日期（北京时间）：" + bundle.asOf() + "\n" + CITATION_RULE + "\n" + EFFECTIVENESS_RULE
-                            + "\n\n本次证据：\n" + bundle.context())
-                    .user(question)
-                    .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
-            if (options != null) spec = spec.options(options);
-            return sourceEvent.concatWith(streamWithCitationCorrection(spec.stream().content(), bundle.evidence()));
+            return researchService.investigate(retrievalInput, requestDate, model, options)
+                    .concatMap(update -> switch (update) {
+                        case PolicyResearchService.Step step -> Flux.just(new StreamEvent("research_step", step));
+                        case PolicyResearchService.Result result -> answerWithEvidence(
+                                question, conversationId, model, memory, options, skill, result.bundle());
+                    });
         });
+    }
+
+    private Flux<StreamEvent> answerWithEvidence(String question, String conversationId, ChatModel model,
+                                                 ChatMemory memory, ChatOptions options, String skill,
+                                                 PolicyEvidenceService.Bundle bundle) {
+        var sources = bundle.evidence().stream().map(item -> {
+            var source = new java.util.LinkedHashMap<String, Object>();
+            source.put("id", item.id()); source.put("documentId", item.documentId());
+            source.put("title", item.title()); source.put("url", item.sourceUrl());
+            source.put("location", item.location());
+            source.put("text", item.text());
+            source.put("chunkId", item.chunkId()); source.put("versionId", item.versionId());
+            source.put("captureId", item.captureId()); source.put("rawSha256", item.rawSha256());
+            source.put("publishedAt", item.publishedAt());
+            source.put("documentNo", item.documentNo());
+            source.put("issuingOrgans", item.issuingOrgans());
+            source.put("region", item.region());
+            source.put("category", item.category());
+            source.put("writtenDate", item.writtenDate());
+            source.put("publishDate", item.publishDate());
+            source.put("implementationDate", item.implementationDate());
+            source.put("abolitionDate", item.abolitionDate());
+            source.put("validityStatus", item.validityStatus());
+            source.put("validityRaw", item.validityRaw());
+            source.put("effectiveAsOf", bundle.asOf().toString());
+            source.put("effectiveStatus", item.effectiveStatus());
+            source.put("effectiveBasis", item.effectiveBasis());
+            return source;
+        }).toList();
+        Flux<StreamEvent> sourceEvent = Flux.just(new StreamEvent("sources", sources));
+        if (bundle.evidence().isEmpty()) {
+            return sourceEvent.concatWithValues(new StreamEvent(null,
+                    "当前资料未找到足够依据，暂不能给出确定的政策条件或材料清单。请补充具体事项、地区和办理时间，或核对官方办事指南。"));
+        }
+        ChatClient client = client(model, memory, skill);
+        var spec = client.prompt()
+                .system(skill + "\n本次请求日期（北京时间）：" + bundle.asOf() + "\n" + CITATION_RULE + "\n" + EFFECTIVENESS_RULE
+                        + "\n\n本次证据：\n" + bundle.context())
+                .user(question)
+                .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId));
+        if (options != null) spec = spec.options(options);
+        return sourceEvent.concatWith(streamWithCitationCorrection(spec.stream().content(), bundle.evidence()));
     }
 
     /** 按句缓冲流式输出，对明显引错编号的句子做确定性修正后再下发。 */

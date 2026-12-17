@@ -4,6 +4,7 @@ import com.xinhuo.boaiagent.agent.BaseAgent;
 import com.xinhuo.boaiagent.agent.model.AgentState;
 import com.xinhuo.boaiagent.app.PolicyApp;
 import com.xinhuo.boaiagent.policy.retrieval.PolicyEvidenceService;
+import com.xinhuo.boaiagent.policy.retrieval.PolicyResearchService;
 import com.xinhuo.boaiagent.rag.QueryRewriter;
 import com.xinhuo.boaiagent.tools.GovernmentWebReaderTool;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
+import java.time.LocalDate;
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -32,13 +35,28 @@ class PolicyMainFlowTest {
     private static final class RecordingModel implements ChatModel {
         final AtomicInteger calls = new AtomicInteger();
         final AtomicReference<Prompt> prompt = new AtomicReference<>();
+        final AtomicInteger streamed = new AtomicInteger();
+        final List<Prompt> planningPrompts = new java.util.ArrayList<>();
         private final String answer;
-        RecordingModel(String answer) { this.answer = answer; }
-        @Override public ChatResponse call(Prompt request) {
-            calls.incrementAndGet(); prompt.set(request);
-            return new ChatResponse(List.of(new Generation(new AssistantMessage(answer))));
+        private final ArrayDeque<String> plans;
+        RecordingModel(String answer, String... plans) {
+            this.answer = answer;
+            this.plans = new ArrayDeque<>(List.of(plans));
         }
-        @Override public Flux<ChatResponse> stream(Prompt request) { return Flux.just(call(request)); }
+        @Override public ChatResponse call(Prompt request) {
+            planningPrompts.add(request);
+            calls.incrementAndGet();
+            return response(plans.isEmpty() ? "{\"action\":\"answer\"}" : plans.removeFirst());
+        }
+        @Override public Flux<ChatResponse> stream(Prompt request) {
+            calls.incrementAndGet();
+            streamed.incrementAndGet();
+            prompt.set(request);
+            return Flux.just(response(answer));
+        }
+        private static ChatResponse response(String content) {
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
+        }
     }
 
     @Test void rewritingIsDeferredAndOnlyTheOriginalUserQuestionEntersConversationMemory() {
@@ -132,7 +150,8 @@ class PolicyMainFlowTest {
         var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
         var events = app.streamAnalysis("分析北京补贴条件", "analysis-chat", model, memory).collectList().block();
         assertNotNull(events);
-        assertEquals("sources", events.getFirst().event());
+        assertEquals("research_step", events.getFirst().event());
+        assertEquals("sources", events.get(events.size() - 2).event());
         assertEquals("结论：需准备身份证和户口本 [E1]", events.getLast().data());
         var system = model.prompt.get().getInstructions().stream().map(m -> m.getText()).reduce("", String::concat);
         assertTrue(system.contains("深度分析"));
@@ -140,6 +159,89 @@ class PolicyMainFlowTest {
         assertFalse(system.contains("webSearchAdvanced"));
         assertFalse(system.contains("readOfficialPage"));
         assertFalse(system.contains("doTerminate"));
+    }
+
+    @Test void researchSearchesForMissingNoticeAndUsesMergedEvidenceForFinalCitations() {
+        String question = "《大兴区核心团队奖励和服务办法》现在还有效吗？";
+        String query = "废止 大兴区核心团队奖励和服务办法";
+        var oldPolicy = new Document("old", "第一条 申请核心团队奖励。", Map.of(
+                "title", "大兴区核心团队奖励和服务办法", "validity_status", "VALID"));
+        var notice = new Document("notice",
+                "现决定废止《大兴区核心团队奖励和服务办法》。本通知自发布之日起施行。", Map.of(
+                        "title", "关于废止《大兴区核心团队奖励和服务办法》的通知",
+                        "implementation_date", "2026-12-07", "source_url", "https://www.bjdx.gov.cn/notice"));
+        VectorStore store = mock(VectorStore.class);
+        when(store.similaritySearch(any(SearchRequest.class))).thenAnswer(invocation -> {
+            SearchRequest request = invocation.getArgument(0);
+            if ("旧办法".equals(request.getQuery())) return List.of(oldPolicy);
+            if (query.equals(request.getQuery())) return List.of(notice);
+            return List.of();
+        });
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(question)).thenReturn("旧办法");
+        var model = new RecordingModel("旧办法已废止[E1]。",
+                "{\"action\":\"search\",\"query\":\"" + query + "\"}", "{\"action\":\"answer\"}");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+
+        var events = app.streamAnalysis(question, "research-notice", model, memory, null,
+                LocalDate.of(2026, 12, 17)).collectList().block();
+        var steps = events.stream().filter(event -> "research_step".equals(event.event()))
+                .map(event -> (PolicyResearchService.Step) event.data()).toList();
+        assertEquals(List.of("SEARCHING", "ROUND_RESULT", "SEARCHING", "ROUND_RESULT", "FINISHED"),
+                steps.stream().map(PolicyResearchService.Step::stage).toList());
+        assertEquals(query, steps.get(2).query());
+        assertEquals(List.of("notice"), steps.get(3).addedChunkIds());
+        assertEquals("REVIEW_COMPLETE", steps.getLast().outcome());
+        assertFalse(model.planningPrompts.getFirst().getUserMessage().getText().contains("现决定废止"));
+        assertTrue(model.planningPrompts.getLast().getUserMessage().getText().contains("现决定废止"));
+
+        var sourcesEvent = events.stream().filter(event -> "sources".equals(event.event())).findFirst().orElseThrow();
+        var sources = (List<?>) sourcesEvent.data();
+        assertEquals("notice", ((Map<?, ?>) sources.getFirst()).get("chunkId"));
+        assertEquals("ABOLISHED", ((Map<?, ?>) sources.getLast()).get("effectiveStatus"));
+        assertEquals("旧办法已废止[E1]。", events.getLast().data());
+        assertEquals(1, model.streamed.get());
+        assertTrue(memory.get("research-notice").stream().anyMatch(message -> question.equals(message.getText())));
+        assertFalse(memory.get("research-notice").stream().anyMatch(message -> message.getText().contains("已经使用的检索词")));
+        verify(rewriter, times(1)).doQueryRewrite(question);
+    }
+
+    @Test void researchStopsAfterTwoFollowUpsWithoutAskingTheAnswerModelToInventEvidence() {
+        VectorStore store = mock(VectorStore.class);
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("办理依据")).thenReturn("初次检索");
+        var model = new RecordingModel("不应生成",
+                "{\"action\":\"search\",\"query\":\"查文件文号\"}", "{\"action\":\"search\",\"query\":\"查发文机关\"}");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+
+        var events = app.streamAnalysis("办理依据", "research-empty", model, memory).collectList().block();
+        var terminal = (PolicyResearchService.Step) events.stream()
+                .filter(event -> "research_step".equals(event.event())).toList().getLast().data();
+        assertEquals(3, terminal.round());
+        assertEquals("LIMIT_REACHED", terminal.outcome());
+        assertEquals(0, model.streamed.get());
+        assertTrue(events.getLast().data().toString().contains("未找到足够依据"));
+        verify(store, times(3)).similaritySearch(any(SearchRequest.class));
+    }
+
+    @Test void researchDoesNotExecuteTheSameQueryTwice() {
+        VectorStore store = mock(VectorStore.class);
+        when(store.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(new Document("政策证据")));
+        QueryRewriter rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite("办理依据")).thenReturn("大兴政策");
+        var model = new RecordingModel("见原文 [E1]", "{\"action\":\"search\",\"query\":\"大兴，政策\"}");
+        var memory = MessageWindowChatMemory.builder().build();
+        var app = new PolicyApp(model, memory, new PolicyEvidenceService(store, rewriter, 5, 0.6));
+
+        var events = app.streamAnalysis("办理依据", "research-repeat", model, memory).collectList().block();
+        var terminal = (PolicyResearchService.Step) events.stream()
+                .filter(event -> "research_step".equals(event.event())).toList().getLast().data();
+        assertEquals("REPEATED_QUERY", terminal.outcome());
+        assertEquals(1, model.streamed.get());
+        verify(store).similaritySearch(any(SearchRequest.class));
     }
 
     @Test void writingModeDraftsWithWritingSkillWithoutRequiringEvidence() {

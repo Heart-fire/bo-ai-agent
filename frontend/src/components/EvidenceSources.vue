@@ -45,17 +45,6 @@
         {{ source.text }}
       </blockquote>
       <p v-else class="source-meta">本次响应未包含原文摘录，可打开来源核对。</p>
-      <details class="source-trace">
-        <summary>查看追溯详情</summary>
-        <dl>
-          <template v-for="field in traceFields" :key="field.key">
-            <template v-if="source[field.key]"
-              ><dt>{{ field.label }}</dt>
-              <dd>{{ source[field.key] }}</dd></template
-            >
-          </template>
-        </dl>
-      </details>
     </article>
   </section>
 </template>
@@ -69,13 +58,6 @@ const props = defineProps({
   showHeading: { type: Boolean, default: true }
 })
 const items = computed(() => evidenceSources(props.sources))
-const traceFields = [
-  { key: 'location', label: '原件定位' },
-  { key: 'chunkId', label: '片段编号' },
-  { key: 'versionId', label: '内容版本' },
-  { key: 'captureId', label: '采集快照' },
-  { key: 'rawSha256', label: '原件校验值' }
-]
 </script>
 
 <style scoped>
@@ -198,37 +180,7 @@ const traceFields = [
   max-height: 220px;
   overflow-y: auto;
 }
-.source-trace {
-  border-top: 1px solid #eef2f7;
-  margin-top: 12px;
-  padding-top: 10px;
-  font-size: 12px;
-  color: #64748b;
-}
-summary {
-  cursor: pointer;
-  width: fit-content;
-  line-height: 1.6;
-}
-summary:hover {
-  color: #2563eb;
-}
-dl {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  gap: 7px 10px;
-  margin-top: 10px;
-}
-dt {
-  color: #94a3b8;
-}
-dd {
-  margin: 0;
-  color: #475569;
-  word-break: break-all;
-}
-a:focus-visible,
-summary:focus-visible {
+a:focus-visible {
   outline: 2px solid #60a5fa;
   outline-offset: 2px;
 }

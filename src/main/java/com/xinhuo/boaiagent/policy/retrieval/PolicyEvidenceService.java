@@ -89,7 +89,7 @@ public class PolicyEvidenceService {
     }
 
     public Bundle retrieve(String originalQuestion, LocalDate asOf) {
-        return retrieve(originalQuestion, store instanceof PolicyHybridRetriever ? Math.max(topK, 16) : topK, asOf);
+        return retrieve(originalQuestion, searchLimit(), asOf);
     }
 
     public Bundle retrieveForPreparation(String originalQuestion) {
@@ -101,36 +101,52 @@ public class PolicyEvidenceService {
 
     private Bundle retrieve(String originalQuestion, int limit, LocalDate asOf) {
         if (asOf == null) throw new IllegalArgumentException("基准日不能为空");
+        var search = search(originalQuestion, limit);
+        return assemble(search.query(), originalQuestion, asOf, search.documents(), limit);
+    }
+
+    record SearchResult(String query, List<Document> documents) { }
+
+    int searchLimit() {
+        return store instanceof PolicyHybridRetriever ? Math.max(topK, 16) : topK;
+    }
+
+    SearchResult search(String originalQuestion, int limit) {
         String query;
         try { query = rewriter.doQueryRewrite(originalQuestion); }
         catch (RuntimeException e) { query = originalQuestion; }
         if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
         if (query == null || query.isBlank()) query = originalQuestion;
+        return new SearchResult(query, searchDocuments(query, originalQuestion, limit));
+    }
+
+    List<Document> searchDocuments(String query, String originalQuestion, int limit) {
         SearchRequest request = SearchRequest.builder().query(query)
                 .topK(limit).similarityThreshold(threshold).build();
-        List<Document> documents = store instanceof PolicyHybridRetriever hybrid
+        var documents = store instanceof PolicyHybridRetriever hybrid
                 ? hybrid.hybridSearch(originalQuestion, request)
                 : store.similaritySearch(request);
-        if (documents != null && !HISTORICAL_OR_VALIDITY_INTENT.matcher(originalQuestion == null ? "" : originalQuestion).matches()) {
+        return documents == null ? List.of() : documents;
+    }
+
+    Bundle assemble(String query, String originalQuestion, LocalDate asOf, List<Document> documents, int limit) {
+        if (!HISTORICAL_OR_VALIDITY_INTENT.matcher(originalQuestion == null ? "" : originalQuestion).matches()) {
             documents = documents.stream()
                     .sorted(Comparator.comparingInt(document -> rank(effectiveness(document.getMetadata(), asOf))))
                     .toList();
         }
-        if (documents != null) {
-            // HTML 正文与附件解析可能产生完全相同的片段，按去空白文本去重后再编号，避免重复 E# 干扰引用
-            List<Document> unique = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (Document document : documents) {
-                String key = dedupKey(document.getText());
-                if (!key.isEmpty() && !seen.add(key)) continue;
-                unique.add(document);
-            }
-            documents = unique;
+        // HTML 与附件可能重复同一片段，先按去空白文本去重。
+        List<Document> unique = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Document document : documents) {
+            String key = dedupKey(document.getText());
+            if (!key.isEmpty() && !seen.add(key)) continue;
+            unique.add(document);
         }
         List<Evidence> result = new ArrayList<>();
         int remaining = 18_000;
-        Map<String, AbolitionLink> abolitionLinks = abolitionLinks(documents);
-        if (documents != null) for (Document document : documents) {
+        Map<String, AbolitionLink> abolitionLinks = abolitionLinks(unique);
+        for (Document document : unique) {
             String text = document.getText();
             if (text == null || text.isBlank() || remaining <= 0 || result.size() >= (store instanceof PolicyHybridRetriever ? 60 : limit)) continue;
             text = text.substring(0, Math.min(text.length(), Math.min(5_000, remaining)));

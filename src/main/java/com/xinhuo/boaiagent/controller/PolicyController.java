@@ -1,6 +1,7 @@
 package com.xinhuo.boaiagent.controller;
 
 import com.xinhuo.boaiagent.app.PolicyApp;
+import com.xinhuo.boaiagent.app.SmallTalkShortPath;
 import com.xinhuo.boaiagent.config.ChatModelRegistry;
 import com.xinhuo.boaiagent.config.WritingTypeCatalog;
 import com.xinhuo.boaiagent.policy.auth.AuthPrincipal;
@@ -119,6 +120,9 @@ public class PolicyController {
         if (extraAttributes != null) attributes.putAll(extraAttributes);
         var outputChars = new AtomicLong();
         return runs.open(scope, Duration.ofMinutes(3), attributes, context -> {
+            // 纯寒暄直接回复，不进入安全检查、检索或模型调用；公文写作模式不适用。
+            String shortcut = "writing".equals(mode) ? null : SmallTalkShortPath.reply(message);
+            if (shortcut != null) return smallTalk(context, userId, rawChatId, mode, message, shortcut);
             if (blocked(message, context)) return "REJECTED";
             var memory = userId == null ? guestMemory : chatService.memoryFor(userId, rawChatId);
             var answer = new StringBuilder();
@@ -139,6 +143,19 @@ public class PolicyController {
             }
             return "COMPLETED";
         });
+    }
+
+    /** 寒暄短路径：无引用、无检索，直接下发固定回复并按需持久化会话。 */
+    private String smallTalk(SseRunCoordinator.RunContext context, UUID userId, String rawChatId,
+                             String mode, String message, String reply) {
+        context.emit("sources", List.of());
+        context.attribute("outputChars", String.valueOf(reply.length()));
+        context.emit(null, reply);
+        if (userId != null) {
+            var saved = chatService.saveTurn(userId, rawChatId, mode, message, reply, List.of());
+            context.emit("persisted", saved);
+        }
+        return "COMPLETED";
     }
 
     private static UUID currentUserId(HttpServletRequest request) {
