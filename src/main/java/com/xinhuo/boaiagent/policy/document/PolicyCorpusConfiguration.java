@@ -39,6 +39,8 @@ public class PolicyCorpusConfiguration {
     @Bean("policyVectorStore")
     VectorStore corpusVectorStore(PolicyCorpusRepository repository, PolicyCorpusRepository.Profile profile,
                                   @Qualifier("dashscopeEmbeddingModel") EmbeddingModel model) throws Exception {
+        // 干净环境首次启动时自动建表与执行已登记迁移（幂等），避免未先运行 CLI init 导致启动失败。
+        repository.initializeSchema();
         repository.ensureProfile(profile);
         return new CorpusVectorStore(repository, profile, model::embed);
     }

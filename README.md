@@ -37,22 +37,21 @@ flowchart LR
 
 ## 功能与技术亮点
 
-- **可追溯的采集入库链路**：内容寻址原件（MinIO + SHA-256）、清单校验（兼容 v1/v2）、HTML 结构化解析、附件（doc/docx/xls/xlsx/文本/正文图片）本地解析与 MinerU OCR 回落；版本、片段、向量与发布指针在短事务内切换，重复导入幂等。
-- **混合检索与证据约束**：pgvector 余弦阈值 + 关键词 IDF 加权 + RRF 融合；针对文号/印发意图补版头版记片段，命中“上述人员/前款”自动补上一条；证据总预算 18,000 字符并编号 `[E#]`，无证据时直接返回资料缺口、不调用模型。
-- **版本元数据进入回答链路**：`document_no / issuing_organs / region / category / written_date / publish_date / implementation_date / abolition_date / validity_status` 从清单入库并随检索返回；内部字段与效力枚举不直接暴露给用户，仅在明确提问时用自然语言作答。
+- **可追溯的采集入库链路**：内容寻址原件（MinIO + SHA-256）、清单校验（兼容 v1/v2）、HTML 结构化解析、附件（doc/docx/xls/xlsx/文本/正文图片）本地解析与 MinerU OCR 回落；抓取解析按标题/发文机关提取区级 `region`，并可从正文“自印发/发布之日起施行”条款结合成文/发布日期推断缺省实施日期；版本、片段、向量与发布指针在短事务内切换，重复导入幂等。
+- **混合检索与证据约束**：pgvector 余弦阈值 + 关键词 IDF 加权 + 三路 RRF（改写查询语义 + 原问题语义 + 关键词）；短通知（≤10 片段且无“第X条”）命中补齐全文，资金/条件类问题补相邻条款，文号/印发/施行意图补版头版记片段，命中“上述人员/前款”自动补上一条；证据总预算 18,000 字符并编号 `[E#]`，无证据时直接返回资料缺口、不调用模型；同一轮证据内按基准日把被废止旧文件关联为 `ABOLISHED`。
+- **版本元数据进入回答链路**：`document_no / issuing_organs / region / category / written_date / publish_date / implementation_date / abolition_date / validity_status` 从清单入库并随检索返回；证据上下文区分成文/印发日期与网页发布日期；内部字段与效力枚举不直接暴露给用户，仅在明确提问时用自然语言作答。
+- **后台向量更新与发布核验闭环**：管理后台「触发向量更新」与 CLI `apply-update` 共用 `PolicyUpdateService`，按批次 `changes.json` 只导入 NEW/CHANGED，逐条回查 `found/indexed/metadataMatches`；抓取服务仅在主应用 `verified=true` 时记 `SUCCESS`，核验明细写入 `crawl_run.vector_result`（Flyway V4），批次详情展示目标条目、发布状态与失败原因。
 - **三种模式**：快速回答（游客可用）、深度思考（登录后、仅基于已入库资料分析）、公文写作（文种白名单，事实只取用户素材，缺失项标【待补】）。
 - **运行治理与安全**：Redis Lua 会话互斥/全局并发/租约，SSE 有界线程池、超时与断连取消；PBKDF2 密码哈希、登录注册 Redis 限流、认证审计、CSRF 确认头、Spring Session Redis；`traceId=runId` 日志与 Redis 运行指标。
-- **评测与回归**：31 道固定评测题覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效、深度分析、公文写作等类目；脚本解析 SSE 校验完成状态、关键词组、禁用结论、引用合法性与来源/时效状态，并配套 LLM-as-judge 引用支持度评审（Rubric v1）。后端 `policy-checks` 全量 164 项（含 59 项环境依赖跳过）。
+- **评测与回归**：40 道固定评测题覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效、废止前后、地区适用范围、适用性追问、深度分析、公文写作等类目；脚本解析 SSE 校验完成状态、关键词组、禁用结论、引用合法性与来源/时效状态，并配套 LLM-as-judge 引用支持度评审（Rubric v1）。后端 `policy-checks` 全量 187 项（含 8 项环境依赖跳过）。
 
-## 评测结果（2026-12-16，`deepseek-flash`）
+## 评测结果（2026-12-17，`deepseek-flash`）
 
-- 语料快照：本机 191 篇已发布文档 / 10,317 个片段 / 90 个已索引附件。
-- 机械校验：**30 / 31 通过，0 失败，1 跳过**（研究模式需登录），覆盖材料、资格、资格追问、新旧政策、资料缺失、跨区、附件取证、时效等类目；时效类目 5/5 通过。
-- 说明：机械校验按关键词组、禁用结论、`[E#]` 引用合法性与来源/时效状态判定，对同义表述敏感；本轮全量运行中曾出现语义正确但同义词未收录的误判，已补充词表。
-- 引用支持度评审（Rubric v1，judge=`deepseek-chat`）：28 道问答 / **127 条结论**，`supported=123`、`partially_supported=2`、`unsupported=0`、`contradicted=0`、`uncited=2`；`supportedRate=96.9%`，`groundedRate=98.4%`，`unsupportedRate=0.0%`。
-  - 此前基线的 2 条引用编号错配（`qa-approval-process` 的 E9、`qa-maxed-period` 的 E13）已通过证据去重、引用规则收紧与确定性引用修正修复，`unsupported` 从 2 降为 0。
-  - 2 条 `partially_supported` 为回答表述略强于所引证据；2 条 `uncited` 为过渡安排等说明性结论未挂引用。
-  - Judge 与回答模型同源，结果用于回归参考，语义准确性仍需结合报告人工抽检。
+- 评测集：**40 题**（v3，含 P1 新增 9 道适用性用例：大兴/密云废止前后、通州博士后 PDF 附件金额、通州/顺义跨区适用、未说明地区追问、印发日与网站发布日期区分；4 道旧题题干补“海淀区”）。
+- P1 新增 9 题真实模型：**连续两轮 9/9 通过**（2026-12-17，`evaluation/reports/p1-all-20261217-v10-r1.json`、`-r2.json`，运行报告不入库）。
+- 旧 QA 回归（28 题）：27/28；唯一失败为 `**本区**户籍` 的 Markdown 强调符号导致关键词漏判，`policy-eval.mjs` 已对关键词匹配去除 Markdown 标记并单题复测通过；旧 31 题全量基线为 2026-12-16 的 30/31（1 题研究模式需登录跳过）。
+- 引用支持度评审（Rubric v1，2026-12-16 旧基线，judge=`deepseek-chat`）：28 道问答 / **127 条结论**，`supported=123`、`partially_supported=2`、`unsupported=0`、`contradicted=0`、`uncited=2`；`supportedRate=96.9%`，`groundedRate=98.4%`，`unsupportedRate=0.0%`（P1 新题尚未重跑 judge）。
+- 说明：机械校验按关键词组、禁用结论、`[E#]` 引用合法性与来源/时效状态判定，对同义表述敏感，已补充同义词但语义仍以人工抽检与 judge 报告为准；judge 与回答模型同源，仅作回归参考。
 
 ## 技术栈
 
@@ -63,7 +62,9 @@ flowchart LR
 | 前端 | Vue 3、Vite、Axios、marked、DOMPurify |
 | 测试 | JUnit 5、Mockito、Node Test Runner |
 
-## 本地启动
+## 本地启动（干净环境可复现路径）
+
+前置：JDK 21、Node.js 20+、Docker，以及可用的模型 API Key（`DASHSCOPE_API_KEY` 用于 Embedding 与通义模型，`DEEPSEEK_API_KEY` 用于默认回答模型）。抓取演示还需要能访问 `www.beijing.gov.cn`。
 
 ### 1. 启动依赖服务
 
@@ -75,36 +76,48 @@ docker compose -f deploy/compose.policy-local.yml up -d
 
 ### 2. 配置环境变量
 
-复制 `.env.example` 为 `.env`（不要提交到 Git），填写模型 API Key：
-
 ```bash
-cp .env.example .env
+cp .env.example .env   # .env 已被忽略，不要提交
 ```
+
+至少填写：
 
 ```text
 DASHSCOPE_API_KEY=...
 DEEPSEEK_API_KEY=...
+# 两个服务必须相同；可用 openssl rand -hex 16 生成
+POLICY_INTERNAL_TOKEN=...
+# 本地演示的管理员账号（首次启动自动创建/更新）
+POLICY_AUTH_DEFAULT_ADMIN_USERNAME=...
+POLICY_AUTH_DEFAULT_ADMIN_PASSWORD=...
 ```
 
-可选账号安全配置：`POLICY_AUTH_REGISTER_ENABLED`、`POLICY_AUTH_LOGIN_MAX_FAILURES`、`POLICY_AUTH_LOCK_MINUTES`、`POLICY_AUTH_REGISTER_MAX_PER_HOUR`。
-
-默认管理员账号通过本地配置项 `policy.auth.default-admin-username` / `policy.auth.default-admin-password`（或环境变量 `POLICY_AUTH_DEFAULT_ADMIN_USERNAME` / `POLICY_AUTH_DEFAULT_ADMIN_PASSWORD`）提供，不写入仓库与文档；未配置时启动引导跳过。
-
-### 3. 启动后端
+### 3. 启动主应用（8123）
 
 Git Bash 示例：
 
 ```bash
-cd bo-ai-agent
 export JAVA_HOME=/e/JDK21   # Windows 本机路径按实际调整
 set -a; . ./.env; set +a
 ./mvnw -q -Dmaven.test.skip=true spring-boot:run \
   -Dspring-boot.run.profiles=local,policy-local
 ```
 
-后端地址：`http://127.0.0.1:8123/api`。
+首次启动会自动建 `policy_corpus` 表并执行已登记迁移（幂等），并校验 `t_embedding_profile`；账号/会话表按既有逻辑自动建表。后端地址：`http://127.0.0.1:8123/api`。
 
-### 4. 启动前端
+### 4. 启动抓取服务（8124）
+
+另开终端，在仓库根目录执行（同样加载 `.env`，确保 `POLICY_INTERNAL_TOKEN` 与主应用一致）：
+
+```bash
+export JAVA_HOME=/e/JDK21
+set -a; . ./.env; set +a
+./mvnw -q -f policy-crawler/pom.xml spring-boot:run
+```
+
+抓取服务启动时由 Flyway 自动迁移 `policy_crawl`。如修改了抓取服务默认配置，也可通过 `POLICY_CRAWL_JDBC_URL`、`POLICY_AGENT_BASE_URL` 覆盖。
+
+### 5. 启动前端（5173）
 
 ```bash
 cd frontend
@@ -114,27 +127,49 @@ npx vite --host 0.0.0.0 --port 5173 --strictPort
 
 打开 `http://127.0.0.1:5173/`。
 
+### 6. 演示：真实抓取 → 向量更新 → 发布核验 → 问答
+
+干净环境资料库为空，先抓一批北京政策（抓取会写入 `policy_crawl` 与 MinIO 清单，向量更新才写入 `policy_corpus`）：
+
+- **页面方式**：登录管理员 → 管理后台 → 数据采集 → 站点 `bjpolicy` → 开始抓取（建议 limit 10–15）→ 等待批次完成 → 在批次详情点击「触发向量更新」→ 查看「向量发布核验」中逐条 `PUBLISHED` 与摘要 `verified=true` → 回到首页询问该批次政策内容并查看引用。
+- **脚本方式**（同一流程，退出码 0 表示抓取完成且发布核验通过）：
+
+```bash
+set -a; . ./.env; set +a
+node evaluation/scripts/demo-vector-update.mjs --limit 10
+```
+
+脚本会打印 `runId`、抓取统计、`vectorStatus`、`publicationSummary` 与逐条目标核验结果；核心判据是主应用返回 `status=VERIFIED/verified=true`，而不是接口 HTTP 2xx。
+
 ## 测试与评测
 
 ```bash
-# 后端核心测试（可选启用真实测试库/Redis/MinIO 集成）
+# 后端测试（policy-checks；可选 POLICY_INGEST_TEST_DB=true 启用本机测试库集成用例）
 cd bo-ai-agent
 export JAVA_HOME=/e/JDK21
 ./mvnw -q -Ppolicy-checks test
+
+# 抓取模块测试（可选 POLICY_CRAWL_TEST_DB=true 启用本机 policy_crawl_test 集成用例）
+./mvnw -q -f policy-crawler/pom.xml test
 
 # 前端测试与构建
 cd frontend
 node --test src/api/*.test.js src/utils/*.test.js
 npm run build
 
-# 固定评测基线（需后端运行）
+# 固定评测基线（需后端已启动；可加 --cases id1,id2 / --model 指定子集）
 cd ..
 node evaluation/scripts/policy-eval.mjs --model deepseek-flash
 
 # 引用支持度评审（需先生成评测报告；Judge 参数可用 JUDGE_* 覆盖）
 export DEEPSEEK_API_KEY=...
 node evaluation/scripts/judge-citations.mjs --report evaluation/reports/<报告>.json
+
+# 政策变更定向回归（读取 changes.json / apply-update 结果报告）
+node evaluation/scripts/policy-update-eval.mjs --changes <changes.json>
 ```
+
+CI（`.github/workflows/ci.yml`）只运行确定性检查：后端 `policy-checks`（含 pgvector service 集成测试）、抓取模块单元测试、脚本单测、前端测试与构建。真实模型评测与 judge 因需要外部 API 凭据与费用，保持手动执行。
 
 ## 项目结构
 
@@ -155,7 +190,7 @@ src/main/java/com/xinhuo/boaiagent/
 frontend/          Vue 3 前端（问答与公文写作首页 + 统一管理后台：问答管理 / 数据采集）
 policy-crawler/    独立政策抓取服务（站点抓取、调度、向量触发，含独立前后端）
 deploy/            部署文件（Dockerfile、docker-compose）
-evaluation/        固定评测题集与评测脚本
+evaluation/        固定评测题集与评测脚本（含 demo-vector-update.mjs 端到端演示脚本）
 assets/            文档截图等静态资源
 src/main/resources/
   skills/         内置 Prompt Skill（问答/深度思考/公文写作）
@@ -164,8 +199,8 @@ src/main/resources/
 
 ## 边界与后续方向
 
-- 当前语料以北京/海淀政策为主；多城市扩展依赖来源清单与 `region` 字段，尚未实现按地区强过滤与历史版本检索。时效已支持按 `asOf` 基准日软排序与标注，但库内多数文档缺少实施/废止日期，只能标为「库内未收录明确时效信息」。
-- 评测包含机械校验与 LLM-as-judge 引用支持度脚本（Rubric v1），尚未接入多模型 A/B 与 CI 评测门禁（CI 仅运行后端测试与前端测试/构建）。
+- 当前语料以北京及区级政策为主；多城市扩展依赖来源清单与 `region` 字段，尚未实现按地区强过滤与完整历史版本检索。时效支持按 `asOf` 基准日软排序与标注，废止通知可在同一轮证据内关联被废止旧文件，但历史存量文档的 `region`/实施日期元数据未自动回填（新抓取生效），多数文档仍标为「库内未收录明确时效信息」。
+- 评测包含机械校验与 LLM-as-judge 引用支持度脚本（Rubric v1），尚未接入多模型 A/B 与 CI 真实模型评测门禁；CI 只覆盖确定性检查，机械关键词判定对同义表述敏感，报告需结合人工抽检。
 - 游客对话记忆为单实例进程内 30 分钟滑动窗口（重启后丢失）；登录账号每轮从 PostgreSQL 加载最近 20 条并持久化。多实例游客记忆、多租户、RBAC、生产级 SLA、Prometheus/告警、真实 token 成本统计未实现。
 - 历史办事准备模块保留后端接口与数据，前端入口已撤下。
 - 第三方公文写作行业包不随仓库分发；如需商用请自行确认相应许可。
