@@ -84,7 +84,7 @@ class AttachmentIngestIntegrationTest {
             statement.execute("TRUNCATE policy_ingestion.t_policy_ingest_task");
             statement.execute("TRUNCATE policy_corpus.t_policy_attachment,policy_corpus.t_document_index,"
                     + "policy_corpus.t_policy_embedding,policy_corpus.t_policy_chunk,policy_corpus.t_source_capture,"
-                    + "policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_embedding_profile");
+                    + "policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_policy_metadata_snapshot,policy_corpus.t_embedding_profile");
         }
     }
 
@@ -733,7 +733,48 @@ class AttachmentIngestIntegrationTest {
 
     private record Fixture(UUID captureId, List<AttachmentCorpusRepository.AttachmentRecord> attachments) { }
 
+    @Test
+    void parentMetadataOnlyChangeUpdatesAttachmentMetadataWithoutReparsing() throws Exception {
+        byte[] attachmentDoc = docx("附件补贴标准为每月 2000 元，用于验证父政策元数据更新后附件展示跟随。");
+        String url = "https://zyk.bjhd.gov.cn/files/meta-subsidy.docx";
+        String type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        String body = "attachment parent metadata body with enough characters";
+        var first = importWithAttachments("meta-att-1", "2026-12-14T10:00:00+08:00", body,
+                List.of(link(url, "补贴标准附件", attachmentDoc, type)), "2027-12-31", "VALID", "现行有效");
+        enqueue(first.attachments());
+        worker().runAvailable(10, 2);
+        var before = corpus.search(PROFILE, new float[]{1, 0, 0}, 20, 0.5).stream()
+                .filter(d -> String.valueOf(d.getMetadata().get("source_url")).equals(url))
+                .findFirst().orElseThrow();
+        assertEquals("VALID", before.getMetadata().get("validity_status"));
+        assertEquals("", before.getMetadata().get("document_no"));
+
+        var firstAttachment = attachments.find(first.attachments().getFirst().id()).orElseThrow();
+        UUID firstAttachmentVersion = firstAttachment.versionId();
+        assertNotNull(firstAttachmentVersion);
+        var second = importWithAttachments("meta-att-2", "2026-12-15T10:00:00+08:00", body,
+                List.of(link(url, "补贴标准附件", attachmentDoc, type)), "2026-12-31", "INVALID", "已废止");
+        assertEquals(0, second.attachments().size());
+        var kept = attachments.find(firstAttachment.id()).orElseThrow();
+        assertEquals("INDEXED", kept.status());
+        assertEquals(firstAttachmentVersion, kept.versionId());
+        assertEquals(2, count("policy_corpus.t_policy_version"));
+        var after = corpus.search(PROFILE, new float[]{1, 0, 0}, 20, 0.5).stream()
+                .filter(d -> String.valueOf(d.getMetadata().get("source_url")).equals(url))
+                .findFirst().orElseThrow();
+        assertEquals("INVALID", after.getMetadata().get("validity_status"));
+        assertEquals("2026-12-31", after.getMetadata().get("abolition_date"));
+        assertEquals("已废止", after.getMetadata().get("validity_raw"));
+        assertEquals("", after.getMetadata().get("document_no"));
+        assertTrue(after.getMetadata().get("title").toString().contains("附件：补贴标准附件"));
+    }
+
     private Fixture importWithAttachments(String batch, String fetchedAt, String body, List<ObjectNode> links) throws Exception {
+        return importWithAttachments(batch, fetchedAt, body, links, "2027-12-31", "VALID", "现行有效");
+    }
+
+    private Fixture importWithAttachments(String batch, String fetchedAt, String body, List<ObjectNode> links,
+                                          String abolitionDate, String validityStatus, String validityRaw) throws Exception {
         Files.createDirectories(root);
         byte[] html = ("<meta charset='utf-8'><title>合成政策通知</title><article><p>" + body + "</p></article>")
                 .getBytes(StandardCharsets.UTF_8);
@@ -745,8 +786,8 @@ class AttachmentIngestIntegrationTest {
                 .put("raw_bytes", html.length).put("content_selector", "article")
                 .put("document_no", "京测〔2026〕1号").put("region", "北京市").put("category", "通知")
                 .put("written_time", "2026-12-01").put("publish_time", "2026-12-02")
-                .put("implementation_date", "2026-12-10").put("abolition_date", "2027-12-31")
-                .put("validity_status", "VALID").put("validity_raw", "现行有效");
+                .put("implementation_date", "2026-12-10").put("abolition_date", abolitionDate)
+                .put("validity_status", validityStatus).put("validity_raw", validityRaw);
         entry.putArray("issuing_organs").add("合成市人力资源和社会保障局").add("合成市财政局");
         ArrayNode array = entry.putArray("links");
         links.forEach(array::add);

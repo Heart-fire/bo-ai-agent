@@ -36,6 +36,7 @@ public class CrawlRunService {
     private final CrawlAttachmentMapper attachments;
     private final CrawlPolicyMapper policies;
     private final ObjectMapper mapper;
+    private final ChangeDetector changeDetector;
 
     public CrawlRunService(CrawlRunMapper runs, CrawlRootMapper roots, CrawlIndexMapper indexes,
                            CrawlGuideMapper guides, CrawlErrorMapper errors, CrawlAttachmentMapper attachments,
@@ -48,6 +49,7 @@ public class CrawlRunService {
         this.attachments = attachments;
         this.policies = policies;
         this.mapper = mapper;
+        this.changeDetector = new ChangeDetector(mapper);
     }
 
     public record StartRunRequest(String siteCode, String batchId, String triggerType, int targetLimit,
@@ -250,12 +252,12 @@ public class CrawlRunService {
             changeType = "NEW";
         } else {
             var prev = existing.get();
-            boolean same = fingerprint.equals(prev.fingerprint()) || sameSnapshot(prev.snapshotJson(), snapshotJson);
+            boolean same = fingerprint.equals(prev.fingerprint()) || changeDetector.sameSnapshot(prev.snapshotJson(), snapshotJson);
             if (same) {
                 changeType = "UNCHANGED";
             } else {
                 changeType = "CHANGED";
-                detailJson = diffFields(prev.snapshotJson(), snapshotJson);
+                detailJson = changeDetector.diffFields(prev.snapshotJson(), snapshotJson);
             }
         }
         guides.updateChange(guideId, changeType, detailJson);
@@ -279,35 +281,6 @@ public class CrawlRunService {
 
     public List<CrawlModels.Policy> listPolicies(String siteCode, int limit, int offset) {
         return policies.listBySite(siteCode, Math.max(1, Math.min(limit, 200)), Math.max(0, offset));
-    }
-
-    private boolean sameSnapshot(String prevJson, String newJson) {
-        try {
-            JsonNode prev = mapper.readTree(prevJson == null || prevJson.isBlank() ? "{}" : prevJson);
-            JsonNode next = mapper.readTree(newJson);
-            return prev != null && next != null && prev.equals(next);
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private String diffFields(String prevJson, String newJson) {
-        try {
-            JsonNode prev = mapper.readTree(prevJson == null || prevJson.isBlank() ? "{}" : prevJson);
-            JsonNode next = mapper.readTree(newJson);
-            Set<String> keys = new TreeSet<>();
-            if (prev != null) prev.fieldNames().forEachRemaining(keys::add);
-            if (next != null) next.fieldNames().forEachRemaining(keys::add);
-            List<String> changed = new ArrayList<>();
-            for (String key : keys) {
-                JsonNode a = prev == null ? null : prev.get(key);
-                JsonNode b = next == null ? null : next.get(key);
-                if (a == null ? b != null : !a.equals(b)) changed.add(key);
-            }
-            return mapper.writeValueAsString(Map.of("changedFields", changed));
-        } catch (Exception e) {
-            return "{}";
-        }
     }
 
     @Transactional

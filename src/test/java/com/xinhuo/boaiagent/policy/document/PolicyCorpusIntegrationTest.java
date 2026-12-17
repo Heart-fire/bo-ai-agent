@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,7 +54,7 @@ class PolicyCorpusIntegrationTest {
     @BeforeEach void clearDedicatedSchemaData() throws Exception {
         try (var connection = connections.open(); var statement = connection.createStatement()) {
             statement.execute("TRUNCATE policy_corpus.t_policy_attachment,policy_corpus.t_document_index,policy_corpus.t_policy_embedding,policy_corpus.t_policy_chunk,"
-                    + "policy_corpus.t_source_capture,policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_embedding_profile");
+                    + "policy_corpus.t_source_capture,policy_corpus.t_policy_version,policy_corpus.t_policy_document,policy_corpus.t_policy_metadata_snapshot,policy_corpus.t_embedding_profile");
         }
     }
 
@@ -95,6 +96,7 @@ class PolicyCorpusIntegrationTest {
         index(manifest("again", "2026-11-29T10:00:00+08:00", body));
         assertEquals(1, count("t_policy_document")); assertEquals(1, count("t_policy_version"));
         assertEquals(2, count("t_source_capture")); assertEquals(1, count("t_policy_embedding"));
+        assertEquals(1, count("t_policy_metadata_snapshot"));
         assertEquals(1, query().size());
         assertTrue(query().getFirst().getMetadata().containsKey("raw_sha256"));
         repository.initializeSchema();
@@ -267,6 +269,107 @@ class PolicyCorpusIntegrationTest {
         var expanded = repository.expandSections(PROFILE, third, 12);
         assertTrue(expanded.stream().anyMatch(document -> document.getText().contains("合成对象为甲类人员")));
         assertFalse(expanded.stream().anyMatch(document -> document.getText().contains("其他无关内容")));
+    }
+
+    @Test void metadataOnlyChangePublishesNewSnapshotWithoutNewVersionOrEmbeddingCall() throws Exception {
+        String body = "合成测试指南，不是真实政策。用于验证正文不变仅元数据变更时的快照发布与旧快照追溯。";
+        index(manifest("meta-v1", "2026-12-14T10:00:00+08:00", body));
+        UUID oldVersionId = singleUuid("SELECT version_id FROM policy_corpus.t_document_index");
+        UUID oldSnapshotId = singleUuid("SELECT metadata_id FROM policy_corpus.t_document_index");
+        assertEquals(1, count("t_policy_version"));
+        assertEquals(1, count("t_policy_metadata_snapshot"));
+        assertEquals(1, count("t_policy_embedding"));
+
+        Path changed = manifest("meta-v2", "2026-12-15T10:00:00+08:00", body);
+        var entry = (com.fasterxml.jackson.databind.node.ObjectNode) CorpusFiles.JSON.readTree(Files.readString(changed));
+        entry.put("abolition_date", "2026-12-31").put("validity_status", "INVALID").put("validity_raw", "已废止");
+        Files.writeString(changed, entry.toString() + "\n");
+        java.util.concurrent.atomic.AtomicInteger encoderCalls = new java.util.concurrent.atomic.AtomicInteger();
+        new HtmlCorpusImporter(repository).importManifest(root, changed, PROFILE, text -> {
+            encoderCalls.incrementAndGet();
+            return text.stream().map(t -> new float[]{1, 0, 0}).toList();
+        });
+        assertEquals(0, encoderCalls.get());
+        assertEquals(1, count("t_policy_version"));
+        assertEquals(2, count("t_policy_metadata_snapshot"));
+        assertEquals(oldVersionId, singleUuid("SELECT version_id FROM policy_corpus.t_document_index"));
+        UUID newSnapshotId = singleUuid("SELECT metadata_id FROM policy_corpus.t_document_index");
+        assertNotEquals(oldSnapshotId, newSnapshotId);
+
+        var meta = query().getFirst().getMetadata();
+        assertEquals("2026-12-31", meta.get("abolition_date"));
+        assertEquals("INVALID", meta.get("validity_status"));
+        assertEquals("已废止", meta.get("validity_raw"));
+        var keywordDocs = repository.searchKeywords(PROFILE, new String[]{"合成测试指南"}, 3);
+        assertFalse(keywordDocs.isEmpty());
+        assertEquals("2026-12-31", keywordDocs.getFirst().getMetadata().get("abolition_date"));
+        assertEquals("INVALID", keywordDocs.getFirst().getMetadata().get("validity_status"));
+        var expanded = repository.expandSections(PROFILE, keywordDocs, 12);
+        assertFalse(expanded.isEmpty());
+        assertTrue(expanded.stream().allMatch(d -> "INVALID".equals(d.getMetadata().get("validity_status"))));
+        var evidenceStore = new CorpusVectorStore(repository, PROFILE, text -> new float[]{1, 0, 0});
+        var rewriter = mock(QueryRewriter.class);
+        when(rewriter.doQueryRewrite(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var bundle = new PolicyEvidenceService(evidenceStore, rewriter, 5, 0.6)
+                .retrieve("合成测试指南", java.time.LocalDate.of(2027, 1, 1));
+        assertFalse(bundle.evidence().isEmpty());
+        assertEquals("2026-12-31", bundle.evidence().getFirst().abolitionDate());
+        assertEquals("INVALID", bundle.evidence().getFirst().validityStatus());
+        assertEquals("ABOLISHED", bundle.evidence().getFirst().effectiveStatus());
+
+        try (var connection = connections.open();
+             var snapshot = connection.prepareStatement(
+                     "SELECT validity_status, abolition_date::text AS abolition FROM policy_corpus.t_policy_metadata_snapshot WHERE id=?");
+             var version = connection.prepareStatement(
+                     "SELECT validity_status, abolition_date::text AS abolition FROM policy_corpus.t_policy_version WHERE id=?")) {
+            snapshot.setObject(1, oldSnapshotId);
+            try (var result = snapshot.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals("VALID", result.getString("validity_status"));
+                assertEquals("2027-12-31", result.getString("abolition"));
+            }
+            version.setObject(1, oldVersionId);
+            try (var result = version.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals("VALID", result.getString("validity_status"));
+                assertEquals("2027-12-31", result.getString("abolition"));
+            }
+        }
+
+        // 同批重跑幂等：版本、快照、发布指针都不变。
+        index(changed);
+        assertEquals(1, count("t_policy_version"));
+        assertEquals(2, count("t_policy_metadata_snapshot"));
+        assertEquals(newSnapshotId, singleUuid("SELECT metadata_id FROM policy_corpus.t_document_index"));
+        assertEquals(oldVersionId, singleUuid("SELECT version_id FROM policy_corpus.t_document_index"));
+
+        // 旧批次晚到不能把发布指针回退到旧元数据。
+        index(manifest("meta-v0", "2026-12-01T10:00:00+08:00", body));
+        assertEquals(newSnapshotId, singleUuid("SELECT metadata_id FROM policy_corpus.t_document_index"));
+        assertEquals("INVALID", query().getFirst().getMetadata().get("validity_status"));
+        assertEquals("2026-12-31", query().getFirst().getMetadata().get("abolition_date"));
+
+        var published = repository.verifyUpdatePublication("synthetic-source", "meta-v2", "guide-one");
+        assertEquals(true, published.get("found"));
+        assertEquals(true, published.get("indexed"));
+        assertEquals(true, published.get("metadataMatches"));
+        assertEquals("2026-12-31", published.get("abolitionDate"));
+        assertEquals("INVALID", published.get("validityStatus"));
+        var staleBatch = repository.verifyUpdatePublication("synthetic-source", "meta-v1", "guide-one");
+        assertEquals(true, staleBatch.get("indexed"));
+        assertEquals(false, staleBatch.get("metadataMatches"));
+        var unknown = repository.verifyUpdatePublication("synthetic-source", "meta-v2", "missing-guide");
+        assertEquals(false, unknown.get("found"));
+        assertEquals(false, unknown.get("indexed"));
+        assertEquals(false, unknown.get("metadataMatches"));
+    }
+
+    private UUID singleUuid(String sql) throws Exception {
+        try (var connection = connections.open(); var statement = connection.createStatement();
+             var result = statement.executeQuery(sql)) {
+            assertTrue(result.next());
+            return result.getObject(1, UUID.class);
+        }
     }
 
     @Test void versionMetadataIsPersistedFromManifestEntry() throws Exception {
