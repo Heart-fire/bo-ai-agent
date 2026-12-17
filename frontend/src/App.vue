@@ -14,7 +14,7 @@
 }
 
 html, body {
-  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-family: var(--policy-chat-font);
   font-size: 16px;
   background-color: #f8f9fc;
   color: #1e293b;

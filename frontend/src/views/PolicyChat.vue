@@ -21,34 +21,45 @@
           <img class="brand-logo" src="/logo.svg" alt="" />
           <strong>政策通</strong>
         </button>
+        <ElButton
+          text
+          circle
+          ref="historySearchButton"
+          class="sidebar-search-button"
+          :icon="Search"
+          aria-label="搜索对话"
+          aria-controls="policy-history-search"
+          :aria-expanded="historySearchOpen"
+          title="搜索对话"
+          @click="toggleHistorySearch"
+        />
       </div>
-      <button type="button" class="new-chat" @click="handleNewChat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M15 4H6a2 2 0 0 0-2 2v11l4-3h8a2 2 0 0 0 2-2V9m0-7v5m-2.5-2.5h5" />
-        </svg>
-        新建对话
-      </button>
+      <ElButton class="new-chat" :icon="ChatDotRound" @click="handleNewChat">新建对话</ElButton>
       <nav class="feature-nav" aria-label="个人功能">
         <button type="button" @click="openFavorites">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
-            <path d="m12 3 2.8 5.7 6.3.9-4.6 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z" />
-          </svg>
+          <ElIcon aria-hidden="true"><Star /></ElIcon>
           收藏夹
           <span v-if="authUser && favorites.length" class="favorite-count">{{ favorites.length }}</span>
         </button>
       </nav>
-      <label class="history-search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-          <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
-        </svg>
-        <input
+      <div id="policy-history-search" v-show="historySearchOpen" class="history-search">
+        <ElInput
+          ref="historySearchInput"
           v-model="historyQuery"
+          :prefix-icon="Search"
           type="search"
           :placeholder="authUser ? '搜索历史对话' : '搜索临时对话'"
           :aria-label="authUser ? '搜索历史对话' : '搜索临时对话'"
+          @keydown.esc.stop.prevent="closeHistorySearch(true)"
         />
-      </label>
-      <div class="history-heading">{{ authUser ? '历史对话' : '临时对话' }}</div>
+      </div>
+      <div class="history-heading">对话历史</div>
+      <ElButton
+        v-if="!authUser"
+        class="history-login"
+        round
+        @click="requireLogin('账号登录')"
+      >登录同步历史对话</ElButton>
       <nav
         class="history-list"
         :aria-label="authUser ? '历史对话' : '临时对话'"
@@ -65,27 +76,21 @@
             :title="session.title"
             @click="selectSession(session)"
           >
-            <span aria-hidden="true">◫</span><span>{{ session.title }}</span>
+            <ElIcon aria-hidden="true"><ChatLineSquare /></ElIcon><span>{{ session.title }}</span>
           </button>
-          <button
+          <ElButton
             v-if="authUser"
-            type="button"
+            text
+            circle
+            :icon="Delete"
             class="history-delete"
             aria-label="删除对话"
             title="删除对话"
             @click.stop="deleteAccountSession(session)"
-          >
-            ×
-          </button>
+          />
         </div>
-        <p v-if="!visibleSessions.length" class="history-empty">
-          {{
-            historyQuery
-              ? '没有匹配的对话'
-              : authUser
-                ? '还没有历史对话，提问后自动保存'
-                : '本次访问的对话显示在这里'
-          }}
+        <p v-if="!visibleSessions.length && (historyQuery.trim() || authUser)" class="history-empty">
+          {{ historyQuery.trim() ? '没有匹配的对话' : '还没有历史对话' }}
         </p>
       </nav>
       <footer class="sidebar-footer">
@@ -98,10 +103,10 @@
               aria-label="账号菜单"
             >
               <button type="button" role="menuitem" @click="openProfileFromMenu">
-                <span aria-hidden="true">◯</span> 个人中心
+                <ElIcon aria-hidden="true"><User /></ElIcon> 个人中心
               </button>
               <button type="button" role="menuitem" @click="openFavoritesFromMenu">
-                <span aria-hidden="true">☆</span> 我的收藏
+                <ElIcon aria-hidden="true"><Star /></ElIcon> 我的收藏
               </button>
               <button
                 v-if="authUser.role === 'ADMIN'"
@@ -109,19 +114,19 @@
                 role="menuitem"
                 @click="openAdmin"
               >
-                <span aria-hidden="true">⚙</span> 管理后台
+                <ElIcon aria-hidden="true"><Setting /></ElIcon> 管理后台
               </button>
               <RouterLink to="/docs" role="menuitem">
-                <span aria-hidden="true">▤</span> 使用说明
+                <ElIcon aria-hidden="true"><QuestionFilled /></ElIcon> 使用说明
               </RouterLink>
               <div class="account-menu-divider"></div>
               <button
                 type="button"
                 role="menuitem"
                 class="danger"
-                @click="logout"
+                @click="openLogoutConfirm"
               >
-                <span aria-hidden="true">⎋</span> 退出登录
+                <ElIcon aria-hidden="true"><SwitchButton /></ElIcon> 退出登录
               </button>
             </div>
           </Transition>
@@ -139,16 +144,10 @@
               alt=""
               @error="onAvatarError"
             />
-            <span class="account-info">
-              <strong>{{ displayNameOf(authUser) }}</strong>
-              <small
-                >{{ authUser.role === 'ADMIN' ? '管理员 · ' : ''
-                }}{{ authUser.username }}</small
-              >
-            </span>
-            <span class="account-chevron" aria-hidden="true">{{
-              accountMenuOpen ? '⌄' : '⌃'
-            }}</span>
+            <span class="account-name-label">{{ displayNameOf(authUser) }}</span>
+            <ElIcon class="account-chevron" aria-hidden="true">
+              <component :is="accountMenuOpen ? ArrowDown : ArrowUp" />
+            </ElIcon>
           </button>
           <button
             v-else
@@ -157,19 +156,17 @@
             @click="requireLogin('账号登录')"
           >
             <span class="account-avatar guest-avatar" aria-hidden="true">
-              <img src="/logo.svg" alt="" />
+              <ElIcon><UserFilled /></ElIcon>
             </span>
-            <span class="account-info">
-              <strong>登录 / 注册</strong>
-              <small>保存历史对话与收藏</small>
-            </span>
-            <span class="account-chevron" aria-hidden="true">›</span>
+            <span class="account-name-label">请登录</span>
           </button>
-          <p class="account-note">
-            {{
-              authUser ? '账号数据已同步保存' : '临时对话，刷新页面后清空'
-            }}
-          </p>
+          <RouterLink
+            v-if="!authUser"
+            class="sidebar-help"
+            to="/docs"
+            aria-label="使用说明"
+            title="使用说明"
+          ><ElIcon aria-hidden="true"><QuestionFilled /></ElIcon></RouterLink>
         </div>
       </footer>
     </aside>
@@ -265,6 +262,13 @@
               ><div class="user-bubble">{{ msg.content }}</div></template
             >
             <template v-else>
+              <ResearchProgress
+                v-if="msg.researchSteps?.length"
+                :steps="msg.researchSteps"
+                :finished="msg.finished"
+                :stopped="msg.stopped"
+                :failed="Boolean(msg.error)"
+              />
               <div
                 v-if="msg.content"
                 class="markdown-body ai-bubble"
@@ -279,13 +283,20 @@
               ></div>
               <div
                 v-else-if="
+                  !msg.researchSteps?.length &&
                   connectionStatus === 'connecting' &&
                   index === messages.length - 1
                 "
                 class="loading-answer"
                 role="status"
+                :aria-label="msg.mode === 'research' ? '正在查找政策依据' : '正在生成回答'"
               >
-                <span class="loading-dot"></span>正在查找政策依据…
+                <template v-if="msg.mode === 'research'">
+                  <span class="loading-dot"></span>正在查找政策依据…
+                </template>
+                <span v-else class="typing-dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </span>
               </div>
               <p v-if="msg.error" class="message-error" role="alert">
                 {{ msg.error }}
@@ -481,9 +492,9 @@
                 :disabled="connectionStatus === 'connecting'"
                 @click="toggleModeMenu"
               >
-                <span class="mode-icon" aria-hidden="true">{{ currentMode.icon }}</span>
+                <ElIcon class="mode-icon" aria-hidden="true"><component :is="currentMode.icon" /></ElIcon>
                 <span>{{ currentMode.label }}</span>
-                <span class="mode-caret" aria-hidden="true">⌄</span>
+                <ElIcon class="mode-caret" aria-hidden="true"><ArrowDown /></ElIcon>
               </button>
               <Teleport to="body">
                 <Transition name="chat-pop">
@@ -573,7 +584,7 @@
                   aria-label="选择写作类型"
                   @click="toggleWritingTypePanel"
                 >
-                  <span aria-hidden="true">✎</span> 写作
+                  <ElIcon aria-hidden="true"><EditPen /></ElIcon> 写作
                   <span v-if="writingTypeLabel" class="writing-chip-type"
                     >· {{ writingTypeLabel }}</span
                   >
@@ -587,47 +598,50 @@
                   ×
                 </button>
               </div>
-              <button
+              <ElButton
                 v-else
-                type="button"
                 class="skill-button"
+                :icon="EditPen"
                 :disabled="connectionStatus === 'connecting'"
                 @click="openWriting"
-              >
-                <span aria-hidden="true">✎</span> 写作
-              </button>
+              >写作</ElButton>
             </div>
             <span v-if="!hasConversation && modeHint" class="mode-hint">{{
               modeHint
             }}</span
-            ><span class="keyboard-hint">Enter 发送</span
-            ><button
+            ><span class="keyboard-hint">Enter 发送</span>
+            <ElButton
               v-if="connectionStatus === 'connecting'"
-              type="button"
+              key="stop"
+              circle
+              type="primary"
               class="send-button stop-button"
               aria-label="停止生成"
               @click="stopGenerate"
             >
-              ■</button
-            ><button
+              <span class="stop-mark" aria-hidden="true"></span>
+            </ElButton>
+            <ElButton
               v-else
-              type="submit"
+              key="send"
+              circle
+              type="primary"
+              native-type="submit"
+              :icon="Top"
               class="send-button"
               :aria-label="selectedMode === 'writing' ? '发送写作要求' : '发送问题'"
               :disabled="!inputMessage.trim()"
-            >
-              ↑
-            </button>
+            />
           </div>
         </form>
         <div v-if="hasConversation" class="composer-meta">
-          <button
+          <ElButton
             v-if="connectionStatus !== 'connecting'"
+            link
+            :icon="RefreshRight"
             class="regenerate"
             @click="regenerate"
-          >
-            ↻ 重新生成</button
-          ><span>{{
+          >重新生成</ElButton><span>{{
               authUser
                 ? '对话自动保存到账号历史 · 点击引用查看官方原文'
                 : '临时对话 · 刷新后清空 · 点击引用查看官方原文'
@@ -943,22 +957,92 @@
               <p class="profile-avatar-hint">支持 JPG / PNG / WebP，不超过 2MB</p>
             </div>
             <div class="profile-form">
-              <label class="profile-row">
+              <label class="profile-row profile-row-edit">
                 <span class="profile-label">名称</span>
                 <input
                   v-model.trim="profileForm.displayName"
+                  class="profile-input"
                   maxlength="20"
                   placeholder="输入显示名称"
+                  aria-label="名称"
                 />
+                <ElIcon class="profile-row-icon" aria-hidden="true"><EditPen /></ElIcon>
               </label>
-              <label class="profile-row">
+              <div class="profile-row">
+                <span class="profile-label">角色</span>
+                <span
+                  class="profile-role"
+                  :class="{ admin: authUser?.role === 'ADMIN' }"
+                >
+                  <span class="profile-role-dot" aria-hidden="true"></span>
+                  {{ roleLabel(authUser?.role) }}
+                </span>
+                <span class="profile-role-note">
+                  {{ authUser?.role === 'ADMIN' ? '可进入管理后台' : '普通账号权限' }}
+                </span>
+              </div>
+              <div
+                ref="genderSelectRef"
+                class="profile-row profile-row-select"
+                :class="{ open: genderMenuOpen }"
+              >
                 <span class="profile-label">性别</span>
-                <select v-model="profileForm.gender">
-                  <option value="UNKNOWN">保密</option>
-                  <option value="MALE">男</option>
-                  <option value="FEMALE">女</option>
-                </select>
-              </label>
+                <button
+                  ref="genderTriggerRef"
+                  type="button"
+                  class="profile-select-trigger"
+                  role="combobox"
+                  aria-haspopup="listbox"
+                  aria-controls="profile-gender-listbox"
+                  :aria-expanded="genderMenuOpen"
+                  aria-label="性别"
+                  @click="toggleGenderMenu"
+                  @keydown.down.prevent="openGenderMenu"
+                  @keydown.up.prevent="openGenderMenu"
+                  @keydown.esc.stop.prevent="closeGenderMenu(true)"
+                >
+                  <span>{{ genderLabel(profileForm.gender) }}</span>
+                  <ElIcon
+                    class="profile-select-caret"
+                    :class="{ open: genderMenuOpen }"
+                    aria-hidden="true"
+                  ><ArrowDown /></ElIcon>
+                </button>
+                <Transition name="chat-pop">
+                  <ul
+                    v-if="genderMenuOpen"
+                    id="profile-gender-listbox"
+                    ref="genderMenuRef"
+                    class="profile-select-menu"
+                    role="listbox"
+                    aria-label="性别选项"
+                    tabindex="-1"
+                    @keydown.down.prevent="moveGender(1)"
+                    @keydown.up.prevent="moveGender(-1)"
+                    @keydown.enter.prevent="pickGender(activeGenderIndex)"
+                    @keydown.esc.stop.prevent="closeGenderMenu(true)"
+                  >
+                    <li
+                      v-for="(option, index) in genderOptions"
+                      :key="option.value"
+                      role="option"
+                      :aria-selected="profileForm.gender === option.value"
+                      :class="{
+                        selected: profileForm.gender === option.value,
+                        active: activeGenderIndex === index
+                      }"
+                      @click="pickGender(index)"
+                      @mouseenter="activeGenderIndex = index"
+                    >
+                      <span>{{ option.label }}</span>
+                      <ElIcon
+                        v-if="profileForm.gender === option.value"
+                        aria-hidden="true"
+                      ><Check /></ElIcon>
+                    </li>
+                  </ul>
+                </Transition>
+              </div>
               <p v-if="profileError" class="login-error" role="alert">
                 {{ profileError }}
               </p>
@@ -978,95 +1062,196 @@
     </main>
     <Teleport to="body">
       <Transition name="chat-dialog">
-        <div v-if="loginFeature" class="login-overlay" @click.self="closeLogin">
+        <div
+          v-if="loginFeature"
+          class="favorites-overlay auth-overlay"
+          @click.self="closeLogin"
+        >
           <section
-            ref="loginDialog"
-            class="login-dialog"
+            class="auth-dialog"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="login-title"
-            aria-describedby="login-description"
-            tabindex="-1"
-            @keydown="handleLoginKey"
+            aria-labelledby="policy-auth-title"
+          >
+            <aside class="auth-aside" aria-hidden="true">
+              <div class="auth-aside-brand">
+                <img src="/logo.svg" alt="" />
+                <span>政策通</span>
+              </div>
+              <div class="auth-aside-copy">
+                <h3>让政策查询<br />像聊天一样简单</h3>
+                <p>基于政策知识库的智能问答，回答附带原文依据。</p>
+              </div>
+              <ul class="auth-aside-points">
+                <li>
+                  <ElIcon><ChatDotRound /></ElIcon>
+                  <span>政策问答，逐条引用原文</span>
+                </li>
+                <li>
+                  <ElIcon><Aim /></ElIcon>
+                  <span>深度思考，拆解办理条件与材料</span>
+                </li>
+                <li>
+                  <ElIcon><Star /></ElIcon>
+                  <span>登录后同步对话历史与收藏</span>
+                </li>
+              </ul>
+            </aside>
+            <div class="auth-main">
+              <button
+                type="button"
+                class="auth-close"
+                aria-label="关闭"
+                :disabled="loginSubmitting"
+                @click="closeLogin"
+              >
+                <ElIcon aria-hidden="true"><Close /></ElIcon>
+              </button>
+              <template v-if="showLoginForm">
+                <header class="auth-heading">
+                  <span class="auth-eyebrow">{{ loginMode === 'register' ? '新用户注册' : '账号登录' }}</span>
+                  <h2 id="policy-auth-title">
+                    {{ loginMode === 'register' ? '创建你的政策通账号' : '欢迎回来' }}
+                  </h2>
+                  <p class="auth-description">
+                    {{
+                      loginMode === 'register'
+                        ? '注册后即可同步对话历史与收藏，并使用深度思考。'
+                        : '使用账号和密码登录，继续你的政策咨询。'
+                    }}
+                  </p>
+                </header>
+                <form class="auth-form" novalidate @submit.prevent="submitAuth">
+                  <div class="auth-field">
+                    <label class="auth-label" for="policy-auth-username">用户名</label>
+                    <div class="auth-input-wrap">
+                      <ElIcon class="auth-input-icon" aria-hidden="true"><User /></ElIcon>
+                      <input
+                        id="policy-auth-username"
+                        ref="loginUsernameInput"
+                        v-model="loginForm.username"
+                        class="auth-input"
+                        name="username"
+                        autocomplete="username"
+                        maxlength="32"
+                        :placeholder="loginMode === 'register' ? '3–32 位字母、数字或下划线' : '请输入用户名'"
+                        :disabled="loginSubmitting"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div class="auth-field">
+                    <label class="auth-label" for="policy-auth-password">密码</label>
+                    <div class="auth-input-wrap">
+                      <ElIcon class="auth-input-icon" aria-hidden="true"><Lock /></ElIcon>
+                      <input
+                        id="policy-auth-password"
+                        v-model="loginForm.password"
+                        class="auth-input auth-input-password"
+                        name="password"
+                        :type="showPassword ? 'text' : 'password'"
+                        :autocomplete="loginMode === 'register' ? 'new-password' : 'current-password'"
+                        maxlength="128"
+                        :placeholder="loginMode === 'register' ? '6–128 位密码' : '请输入密码'"
+                        :disabled="loginSubmitting"
+                        required
+                      />
+                      <button
+                        type="button"
+                        class="auth-eye"
+                        :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                        tabindex="-1"
+                        @click="showPassword = !showPassword"
+                      >
+                        <ElIcon aria-hidden="true"><component :is="showPassword ? Hide : View" /></ElIcon>
+                      </button>
+                    </div>
+                  </div>
+                  <p v-if="loginError" class="auth-error" role="alert">{{ loginError }}</p>
+                  <button type="submit" class="auth-submit" :disabled="loginSubmitting">
+                    {{
+                      loginSubmitting
+                        ? loginMode === 'register' ? '注册中…' : '登录中…'
+                        : loginMode === 'register' ? '注册并登录' : '登录'
+                    }}
+                  </button>
+                </form>
+                <div class="auth-actions">
+                  <span class="auth-switch-label">{{ loginMode === 'register' ? '已有账号？' : '还没有账号？' }}</span>
+                  <button
+                    type="button"
+                    class="auth-switch"
+                    :disabled="loginSubmitting"
+                    @click="toggleLoginMode"
+                  >
+                    {{ loginMode === 'register' ? '去登录' : '立即注册' }}
+                  </button>
+                </div>
+                <div class="auth-divider"><span>或</span></div>
+                <button
+                  type="button"
+                  class="auth-guest"
+                  :disabled="loginSubmitting"
+                  @click="closeLogin"
+                >
+                  以游客身份继续
+                </button>
+              </template>
+              <template v-else>
+                <header class="auth-heading">
+                  <span class="auth-eyebrow">功能说明</span>
+                  <h2 id="policy-auth-title">{{ loginTitle }}</h2>
+                  <p class="auth-description">
+                    该功能正在建设中。当前登录账号：{{ authUser?.username }}。
+                  </p>
+                </header>
+                <button type="button" class="auth-submit" @click="closeLogin">知道了</button>
+              </template>
+            </div>
+          </section>
+        </div>
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="chat-dialog">
+        <div
+          v-if="logoutConfirmOpen"
+          class="favorites-overlay"
+          @click.self="closeLogoutConfirm"
+        >
+          <section
+            class="confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            aria-describedby="logout-confirm-desc"
           >
             <button
-              class="dialog-close"
-              aria-label="关闭登录提示"
-              @click="closeLogin"
+              type="button"
+              class="favorites-close confirm-dialog-close"
+              aria-label="关闭"
+              @click="closeLogoutConfirm"
             >
-              ×</button
-            ><span class="dialog-symbol" aria-hidden="true"><img src="/logo.svg" alt="" /></span>
-            <template v-if="showLoginForm">
-              <h2 id="login-title">
-                {{ loginMode === 'register' ? '注册账号' : '登录账号' }}
-              </h2>
-              <p id="login-description">
-                登录后可使用深度分析。游客问答仍可直接使用，临时对话刷新后清空。
-              </p>
-              <form class="login-form" @submit.prevent="submitAuth">
-                <label class="login-field"
-                  ><span>用户名</span
-                  ><input
-                    ref="loginUsernameInput"
-                    v-model.trim="loginForm.username"
-                    name="username"
-                    autocomplete="username"
-                    maxlength="32"
-                    placeholder="3-32 位字母、数字或下划线"
-                    required
-                /></label>
-                <label class="login-field"
-                  ><span>密码</span
-                  ><input
-                    v-model="loginForm.password"
-                    name="password"
-                    type="password"
-                    :autocomplete="
-                      loginMode === 'register'
-                        ? 'new-password'
-                        : 'current-password'
-                    "
-                    maxlength="128"
-                    placeholder="6-128 位密码"
-                    required
-                /></label>
-                <p v-if="loginError" class="login-error" role="alert">
-                  {{ loginError }}
-                </p>
-                <button
-                  class="dialog-primary"
-                  type="submit"
-                  :disabled="loginSubmitting"
-                >
-                  {{
-                    loginSubmitting
-                      ? '处理中…'
-                      : loginMode === 'register'
-                        ? '注册并登录'
-                        : '登录'
-                  }}
-                </button>
-              </form>
-              <button type="button" class="dialog-switch" @click="toggleLoginMode">
-                {{
-                  loginMode === 'register'
-                    ? '已有账号？去登录'
-                    : '没有账号？注册一个'
-                }}
+              ×
+            </button>
+            <h2 id="logout-confirm-title">提示</h2>
+            <p id="logout-confirm-desc">您是否要退出登录？</p>
+            <div class="confirm-dialog-actions">
+              <button
+                type="button"
+                class="dialog-secondary"
+                @click="closeLogoutConfirm"
+              >
+                取消
               </button>
-              <button type="button" class="dialog-secondary" @click="closeLogin">
-                先以游客身份继续
+              <button
+                type="button"
+                class="dialog-primary"
+                @click="confirmLogout"
+              >
+                确定
               </button>
-            </template>
-            <template v-else>
-              <h2 id="login-title">{{ loginFeature }}暂未开放</h2>
-              <p id="login-description">
-                该功能正在建设中。当前登录账号：{{ authUser?.username }}。
-              </p>
-              <button class="dialog-primary" type="button" @click="closeLogin">
-                知道了
-              </button>
-            </template>
+            </div>
           </section>
         </div>
       </Transition>
@@ -1134,7 +1319,6 @@
     </Transition>
     <EvidencePanel
       :sources="panelSources"
-      :prefix="panelPrefix"
       :active-id="activeSource"
       :open="sourcesOpen"
       @close="sourcesOpen = false"
@@ -1145,6 +1329,11 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useHead } from '@vueuse/head'
+import { ElButton, ElIcon, ElInput } from 'element-plus'
+import { Aim, ArrowDown, ArrowUp, ChatDotRound, ChatLineSquare, Check, Close, Delete, EditPen, Hide, Lightning, Lock, QuestionFilled, RefreshRight, Search, Setting, Star, SwitchButton, Top, User, UserFilled, View } from '@element-plus/icons-vue'
+import 'element-plus/es/components/button/style/css'
+import 'element-plus/es/components/icon/style/css'
+import 'element-plus/es/components/input/style/css'
 import {
   chatWithPolicyApp,
   chatWithResearchAgent,
@@ -1172,6 +1361,7 @@ import {
   logoutAccount
 } from '../api'
 import EvidencePanel from '../components/EvidencePanel.vue'
+import ResearchProgress from '../components/ResearchProgress.vue'
 import { renderAnswer } from '../utils/markdown.js'
 import { answerWithSources, citedSources } from '../utils/evidence.js'
 
@@ -1191,14 +1381,14 @@ useHead({
 })
 
 const chatModes = [
-  { value: 'qa', label: '快速回答', description: '基于知识库快速作答', icon: '⚡' },
-  { value: 'research', label: '深度思考', description: '结合已入库资料深入分析', icon: '◎' }
+  { value: 'qa', label: '快速回答', description: '基于知识库快速作答', icon: Lightning },
+  { value: 'research', label: '深度思考', description: '按证据缺口多轮查证库内政策', icon: Aim }
 ]
 const writingMode = {
   value: 'writing',
   label: '写作',
   description: '起草通知、请示、报告等公文',
-  icon: '✎'
+  icon: EditPen
 }
 const fallbackModelCatalog = {
   defaultModel: 'deepseek-flash',
@@ -1328,6 +1518,24 @@ const sourcesOpen = ref(false)
 const sidebarOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const historyQuery = ref('')
+const historySearchOpen = ref(false)
+const historySearchButton = ref(null)
+const historySearchInput = ref(null)
+
+function toggleHistorySearch() {
+  if (historySearchOpen.value) {
+    closeHistorySearch()
+    return
+  }
+  historySearchOpen.value = true
+  nextTick(() => historySearchInput.value?.focus())
+}
+
+function closeHistorySearch(restoreFocus = false) {
+  historySearchOpen.value = false
+  historyQuery.value = ''
+  if (restoreFocus) nextTick(() => historySearchButton.value?.ref?.focus())
+}
 const sessions = ref([])
 const accountSessions = ref([])
 const favorites = ref([])
@@ -1834,7 +2042,6 @@ function openFavoriteCitation(event, message, index) {
   if (!link) return
   event.preventDefault()
   panelSources.value = answerSources(message)
-  panelPrefix.value = `favorite-${activeFavorite.value.id}`
   activeSource.value = link.dataset.evidenceId
   sourcesOpen.value = true
 }
@@ -1913,7 +2120,6 @@ function askSuggestion(question) {
 }
 
 const panelSources = ref([])
-const panelPrefix = ref('answer')
 const activeSource = ref('')
 
 function answerSources(message) {
@@ -1930,15 +2136,66 @@ const profileNotice = ref('')
 const profileSaving = ref(false)
 const avatarUploading = ref(false)
 const avatarInputRef = ref(null)
+const genderMenuOpen = ref(false)
+const activeGenderIndex = ref(0)
+const genderSelectRef = ref(null)
+const genderTriggerRef = ref(null)
+const genderMenuRef = ref(null)
+const genderOptions = [
+  { value: 'UNKNOWN', label: '保密' },
+  { value: 'MALE', label: '男' },
+  { value: 'FEMALE', label: '女' }
+]
 const loginFeature = ref('')
 const loginMode = ref('login')
 const loginForm = ref({ username: '', password: '' })
 const loginError = ref('')
 const loginSubmitting = ref(false)
 const loginUsernameInput = ref(null)
-const loginDialog = ref(null)
-let loginTrigger = null
+const showPassword = ref(false)
+const logoutConfirmOpen = ref(false)
 const showLoginForm = computed(() => !authUser.value)
+const loginTitle = computed(() => {
+  if (!showLoginForm.value) return loginFeature.value ? loginFeature.value + '暂未开放' : ''
+  return loginMode.value === 'register' ? '注册账号' : '登录账号'
+})
+
+function roleLabel(role) {
+  return role === 'ADMIN' ? '管理员' : '普通用户'
+}
+
+function genderLabel(value) {
+  return genderOptions.find((option) => option.value === value)?.label || '保密'
+}
+
+function openGenderMenu() {
+  const index = genderOptions.findIndex((option) => option.value === profileForm.value.gender)
+  activeGenderIndex.value = index >= 0 ? index : 0
+  genderMenuOpen.value = true
+  nextTick(() => genderMenuRef.value?.focus())
+}
+
+function closeGenderMenu(restoreFocus = false) {
+  genderMenuOpen.value = false
+  if (restoreFocus) nextTick(() => genderTriggerRef.value?.focus())
+}
+
+function toggleGenderMenu() {
+  if (genderMenuOpen.value) closeGenderMenu()
+  else openGenderMenu()
+}
+
+function moveGender(step) {
+  const total = genderOptions.length
+  activeGenderIndex.value = (activeGenderIndex.value + step + total) % total
+}
+
+function pickGender(index) {
+  const option = genderOptions[index]
+  if (option) profileForm.value.gender = option.value
+  profileNotice.value = ''
+  closeGenderMenu(true)
+}
 
 function toAuthUser(data) {
   return {
@@ -1981,6 +2238,7 @@ function openProfileFromMenu() {
   profileView.value = true
   profileError.value = ''
   profileNotice.value = ''
+  genderMenuOpen.value = false
   profileForm.value = {
     displayName: displayNameOf(authUser.value),
     gender: authUser.value?.gender || 'UNKNOWN'
@@ -2015,6 +2273,7 @@ function closeProfile() {
   profileView.value = false
   profileError.value = ''
   profileNotice.value = ''
+  genderMenuOpen.value = false
 }
 
 async function saveProfile() {
@@ -2251,26 +2510,42 @@ function requireLogin(feature) {
     chooseResearchMode()
     return true
   }
-  loginTrigger = document.activeElement
   loginFeature.value = feature
   loginMode.value = 'login'
   loginError.value = ''
   loginForm.value = { username: '', password: '' }
-  nextTick(() => {
-    if (showLoginForm.value) loginUsernameInput.value?.focus()
-    else loginDialog.value?.focus()
-  })
+  showPassword.value = false
   return false
 }
+function focusLoginUsername() {
+  if (showLoginForm.value) nextTick(() => loginUsernameInput.value?.focus())
+}
+watch(loginFeature, (feature) => {
+  if (feature) focusLoginUsername()
+})
 function closeLogin() {
+  if (loginSubmitting.value) return
   loginFeature.value = ''
   loginError.value = ''
-  loginTrigger?.focus?.()
+  loginForm.value = { username: '', password: '' }
+  showPassword.value = false
 }
 function toggleLoginMode() {
   loginMode.value = loginMode.value === 'register' ? 'login' : 'register'
   loginError.value = ''
-  nextTick(() => loginUsernameInput.value?.focus())
+  showPassword.value = false
+  focusLoginUsername()
+}
+function openLogoutConfirm() {
+  accountMenuOpen.value = false
+  logoutConfirmOpen.value = true
+}
+function closeLogoutConfirm() {
+  logoutConfirmOpen.value = false
+}
+async function confirmLogout() {
+  logoutConfirmOpen.value = false
+  await logout()
 }
 async function submitAuth() {
   if (loginSubmitting.value) return
@@ -2291,6 +2566,7 @@ async function submitAuth() {
     const pending = loginFeature.value
     loginFeature.value = ''
     loginForm.value = { username: '', password: '' }
+    showPassword.value = false
     syncAccountData()
     if (pending === '深度分析') {
       selectedMode.value = 'research'
@@ -2319,32 +2595,8 @@ async function logout() {
   if (selectedMode.value === 'research') selectedMode.value = 'qa'
   handleNewChat()
 }
-function handleLoginKey(event) {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    closeLogin()
-  }
-  if (event.key === 'Tab') {
-    const buttons = [...loginDialog.value.querySelectorAll('button, input')]
-    const first = buttons[0],
-      last = buttons.at(-1)
-    if (
-      event.shiftKey &&
-      (document.activeElement === first ||
-        document.activeElement === loginDialog.value)
-    ) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-}
-
 function showSources(message, index, id = '') {
   panelSources.value = answerSources(message)
-  panelPrefix.value = `answer-${index}`
   activeSource.value = id || panelSources.value[0]?.id || ''
   sourcesOpen.value = true
 }
@@ -2443,6 +2695,32 @@ const sendMessage = (repeat = false) => {
   const isCurrent = () =>
     eventSource === stream && chatId.value === requestChatId
   rememberTemporarySession()
+
+  if (requestMode === 'research') {
+    stream.addEventListener('research_step', (event) => {
+      if (!isCurrent()) return
+      const message = messages.value[aiMessageIndex]
+      if (!message) return
+      let step
+      try {
+        step = JSON.parse(event.data)
+      } catch {
+        return
+      }
+      if (
+        !Number.isInteger(step?.round) || step.round < 1 ||
+        !['SEARCHING', 'ROUND_RESULT', 'FINISHED'].includes(step.stage)
+      ) return
+      message.researchSteps ||= []
+      message.researchSteps.push({
+        stage: step.stage,
+        round: step.round,
+        query: typeof step.query === 'string' ? step.query : '',
+        added: Array.isArray(step.addedChunkIds) ? step.addedChunkIds.length : 0,
+        outcome: typeof step.outcome === 'string' ? step.outcome : ''
+      })
+    })
+  }
 
   stream.addEventListener('sources', (event) => {
     if (!isCurrent()) return
@@ -2650,6 +2928,22 @@ function handleDocumentClick(event) {
   if (accountMenuOpen.value && !accountAreaRef.value?.contains(event.target)) {
     accountMenuOpen.value = false
   }
+  if (genderMenuOpen.value && !genderSelectRef.value?.contains(event.target)) {
+    genderMenuOpen.value = false
+  }
+}
+
+function handleGlobalKeydown(event) {
+  if (event.key !== 'Escape') return
+  if (logoutConfirmOpen.value) {
+    logoutConfirmOpen.value = false
+    return
+  }
+  if (genderMenuOpen.value) {
+    closeGenderMenu(true)
+    return
+  }
+  if (loginFeature.value && !loginSubmitting.value) closeLogin()
 }
 
 onMounted(() => {
@@ -2660,6 +2954,7 @@ onMounted(() => {
   loadModels()
   loadWritingTypes()
   document.addEventListener('click', handleDocumentClick)
+  window.addEventListener('keydown', handleGlobalKeydown)
   window.addEventListener('resize', positionModeMenu)
   window.addEventListener('scroll', positionModeMenu, true)
   window.visualViewport?.addEventListener('resize', positionModeMenu)
@@ -2681,6 +2976,7 @@ onBeforeUnmount(() => {
   composerMotion?.cancel()
   stopGenerate()
   document.removeEventListener('click', handleDocumentClick)
+  window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('resize', positionModeMenu)
   window.removeEventListener('scroll', positionModeMenu, true)
   window.visualViewport?.removeEventListener('resize', positionModeMenu)
@@ -2691,11 +2987,13 @@ onBeforeUnmount(() => {
 .sidebar-brand {
   display: flex;
   align-items: center;
-  margin-bottom: 24px;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 20px;
 }
 .sidebar-brand .brand {
   text-align: left;
-  padding: 4px 8px;
+  padding: 4px 5px;
   background: transparent;
 }
 .toggle-sidebar,
@@ -2717,7 +3015,6 @@ onBeforeUnmount(() => {
 .toggle-sidebar svg,
 .mobile-menu svg,
 .new-chat svg,
-.history-search svg,
 .feature-nav svg {
   width: 18px;
   height: 18px;
@@ -2727,7 +3024,9 @@ onBeforeUnmount(() => {
   display: grid;
   flex: none;
   grid-template-columns: var(--sidebar-width);
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
+  min-height: 0;
   overflow: clip;
   transition: grid-template-columns 240ms var(--chat-ease);
 }
@@ -2739,19 +3038,20 @@ onBeforeUnmount(() => {
   transition: visibility 0s linear 240ms;
 }
 .feature-nav {
-  margin-top: 5px;
+  margin-top: 4px;
   display: grid;
-  gap: 3px;
 }
 .feature-nav button {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
+  min-height: 38px;
   background: transparent;
-  padding: 11px 12px;
+  padding: 8px 10px;
   text-align: left;
-  color: #39445a;
-  font-size: 13px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
 }
 .feature-nav button:hover {
   background: #eef2f8;
@@ -2841,7 +3141,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: #f1f5f9;
   color: #334155;
-  font-size: 12px;
+  font-size: 13px;
 }
 .mode-trigger:hover {
   background: #eaf1ff;
@@ -2868,7 +3168,7 @@ onBeforeUnmount(() => {
   border-radius: 14px;
   background: #fff;
   color: #1e293b;
-  font-family: 'Geist', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--policy-chat-font);
   box-shadow: 0 12px 32px #0f172a24;
 }
 .mode-menu:focus {
@@ -3169,7 +3469,8 @@ onBeforeUnmount(() => {
   --accent: #2563eb;
   --sidebar-width: 238px;
   --chat-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ink: #1e293b;
+  --ink: #202124;
+  --muted-ink: #666b73;
   display: flex;
   width: 100%;
   height: 100dvh;
@@ -3177,7 +3478,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: var(--ink);
   background: #fff;
-  font-family: 'Geist', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--policy-chat-font);
+  font-size: 15px;
 }
 .chat-shell button,
 .chat-shell input,
@@ -3191,21 +3493,22 @@ onBeforeUnmount(() => {
 .sidebar {
   width: var(--sidebar-width);
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: #f7f8fa;
-  border-right: 1px solid #eef0f4;
-  padding: 18px 12px 12px;
+  border-right: 1px solid #eceff4;
+  padding: 14px 10px 10px;
 }
 .brand {
   display: flex;
-  gap: 12px;
+  gap: 7px;
   align-items: center;
-  color: var(--ink);
+  color: #2858c9;
 }
 .brand-logo {
-  width: 30px;
-  height: 30px;
+  width: 25px;
+  height: 25px;
   flex-shrink: 0;
   border-radius: 8px;
   object-fit: cover;
@@ -3213,59 +3516,82 @@ onBeforeUnmount(() => {
 .brand strong {
   display: block;
   font-size: 18px;
-  letter-spacing: 0.02em;
+  letter-spacing: normal;
 }
-.new-chat {
-  display: flex;
-  gap: 10px;
-  align-items: center;
+.new-chat.el-button {
+  justify-content: flex-start;
+  gap: 3px;
   width: 100%;
-  padding: 11px 12px;
-  border-radius: 9px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
   background: #eceff5;
-  color: #29344a;
-  text-align: left;
+  color: var(--ink);
   font-size: 14px;
+  font-weight: 500;
 }
-.new-chat:hover {
+.new-chat.el-button:hover {
   background: #e5eaf4;
   color: var(--accent);
 }
-.history-search {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  border: 1px solid #e5e9f1;
+.sidebar-search-button.el-button,
+.sidebar-help {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
   border-radius: 8px;
-  background: #fff;
-  margin-top: 16px;
-  padding: 8px 9px;
-  color: #768197;
+  color: #68778e;
+  font-size: 17px;
 }
-.history-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ink);
-  font-size: 12px;
+
+.sidebar-search-button.el-button:hover,
+.sidebar-search-button.el-button[aria-expanded="true"],
+.sidebar-help:hover {
+  background: #eaf0f9;
+  color: #2858c9;
 }
-.history-search:focus-within {
-  border-color: #93b4f5;
+
+.history-search {
+  margin: 12px 2px 0;
+  --el-input-height: 36px;
+  --el-input-border-radius: 8px;
+  --el-input-border-color: #e5e9f1;
+  --el-input-focus-border-color: #93b4f5;
+  --el-input-placeholder-color: #75849b;
 }
-.history-search input::placeholder {
-  color: #94a3b8;
+.history-search :deep(.el-input__inner) {
+  font-size: 13px;
 }
 .history-heading {
-  padding: 17px 9px 6px;
-  color: #6b768b;
-  font-size: 12px;
+  padding: 19px 8px 8px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.history-login.el-button {
+  width: 100%;
+  height: 32px;
+  margin: 3px 0 6px;
+  background: #e8f1ff;
+  color: #2b56c9;
+  font-size: 13px;
+}
+.history-login.el-button:hover {
+  background: #dce9ff;
+  color: #214ab9;
+}
+.sidebar > :not(.history-list) {
+  flex: none;
 }
 .history-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .history-item {
   display: flex;
@@ -3277,16 +3603,19 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   margin-bottom: 4px;
   background: transparent;
-  color: #64748b;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
 }
 .history-item span:last-child {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.history-item span:first-child {
-  color: #94a3b8;
+.history-item .el-icon {
+  flex: none;
+  color: #70839e;
+  font-size: 15px;
 }
 .history-item:hover {
   background: #eef2f8;
@@ -3324,6 +3653,9 @@ onBeforeUnmount(() => {
 .history-delete:focus-visible {
   opacity: 1;
 }
+@media (hover: none) {
+  .history-delete { opacity: 1; }
+}
 .history-delete:hover {
   background: #fee2e2;
   color: #dc2626;
@@ -3350,27 +3682,7 @@ onBeforeUnmount(() => {
   padding: 8px;
 }
 .sidebar-footer {
-  border-top: 1px solid #e5e9f1;
-  padding-top: 12px;
-}
-.sidebar-footer a {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 9px 11px;
-  font-size: 12px;
-  color: #64748b;
-}
-.sidebar-footer a:hover {
-  color: var(--accent);
-}
-.sidebar-footer a span:last-child:not(:first-child) {
-  margin-left: auto;
-}
-.sidebar-footer p {
-  padding: 13px 11px 0;
-  font-size: 10px;
-  color: #94a3b8;
+  padding-top: 8px;
 }
 .chat-workspace {
   flex: 1;
@@ -3398,8 +3710,8 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .session-title {
-  font-size: 13px;
-  color: #475569;
+  font-size: 14px;
+  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3451,16 +3763,16 @@ onBeforeUnmount(() => {
   padding: 14px 20px;
   border-radius: 16px 16px 4px 16px;
   background: #eef4ff;
-  color: #1e293b;
-  font-size: 14px;
-  line-height: 1.8;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .markdown-body {
-  color: #334155;
-  font-size: 15px;
-  line-height: 1.95;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.8;
   overflow-wrap: anywhere;
 }
 .markdown-body :deep(p) {
@@ -3476,9 +3788,9 @@ onBeforeUnmount(() => {
 .markdown-body :deep(h5),
 .markdown-body :deep(h6) {
   margin: 25px 0 13px;
-  color: #1e293b;
-  line-height: 1.55;
-  font-weight: 650;
+  color: #17181a;
+  line-height: 1.45;
+  font-weight: 700;
 }
 .markdown-body :deep(h1) {
   font-size: 24px;
@@ -3493,8 +3805,8 @@ onBeforeUnmount(() => {
   font-size: 16px;
 }
 .markdown-body :deep(strong) {
-  font-weight: 650;
-  color: #1e293b;
+  font-weight: 700;
+  color: #17181a;
 }
 .markdown-body :deep(ul),
 .markdown-body :deep(ol) {
@@ -3640,6 +3952,35 @@ onBeforeUnmount(() => {
     opacity: 0.3;
   }
 }
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 16px;
+}
+.typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+  animation: typing-bounce 1.1s infinite ease-in-out;
+}
+.typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing-bounce {
+  0%, 60%, 100% {
+    opacity: 0.35;
+    translate: 0 0;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 -3px;
+  }
+}
 .message-error {
   color: #dc2626;
   background: #fef2f2;
@@ -3681,15 +4022,15 @@ onBeforeUnmount(() => {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #1e293b;
+  color: var(--ink);
   min-height: 48px;
   max-height: 160px;
-  font-size: 14px;
-  line-height: 1.8;
+  font-size: 16px;
+  line-height: 1.65;
   padding: 0;
 }
 .composer textarea::placeholder {
-  color: #94a3b8;
+  color: #777c85;
 }
 .composer-toolbar {
   display: flex;
@@ -3712,24 +4053,30 @@ onBeforeUnmount(() => {
   color: #94a3b8;
   margin-left: auto;
 }
-.send-button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  background: var(--accent);
-  color: #fff;
-  border-radius: 9px;
-  font-size: 21px;
+.send-button.el-button {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  margin: 0;
   padding: 0;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #2461e9, #5955df);
+  color: #fff;
+  font-size: 20px;
 }
-.send-button:disabled {
-  background: #eff2f6;
-  color: #cbd5e1;
+.send-button.el-button:not(:disabled):hover {
+  background: linear-gradient(140deg, #194fd1, #4944c5);
+}
+.send-button.el-button:disabled {
+  background: #eef2f7;
+  color: #8898ad;
   cursor: default;
 }
-.stop-button {
-  font-size: 12px;
+.stop-mark {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: currentColor;
 }
 .composer-meta {
   display: flex;
@@ -3782,10 +4129,10 @@ onBeforeUnmount(() => {
 }
 .welcome h1 {
   margin: 0;
-  color: #20283a;
-  font-size: clamp(25px, 3vw, 36px);
+  color: #141517;
+  font-size: clamp(25px, 1.25rem + 1vw, 34px);
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .welcome-mode .composer-area {
   padding: 0;
@@ -3803,17 +4150,10 @@ onBeforeUnmount(() => {
 }
 .welcome-mode .composer textarea {
   min-height: 62px;
-  font-size: 15px;
 }
 .welcome-mode .mode-trigger,
 .welcome-mode .skill-button {
   min-height: 32px;
-}
-.welcome-mode .send-button {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 50%;
 }
 .welcome-suggestions {
   margin-top: 20px;
@@ -3821,9 +4161,9 @@ onBeforeUnmount(() => {
 }
 .welcome-suggestions h2 {
   margin: 0 8px 5px;
-  color: #68758a;
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
 }
 .prompt-pill {
   display: flex;
@@ -3834,10 +4174,11 @@ onBeforeUnmount(() => {
   padding: 10px 8px;
   border-radius: 7px;
   background: transparent;
-  color: #414e64;
-  font-size: 13px;
+  color: var(--ink);
+  font-size: 14px;
   line-height: 1.5;
   text-align: left;
+  font-weight: 400;
 }
 .prompt-pill + .prompt-pill {
   border-top: 1px solid #eff1f5;
@@ -3929,11 +4270,10 @@ onBeforeUnmount(() => {
     padding: 25px 20px 12px;
   }
   .markdown-body {
-    font-size: 14px;
+    font-size: 15px;
   }
   .user-bubble {
     max-width: 94%;
-    font-size: 13px;
   }
   .composer-area {
     padding: 10px 15px max(14px, env(safe-area-inset-bottom));
@@ -3942,13 +4282,10 @@ onBeforeUnmount(() => {
     padding: 14px 14px 10px;
     border-radius: 12px;
   }
-  .composer textarea {
-    font-size: 13px;
-  }
   .keyboard-hint {
     display: none;
   }
-  .send-button {
+  .send-button.el-button {
     margin-left: auto;
   }
   .welcome-mode .workspace-body {
@@ -3961,9 +4298,6 @@ onBeforeUnmount(() => {
   .welcome-mode .composer {
     padding: 13px 11px 9px;
     border-radius: 16px;
-  }
-  .welcome-mode .composer textarea {
-    font-size: 14px;
   }
   .welcome-suggestions {
     padding-inline: 0;
@@ -4592,9 +4926,6 @@ onBeforeUnmount(() => {
 .send-button {
   transition: background-color 140ms ease, color 140ms ease, scale 140ms ease;
 }
-.send-button:not(:disabled):hover {
-  background: #1d54cc;
-}
 .chat-content-enter {
   animation: chat-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -4694,74 +5025,55 @@ onBeforeUnmount(() => {
 
 .account-area {
   position: relative;
-}
-.account-card {
-  width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: 12px;
-  background: #f5f7fa;
-  border: 1px solid transparent !important;
-  text-align: left;
-  color: #1e293b;
-  transition: background 0.15s, border-color 0.15s;
+  gap: 4px;
 }
-.account-card:hover {
-  background: #eef4ff;
-  border-color: #c7d7f5 !important;
+.account-card {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  color: #202c3e;
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+.account-card:hover,
+.account-card[aria-expanded="true"] {
+  background: #eaf0f9;
 }
 .account-avatar {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
+  width: 25px;
+  height: 25px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
-  border: 1px solid #e5e9f1;
   background: #eaf1ff;
 }
 .guest-avatar {
   display: grid;
   place-items: center;
+  background: #a7afbe;
+  color: #fff;
+  font-size: 17px;
 }
-.guest-avatar img {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-}
-.account-info {
+.account-name-label {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.account-info strong {
-  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
   font-weight: 600;
-  color: #1e293b;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.account-info small {
-  font-size: 10px;
-  color: #94a3b8;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .account-chevron {
-  flex-shrink: 0;
-  color: #94a3b8;
-  font-size: 12px;
-}
-.account-note {
-  margin: 8px 0 0;
-  padding: 0 4px;
-  font-size: 10px;
-  color: #94a3b8;
+  flex: none;
+  color: #68778e;
+  font-size: 13px;
 }
 .account-menu {
   position: absolute;
@@ -4783,20 +5095,37 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 9px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
   background: transparent;
   color: #334155;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 400;
   text-align: left;
   text-decoration: none;
 }
+.account-menu button .el-icon,
+.account-menu a .el-icon {
+  font-size: 16px;
+  color: #64748b;
+}
 .account-menu button:hover,
 .account-menu a:hover {
-  background: #f8fafc;
+  background: #f3f6fb;
+  color: #2563eb;
+}
+.account-menu button:hover .el-icon,
+.account-menu a:hover .el-icon {
   color: #2563eb;
 }
 .account-menu button.danger {
+  color: #dc2626;
+}
+.account-menu button.danger:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+.account-menu button.danger:hover .el-icon {
   color: #dc2626;
 }
 .account-menu-divider {
@@ -4844,7 +5173,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: #eaf1ff;
   color: #2563eb;
-  font-size: 12px;
+  font-size: 13px;
 }
 .profile-avatar-btn:hover:not(:disabled) {
   background: #dfe9ff;
@@ -4858,7 +5187,7 @@ onBeforeUnmount(() => {
 }
 .profile-avatar-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: #94a3b8;
 }
 .profile-form {
@@ -4878,27 +5207,148 @@ onBeforeUnmount(() => {
 .profile-label {
   width: 76px;
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: #1e293b;
 }
-.profile-row input,
-.profile-row select {
+.profile-row-edit {
+  cursor: text;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.profile-row-edit:focus-within {
+  border-color: #93b4f5;
+  background: #fff;
+  box-shadow: 0 0 0 3px #2563eb14;
+}
+.profile-input {
   flex: 1;
   min-width: 0;
+  padding: 4px 0;
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 13px;
+  font-size: 14px;
   color: #1e293b;
   font-family: inherit;
 }
-.profile-row select {
-  cursor: pointer;
+.profile-input::placeholder {
+  color: #94a3b8;
 }
-.profile-row.readonly > span:last-child {
-  font-size: 13px;
+.profile-row-icon {
+  flex: none;
+  color: #94a3b8;
+  font-size: 14px;
+}
+.profile-row-edit:focus-within .profile-row-icon {
+  color: #2563eb;
+}
+.profile-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #eef2f7;
   color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.profile-role-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.profile-role.admin {
+  background: #eaf1ff;
+  color: #265bdc;
+}
+.profile-role.admin .profile-role-dot {
+  background: #2563eb;
+}
+.profile-role-note {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+  color: #94a3b8;
+}
+.profile-row-select {
+  position: relative;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.profile-row-select.open {
+  border-color: #93b4f5;
+  background: #fff;
+  box-shadow: 0 0 0 3px #2563eb14;
+}
+.profile-select-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 14px;
+  text-align: left;
+}
+.profile-select-caret {
+  flex: none;
+  color: #64748b;
+  font-size: 13px;
+  transition: rotate 160ms ease, color 140ms ease;
+}
+.profile-select-caret.open {
+  rotate: 180deg;
+  color: #2563eb;
+}
+.profile-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid #e5e9f1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 14px 34px #0f172a1f;
+  outline: none;
+}
+.profile-select-menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: #334155;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.profile-select-menu li .el-icon {
+  font-size: 15px;
+}
+.profile-select-menu li.active {
+  background: #f3f6fb;
+}
+.profile-select-menu li.selected {
+  color: #2563eb;
+  font-weight: 600;
+}
+.profile-select-menu li.selected.active {
+  background: #eef4ff;
 }
 .profile-save {
   width: 100%;
@@ -4906,7 +5356,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: #2563eb;
   color: #fff;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 .profile-save:hover:not(:disabled) {
@@ -4918,7 +5368,7 @@ onBeforeUnmount(() => {
 }
 .profile-notice {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: #16a34a;
 }
 @media (max-width: 760px) {
@@ -4931,6 +5381,432 @@ onBeforeUnmount(() => {
   }
   .profile-label {
     width: 68px;
+  }
+}
+
+/* 账号登录 / 注册弹框 */
+.auth-overlay {
+  z-index: 260;
+}
+.auth-dialog {
+  width: min(860px, 100%);
+  max-height: calc(100dvh - 32px);
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 30px 90px #0f172a3d;
+  font-family: var(--policy-chat-font);
+}
+.auth-aside {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  overflow: hidden;
+  padding: 34px 30px 30px;
+  background: linear-gradient(158deg, #16295f 0%, #2149b8 52%, #2f6fe4 100%);
+  color: #fff;
+}
+.auth-aside::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgb(255 255 255 / 16%) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: linear-gradient(180deg, rgb(0 0 0 / 85%), transparent 72%);
+  pointer-events: none;
+}
+.auth-aside::after {
+  content: '';
+  position: absolute;
+  right: -90px;
+  bottom: -110px;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(125 211 252 / 45%), transparent 68%);
+  pointer-events: none;
+}
+.auth-aside-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.auth-aside-brand img {
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 92%);
+  box-sizing: border-box;
+}
+.auth-aside-copy {
+  position: relative;
+  margin-top: 12px;
+}
+.auth-aside-copy h3 {
+  margin: 0 0 12px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.42;
+  letter-spacing: 0.01em;
+}
+.auth-aside-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: rgb(255 255 255 / 76%);
+}
+.auth-aside-points {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  margin: auto 0 0;
+  padding: 0;
+  list-style: none;
+}
+.auth-aside-points li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: rgb(255 255 255 / 88%);
+}
+.auth-aside-points .el-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 14%);
+  font-size: 14px;
+}
+.auth-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 44px 42px 36px;
+}
+.auth-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #64748b;
+  font-size: 16px;
+}
+.auth-close:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+.auth-heading {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.auth-eyebrow {
+  justify-self: start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #265bdc;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.auth-heading h2 {
+  margin: 2px 0 0;
+  color: #0f172a;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.auth-description {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.auth-form {
+  display: grid;
+  gap: 16px;
+}
+.auth-field {
+  display: grid;
+  gap: 7px;
+}
+.auth-label {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+.auth-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  border: 1px solid #dbe2ea;
+  border-radius: 12px;
+  background: #f8fafc;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.auth-input-wrap:focus-within {
+  border-color: #2563eb;
+  background: #fff;
+  box-shadow: 0 0 0 4px #2563eb1a;
+}
+.auth-input-icon {
+  position: absolute;
+  left: 14px;
+  color: #94a3b8;
+  font-size: 16px;
+  pointer-events: none;
+}
+.auth-input-wrap:focus-within .auth-input-icon {
+  color: #2563eb;
+}
+.auth-input {
+  width: 100%;
+  height: 100%;
+  padding: 0 14px 0 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #0f172a;
+  font-size: 15px;
+  font-family: inherit;
+}
+.auth-input-password {
+  padding-right: 46px;
+}
+.auth-input::placeholder {
+  color: #94a3b8;
+}
+.auth-input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 100px #f8fafc inset;
+}
+.auth-eye {
+  position: absolute;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #64748b;
+  font-size: 16px;
+}
+.auth-eye:hover {
+  background: #eef2f7;
+  color: #1e293b;
+}
+.auth-error {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b42336;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.auth-submit {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 48px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2f6fe4 0%, #2250c8 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 10px 22px #2563eb3d;
+  transition: filter 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+.auth-submit:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow: 0 12px 26px #2563eb4d;
+}
+.auth-submit:disabled {
+  background: #93b4f5;
+  box-shadow: none;
+  cursor: default;
+}
+.auth-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 18px;
+  font-size: 13px;
+}
+.auth-switch-label {
+  color: #64748b;
+}
+.auth-switch {
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: transparent;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 600;
+}
+.auth-switch:focus,
+.auth-switch:focus-visible {
+  outline: none;
+}
+.auth-switch:hover:not(:disabled),
+.auth-switch:focus-visible:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e5e9f1;
+}
+.auth-guest {
+  width: 100%;
+  height: 44px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  color: #475569;
+  font-size: 14px;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+.auth-guest:hover:not(:disabled) {
+  border-color: #93b4f5;
+  background: #f5f9ff;
+  color: #2563eb;
+}
+
+/* 退出登录确认 */
+.confirm-dialog {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  width: min(400px, 100%);
+  padding: 26px 24px 22px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 20px 60px #0f172a22;
+  font-family: var(--policy-chat-font);
+}
+.confirm-dialog h2 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 18px;
+  font-weight: 700;
+}
+.confirm-dialog p {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.confirm-dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+.confirm-dialog-actions .dialog-secondary,
+.confirm-dialog-actions .dialog-primary {
+  width: auto;
+  margin-top: 0;
+  padding: 9px 22px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.confirm-dialog-actions .dialog-secondary {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+}
+.confirm-dialog-actions .dialog-secondary:hover {
+  border-color: #93b4f5;
+  background: #f5f9ff;
+  color: #2563eb;
+}
+
+.chat-dialog-enter-active .auth-dialog,
+.chat-dialog-leave-active .auth-dialog,
+.chat-dialog-enter-active .confirm-dialog,
+.chat-dialog-leave-active .confirm-dialog {
+  transition: translate 160ms cubic-bezier(0.22, 1, 0.36, 1), scale 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chat-dialog-enter-from .auth-dialog,
+.chat-dialog-leave-to .auth-dialog,
+.chat-dialog-enter-from .confirm-dialog,
+.chat-dialog-leave-to .confirm-dialog {
+  translate: 0 8px;
+  scale: 0.98;
+}
+
+@media (max-width: 760px) {
+  .auth-dialog {
+    grid-template-columns: 1fr;
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+  .auth-aside {
+    gap: 12px;
+    padding: 20px 22px 18px;
+  }
+  .auth-aside-copy {
+    margin-top: 0;
+  }
+  .auth-aside-copy h3 {
+    margin: 0;
+    font-size: 19px;
+  }
+  .auth-aside-copy p,
+  .auth-aside-points {
+    display: none;
+  }
+  .auth-main {
+    padding: 26px 22px 24px;
+  }
+  .auth-heading {
+    padding-right: 30px;
+  }
+  .auth-heading h2 {
+    font-size: 22px;
   }
 }
 </style>
