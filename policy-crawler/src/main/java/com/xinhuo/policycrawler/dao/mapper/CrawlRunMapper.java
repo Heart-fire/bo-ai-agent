@@ -38,6 +38,7 @@ public interface CrawlRunMapper {
 
     int updateVectorStatus(@Param("id") Long id, @Param("vectorStatus") String vectorStatus,
                            @Param("vectorError") String vectorError,
+                           @Param("vectorResult") String vectorResult,
                            @Param("vectorTriggeredAt") java.time.OffsetDateTime vectorTriggeredAt);
 
     int markInterruptedRuns();

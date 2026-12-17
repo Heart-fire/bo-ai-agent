@@ -83,7 +83,7 @@ public class CrawlRunService {
         OffsetDateTime now = OffsetDateTime.now();
         var run = new CrawlModels.Run(null, siteCode, batchId, trigger, "INIT", "PENDING", request.targetLimit(),
                 request.dateFrom(), request.dateTo(), false, 0, 0, 0, 0, 0, 0, 0,
-                null, null, null, "{}", null, null, request.createdBy(), now, now, "NONE", null, null);
+                null, null, null, "{}", null, null, request.createdBy(), now, now, "NONE", null, null, null);
         Long id = runs.insert(run);
         return runs.findById(id).orElseThrow();
     }
@@ -138,8 +138,9 @@ public class CrawlRunService {
     }
 
     @Transactional
-    public boolean updateVectorStatus(Long runId, String vectorStatus, String vectorError, OffsetDateTime triggeredAt) {
-        return runs.updateVectorStatus(runId, vectorStatus, vectorError, triggeredAt) == 1;
+    public boolean updateVectorStatus(Long runId, String vectorStatus, String vectorError, String vectorResult,
+                                      OffsetDateTime triggeredAt) {
+        return runs.updateVectorStatus(runId, vectorStatus, vectorError, vectorResult, triggeredAt) == 1;
     }
 
     /** 服务启动恢复：清理上一次进程遗留的执行中任务与向量触发中状态。 */
