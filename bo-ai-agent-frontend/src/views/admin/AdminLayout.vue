@@ -78,41 +78,15 @@
             <span>概览</span>
           </RouterLink>
 
-          <p class="ad-nav-label">数据资源</p>
+          <p class="ad-nav-label">问答管理</p>
           <RouterLink to="/admin/knowledge" class="ad-nav-item" aria-label="知识库" title="知识库">
             <AdminIcon name="knowledge" />
             <span>知识库</span>
           </RouterLink>
-          <button
-            type="button"
-            class="ad-nav-item ad-nav-toggle"
-            :class="{ 'ad-nav-current': route.meta.resourceGroup }"
-            :aria-expanded="resourcesOpen"
-            aria-controls="ad-resource-navigation"
-            aria-label="采集与资源"
-            title="采集与资源"
-            @click="resourcesOpen = !resourcesOpen"
-          >
-            <AdminIcon name="collect" />
-            <span>采集与资源</span>
-            <AdminIcon name="chevron" class="ad-nav-chevron" />
-          </button>
-          <div id="ad-resource-navigation" v-show="resourcesOpen" class="ad-nav-children">
-            <RouterLink
-              to="/admin/resources"
-              class="ad-nav-item ad-nav-child"
-              :class="{ 'ad-nav-current': ['AdminSourceSite', 'AdminSourceBatch'].includes(route.name) }"
-              aria-label="数据源管理"
-              title="数据源管理"
-            >
-              <AdminIcon name="sources" />
-              <span>数据源管理</span>
-            </RouterLink>
-            <RouterLink to="/admin/resources/snapshots" class="ad-nav-item ad-nav-child" aria-label="入库快照" title="入库快照">
-              <AdminIcon name="snapshot" />
-              <span>入库快照</span>
-            </RouterLink>
-          </div>
+          <RouterLink to="/admin/resources/snapshots" class="ad-nav-item" aria-label="入库快照" title="入库快照">
+            <AdminIcon name="snapshot" />
+            <span>入库快照</span>
+          </RouterLink>
           <RouterLink to="/admin/updates" class="ad-nav-item" aria-label="政策更新" title="政策更新">
             <AdminIcon name="updates" />
             <span>政策更新</span>
@@ -121,8 +95,6 @@
             <AdminIcon name="storage" />
             <span>对象存储</span>
           </RouterLink>
-
-          <p class="ad-nav-label">运营</p>
           <RouterLink to="/admin/users" class="ad-nav-item" aria-label="用户与审计" title="用户与审计">
             <AdminIcon name="users" />
             <span>用户与审计</span>
@@ -130,6 +102,28 @@
           <RouterLink to="/admin/runs" class="ad-nav-item" aria-label="运行与模型" title="运行与模型">
             <AdminIcon name="runs" />
             <span>运行与模型</span>
+          </RouterLink>
+
+          <p class="ad-nav-label">数据采集</p>
+          <RouterLink
+            to="/admin/resources"
+            class="ad-nav-item"
+            :class="{ 'ad-nav-current': ['AdminSources', 'AdminSourceSite', 'AdminSourceBatch'].includes(route.name) }"
+            aria-label="站点列表"
+            title="站点列表"
+          >
+            <AdminIcon name="sources" />
+            <span>站点列表</span>
+          </RouterLink>
+          <RouterLink
+            to="/admin/schedule"
+            class="ad-nav-item"
+            :class="{ 'ad-nav-current': route.name === 'AdminSchedule' }"
+            aria-label="调度管理"
+            title="调度管理"
+          >
+            <AdminIcon name="schedule" />
+            <span>调度管理</span>
           </RouterLink>
         </nav>
       </aside>
@@ -139,8 +133,8 @@
           <nav v-if="route.name !== 'AdminDashboard'" class="ad-crumb" aria-label="当前位置">
             <RouterLink to="/admin/dashboard">概览</RouterLink>
             <span aria-hidden="true">/</span>
-            <template v-if="route.meta.resourceGroup && route.name !== 'AdminSources'">
-              <RouterLink to="/admin/resources">采集与资源</RouterLink>
+            <template v-if="route.meta.collectGroup && route.name !== 'AdminSources'">
+              <RouterLink to="/admin/resources">数据采集</RouterLink>
               <span aria-hidden="true">/</span>
             </template>
             <span aria-current="page">{{ route.meta.adminTitle || '管理后台' }}</span>
@@ -154,6 +148,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+// watch 仍被下方加载逻辑使用
 import { useRoute } from 'vue-router'
 import { getCurrentUser, apiUrl } from '../../api'
 import AdminIcon from './AdminIcon.vue'
@@ -166,11 +161,6 @@ const error = ref('')
 const user = ref(null)
 const refreshKey = ref(0)
 const sidebarExpanded = ref(true)
-const resourcesOpen = ref(Boolean(route.meta.resourceGroup))
-
-watch(() => route.path, () => {
-  if (route.meta.resourceGroup) resourcesOpen.value = true
-})
 
 const avatarUrl = computed(() =>
   user.value?.avatarUrl ? apiUrl(user.value.avatarUrl) : '/logo.svg'

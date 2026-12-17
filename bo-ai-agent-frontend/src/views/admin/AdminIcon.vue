@@ -10,6 +10,10 @@
     <path v-else-if="name === 'knowledge'" d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20M9 8h6m-6 4h4" />
     <path v-else-if="name === 'collect'" d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
     <path v-else-if="name === 'chevron'" d="m6 9 6 6 6-6" />
+    <g v-else-if="name === 'schedule'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3.5 2" />
+    </g>
     <g v-else-if="name === 'sources'">
       <circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="3.5" ry="9" /><path d="M3 12h18" />
     </g>
