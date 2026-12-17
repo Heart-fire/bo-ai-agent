@@ -61,21 +61,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/update-match.test.mjs scripts/policy-update-eval.test.mjs
+      - run: node --test evaluation/scripts/update-match.test.mjs evaluation/scripts/policy-update-eval.test.mjs
 
   frontend:
     name: Frontend test and build
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: bo-ai-agent-frontend
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: bo-ai-agent-frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: node --test src/api/*.test.js src/utils/*.test.js
       - run: npm run build

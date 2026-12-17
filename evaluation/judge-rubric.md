@@ -1,6 +1,6 @@
 # 引用支持度评审 Rubric v1
 
-用于 `scripts/judge-citations.mjs`：给定用户问题、回答正文和回答实际引用到的证据片段 `[E#]`，逐条判定回答中的结论是否被所引证据支持。
+用于 `evaluation/scripts/judge-citations.mjs`：给定用户问题、回答正文和回答实际引用到的证据片段 `[E#]`，逐条判定回答中的结论是否被所引证据支持。
 
 ## 核验单位
 
