@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * 引用支持度评审（LLM-as-judge，Rubric v1 见 eval/judge-rubric.md）
- * 用法：node scripts/judge-citations.mjs [--report eval/reports/xxx.json] [--case id] [--out file]
+ * 引用支持度评审（LLM-as-judge，Rubric v1 见 evaluation/judge-rubric.md）
+ * 用法：node evaluation/scripts/judge-citations.mjs [--report evaluation/reports/xxx.json] [--case id] [--out file]
  * 环境变量：JUDGE_BASE_URL / JUDGE_API_KEY / JUDGE_MODEL（缺省回退 DEEPSEEK_BASE_URL / DEEPSEEK_API_KEY / DEEPSEEK_MODEL）
  * 需要先有 policy-eval.mjs 生成的报告（含 answer 与 sourceList[].text）。
  */
@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(name)
@@ -26,12 +26,12 @@ if (!apiKey) {
 }
 
 function latestReport() {
-  const dir = path.join(root, 'eval', 'reports')
+  const dir = path.join(root, 'evaluation', 'reports')
   const files = fs.readdirSync(dir)
     .filter((f) => f.endsWith('.json') && !f.startsWith('judge-'))
     .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
     .sort((a, b) => b.t - a.t)
-  if (!files.length) throw new Error('eval/reports 下没有评测报告，请先运行 scripts/policy-eval.mjs')
+  if (!files.length) throw new Error('evaluation/reports 下没有评测报告，请先运行 evaluation/scripts/policy-eval.mjs')
   return path.join(dir, files[0].f)
 }
 
@@ -126,7 +126,7 @@ async function callJudge(userPrompt) {
   }))
 }
 
-const casesById = new Map(JSON.parse(fs.readFileSync(path.join(root, 'eval', 'policy-eval-set.json'), 'utf8')).cases.map((c) => [c.id, c]))
+const casesById = new Map(JSON.parse(fs.readFileSync(path.join(root, 'evaluation', 'policy-eval-set.json'), 'utf8')).cases.map((c) => [c.id, c]))
 
 async function judgeOne(item) {
   const datasetCase = casesById.get(item.id) || {}
@@ -191,7 +191,7 @@ const summary = {
   },
   results
 }
-const outDir = path.join(root, 'eval', 'reports')
+const outDir = path.join(root, 'evaluation', 'reports')
 const outFile = opt('--out', path.join(outDir, `judge-${new Date().toISOString().replace(/[:.]/g, '-')}.json`))
 fs.writeFileSync(outFile, JSON.stringify(summary, null, 2) + '\n')
 console.log(`\n引用评审（Rubric ${RUBRIC_VERSION}，judge=${judgeModel}）：${results.length} 题 / ${totalClaims} 条结论；supported=${totals.supported} partially=${totals.partially_supported} unsupported=${totals.unsupported} contradicted=${totals.contradicted} uncited=${totals.uncited}；失败题=${failedCases}`)

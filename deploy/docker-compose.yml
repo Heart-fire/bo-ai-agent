@@ -6,12 +6,14 @@ services:
       - redis-data:/data
 
   app:
-    build: .
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     restart: always
     ports:
       - "8123:8123"
     env_file:
-      - .env
+      - ../.env
     depends_on:
       - redis
 

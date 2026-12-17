@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PolicyEvaluationSetTest {
     @Test void fixedEvaluationSetIsValidAndCoversAllThreeModes() throws Exception {
-        JsonNode root = CorpusFiles.JSON.readTree(Path.of("eval/policy-eval-set.json").toFile());
+        JsonNode root = CorpusFiles.JSON.readTree(Path.of("evaluation/policy-eval-set.json").toFile());
         assertEquals("1.0", root.path("version").asText());
         JsonNode cases = root.path("cases");
         assertTrue(cases.isArray() && cases.size() >= 6);

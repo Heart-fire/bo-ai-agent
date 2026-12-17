@@ -7,11 +7,11 @@
 
 ### 问答与公文写作首页
 
-![政策通首页，包含会话侧栏、问答输入框和示例问题](screenshots/home.png)
+![政策通首页，包含会话侧栏、问答输入框和示例问题](assets/screenshots/home.png)
 
 ### 管理后台
 
-![管理后台概览，包含政策数据、最近抓取批次和 AI 运行表现](screenshots/admin.png)
+![管理后台概览，包含政策数据、最近抓取批次和 AI 运行表现](assets/screenshots/admin.png)
 
 ## 解决什么问题
 
@@ -68,7 +68,7 @@ flowchart LR
 ### 1. 启动依赖服务
 
 ```bash
-docker compose -f compose.policy-local.yml up -d
+docker compose -f deploy/compose.policy-local.yml up -d
 ```
 
 包含 PostgreSQL（`127.0.0.1:55432`）、Redis（`127.0.0.1:56379`）、MinIO（`127.0.0.1:9000`，控制台 `9001`）。
@@ -107,7 +107,7 @@ set -a; . ./.env; set +a
 ### 4. 启动前端
 
 ```bash
-cd bo-ai-agent-frontend
+cd frontend
 npm install
 npx vite --host 0.0.0.0 --port 5173 --strictPort
 ```
@@ -123,17 +123,17 @@ export JAVA_HOME=/e/JDK21
 ./mvnw -q -Ppolicy-checks test
 
 # 前端测试与构建
-cd bo-ai-agent-frontend
+cd frontend
 node --test src/api/*.test.js src/utils/*.test.js
 npm run build
 
 # 固定评测基线（需后端运行）
 cd ..
-node scripts/policy-eval.mjs --model deepseek-flash
+node evaluation/scripts/policy-eval.mjs --model deepseek-flash
 
 # 引用支持度评审（需先生成评测报告；Judge 参数可用 JUDGE_* 覆盖）
 export DEEPSEEK_API_KEY=...
-node scripts/judge-citations.mjs --report eval/reports/<报告>.json
+node evaluation/scripts/judge-citations.mjs --report evaluation/reports/<报告>.json
 ```
 
 ## 项目结构
@@ -152,13 +152,14 @@ src/main/java/com/xinhuo/boaiagent/
     retrieval/     证据检索与混合召回
     runtime/       Redis 运行控制与 SSE 协调
     observability/ 运行指标记录
-bo-ai-agent-frontend/  Vue 3 前端（首页问答、引用面板、写作模式、只读管理后台）
-policy-crawler/    独立政策抓取模块
+frontend/          Vue 3 前端（问答与公文写作首页 + 统一管理后台：问答管理 / 数据采集）
+policy-crawler/    独立政策抓取服务（站点抓取、调度、向量触发，含独立前后端）
+deploy/            部署文件（Dockerfile、docker-compose）
+evaluation/        固定评测题集与评测脚本
+assets/            文档截图等静态资源
 src/main/resources/
   skills/         内置 Prompt Skill（问答/深度思考/公文写作）
   db/             PostgreSQL 迁移脚本
-eval/              固定评测题集
-scripts/           评测脚本
 ```
 
 ## 边界与后续方向

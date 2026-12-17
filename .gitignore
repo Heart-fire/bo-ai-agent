@@ -55,7 +55,7 @@ build/
 node_modules/
 
 # 评测运行报告不提交
-eval/reports/
+evaluation/reports/
 
 # 内部文档与协作说明不进入开源仓库
 docs/

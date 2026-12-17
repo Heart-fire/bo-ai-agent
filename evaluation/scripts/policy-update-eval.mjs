@@ -3,10 +3,10 @@
  * 政策更新定向回归：读取 changes.json 或 apply-update 结果报告，
  * 匹配受影响评测题 → 只跑受影响题 → 对子集跑引用评审 → 核对本批发布 → 与基线对比。
  * 用法：
- *   node scripts/policy-update-eval.mjs --changes <changes.json|update-result.json>
+ *   node evaluation/scripts/policy-update-eval.mjs --changes <changes.json|update-result.json>
  *     [--update-result <apply-update 结果报告>]
- *     [--baseline eval/reports/xxx.json] [--baseline-judge eval/reports/judge-xxx.json]
- *     [--model deepseek-flash] [--concurrency 2] [--out eval/reports/update-regression.json]
+ *     [--baseline evaluation/reports/xxx.json] [--baseline-judge evaluation/reports/judge-xxx.json]
+ *     [--model deepseek-flash] [--concurrency 2] [--out evaluation/reports/update-regression.json]
  * 状态：ok(0) / regression(1) / eval-failed(2) / judge-failed(2) / not-published(3) /
  *       unverified(4) / no-affected-cases(0，仅表示未覆盖，不代表通过)。
  * 环境变量：需要模型服务与 judge 凭据（与 policy-eval / judge-citations 一致）。
@@ -24,7 +24,7 @@ import {
   verifyPublication
 } from './policy-update-eval-lib.mjs'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(name)
@@ -37,14 +37,14 @@ if (!changesArg) {
 }
 const changesPath = path.resolve(root, changesArg)
 const changesData = JSON.parse(fs.readFileSync(changesPath, 'utf8'))
-const dataset = JSON.parse(fs.readFileSync(path.join(root, 'eval', 'policy-eval-set.json'), 'utf8'))
+const dataset = JSON.parse(fs.readFileSync(path.join(root, 'evaluation', 'policy-eval-set.json'), 'utf8'))
 const baselinePath = opt('--baseline', '') ? path.resolve(root, opt('--baseline', '')) : ''
 const baselineJudgePath = opt('--baseline-judge', '') ? path.resolve(root, opt('--baseline-judge', '')) : ''
 const updateResultArg = opt('--update-result', '')
 const model = opt('--model', process.env.POLICY_EVAL_MODEL || 'deepseek-flash')
 const concurrency = opt('--concurrency', '2')
 const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-const outDir = path.join(root, 'eval', 'reports')
+const outDir = path.join(root, 'evaluation', 'reports')
 fs.mkdirSync(outDir, { recursive: true })
 const evalOut = opt('--eval-out', path.join(outDir, `update-${stamp}-eval.json`))
 const judgeOut = opt('--judge-out', path.join(outDir, `update-${stamp}-judge.json`))
@@ -125,7 +125,7 @@ report.publication = publication
 const ids = affected.map((item) => item.id)
 console.log(`匹配到 ${ids.length} 道受影响题：${ids.join(', ')}`)
 const evalRun = spawnSync(process.execPath, [
-  path.join(root, 'scripts', 'policy-eval.mjs'),
+  path.join(root, 'evaluation', 'scripts', 'policy-eval.mjs'),
   '--cases', ids.join(','), '--model', model, '--concurrency', String(concurrency), '--out', evalOut
 ], { cwd: root, stdio: 'inherit' })
 const evalStatus = { ok: false, failures: [] }

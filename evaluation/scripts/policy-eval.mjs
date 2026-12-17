@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 政策通固定评测基线脚本
- * 用法：node scripts/policy-eval.mjs [--case id] [--cases id1,id2] [--category 类别] [--model deepseek-flash] [--concurrency 2] [--out file]
+ * 用法：node evaluation/scripts/policy-eval.mjs [--case id] [--cases id1,id2] [--category 类别] [--model deepseek-flash] [--concurrency 2] [--out file]
  * --concurrency 默认 2，需不超过后端 policy.runtime.max-concurrent-runs（本地配置为 2），否则多余请求会被限流拒绝。
  * 每题支持：expectedKeywordGroups（每组至少命中一个）、forbiddenPatterns（不得命中的正则）、
  * expectedSourceAnyOf（证据来源中至少一个 source 的 title/url/text 命中标记）、
@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(name)
@@ -25,7 +25,7 @@ const model = opt('--model', process.env.POLICY_EVAL_MODEL || 'deepseek-flash')
 const onlyCase = opt('--case', '')
 const onlyCases = opt('--cases', '').split(',').map((s) => s.trim()).filter(Boolean)
 const onlyCategory = opt('--category', '')
-const dataset = JSON.parse(fs.readFileSync(path.join(root, 'eval', 'policy-eval-set.json'), 'utf8'))
+const dataset = JSON.parse(fs.readFileSync(path.join(root, 'evaluation', 'policy-eval-set.json'), 'utf8'))
 const cases = dataset.cases.filter((c) => (!onlyCase || c.id === onlyCase)
   && (!onlyCases.length || onlyCases.includes(c.id))
   && (!onlyCategory || c.category === onlyCategory))
@@ -225,7 +225,7 @@ const summary = {
   byCategory,
   results
 }
-const outDir = path.join(root, 'eval', 'reports')
+const outDir = path.join(root, 'evaluation', 'reports')
 fs.mkdirSync(outDir, { recursive: true })
 const outFile = opt('--out', path.join(outDir, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`))
 fs.writeFileSync(outFile, JSON.stringify(summary, null, 2) + '\n')
