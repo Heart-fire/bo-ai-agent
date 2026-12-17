@@ -43,9 +43,11 @@ public class CrawlPipeline {
     private final BeijingConfig config;
     private final ObjectMapper mapper;
     private final ChangeDetector changeDetector;
+    private final VectorTriggerService vectorTrigger;
 
     public CrawlPipeline(CrawlRunService service, BeijingPolicyAdapter adapter, CrawlManifestWriter manifestWriter,
-                         CrawlObjectStore store, BeijingConfig config, ObjectMapper mapper) {
+                         CrawlObjectStore store, BeijingConfig config, ObjectMapper mapper,
+                         VectorTriggerService vectorTrigger) {
         this.service = service;
         this.adapter = adapter;
         this.manifestWriter = manifestWriter;
@@ -53,6 +55,7 @@ public class CrawlPipeline {
         this.config = config;
         this.mapper = mapper;
         this.changeDetector = new ChangeDetector(mapper);
+        this.vectorTrigger = vectorTrigger;
     }
 
     public CrawlResult run(CrawlRunService.StartRunRequest request) throws IOException {
@@ -198,6 +201,8 @@ public class CrawlPipeline {
             String report = buildReport(startedAt, run, manifestKey, null);
             service.finish(run.id(), status, report, null, null);
             log.info("【抓取结束】runId={} status={} success={} failed={} manifest={}", run.id(), status, success, failed, manifestKey);
+            // 调度管理里开启“抓取完成后自动触发向量”时异步触发，不阻塞收尾
+            vectorTrigger.maybeAutoTrigger(run.id());
             return result(service.findRun(run.id()).orElseThrow(), report, null);
         } catch (IOException e) {
             log.error("【抓取异常】runId={} 阶段IO异常={}", run.id(), message(e));

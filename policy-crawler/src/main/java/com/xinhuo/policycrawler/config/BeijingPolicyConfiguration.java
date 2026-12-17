@@ -25,12 +25,14 @@ public class BeijingPolicyConfiguration {
     }
 
     @Bean
-    HttpTransport beijingHttpTransport(BeijingConfig config) {
-        return new JdkHttpTransport(config);
+    HttpTransport beijingHttpTransport(BeijingConfig config, CrawlResourceSettings resourceSettings) {
+        return new JdkHttpTransport(config, resourceSettings::requestIntervalMs, resourceSettings::requestIntervalMs);
     }
 
     @Bean
-    BeijingPolicyAdapter beijingPolicyAdapter(BeijingConfig config, HttpTransport transport, CrawlArtifacts artifacts) {
-        return new BeijingPolicyAdapter(config, transport, artifacts);
+    BeijingPolicyAdapter beijingPolicyAdapter(BeijingConfig config, HttpTransport transport, CrawlArtifacts artifacts,
+                                              CrawlResourceSettings resourceSettings) {
+        return new BeijingPolicyAdapter(config, transport, artifacts, new com.xinhuo.policycrawler.site.bjpolicy.BeijingPolicyParser(),
+                resourceSettings::requestIntervalMs);
     }
 }

@@ -42,14 +42,19 @@ public class CollectorAdminService {
     private final CrawlObjectStore store;
     private final ExecutorService executor;
     private final ObjectMapper mapper;
+    private final ScheduleConfigService schedule;
+    private final VectorTriggerService vectorTrigger;
 
     public CollectorAdminService(CrawlRunService runs, CrawlPipeline pipeline, CrawlObjectStore store,
-                                 ExecutorService executor, ObjectMapper mapper) {
+                                 ExecutorService executor, ObjectMapper mapper,
+                                 ScheduleConfigService schedule, VectorTriggerService vectorTrigger) {
         this.runs = runs;
         this.pipeline = pipeline;
         this.store = store;
         this.executor = executor;
         this.mapper = mapper;
+        this.schedule = schedule;
+        this.vectorTrigger = vectorTrigger;
     }
 
     /** 首页政策分类站点表：站点基本信息 + 政策总数。 */
@@ -101,6 +106,8 @@ public class CollectorAdminService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("id", run.id());
         view.put("batchId", run.batchId());
+        view.put("triggerType", run.triggerType());
+        view.put("stage", run.stage());
         view.put("status", run.status());
         view.put("indexCount", run.indexCount());
         view.put("successCount", run.successCount());
@@ -108,6 +115,9 @@ public class CollectorAdminService {
         view.put("createdAt", run.createdAt());
         view.put("startedAt", run.startedAt());
         view.put("finishedAt", run.finishedAt());
+        view.put("vectorStatus", run.vectorStatus());
+        view.put("vectorError", run.vectorError());
+        view.put("vectorTriggeredAt", run.vectorTriggeredAt());
         return view;
     }
 
@@ -176,6 +186,28 @@ public class CollectorAdminService {
             submit(runId, false);
         }
         return runDetail(runId);
+    }
+
+    /** 定时任务触发全量抓取入口：trigger_type 固定为 SCHEDULE。 */
+    public Map<String, Object> startScheduled(String siteCode, int limit) {
+        return start(new StartRequest(siteCode, limit, null, "SCHEDULE"));
+    }
+
+    public Map<String, Object> scheduleConfig() {
+        return schedule.toView(schedule.current());
+    }
+
+    public Map<String, Object> updateSchedule(ScheduleConfigService.UpdateRequest request) {
+        return schedule.toView(schedule.update(request));
+    }
+
+    /** 手动触发向量更新：仅已完成批次可触发，异步调用主应用入库接口。 */
+    public Map<String, Object> triggerVector(String siteCode, Long id) {
+        requireSite(siteCode);
+        var run = runs.findRun(id).filter(item -> siteCode.equals(item.siteCode()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "抓取批次不存在"));
+        vectorTrigger.triggerManual(run);
+        return batchDetail(siteCode, id);
     }
 
     public Map<String, Object> stop(Long id) {
@@ -289,6 +321,9 @@ public class CollectorAdminService {
         view.put("status", run.status());
         view.put("startedAt", run.startedAt());
         view.put("finishedAt", run.finishedAt());
+        view.put("vectorStatus", run.vectorStatus());
+        view.put("vectorError", run.vectorError());
+        view.put("vectorTriggeredAt", run.vectorTriggeredAt());
         attachCompare(view, run);
         view.put("stats", statsView(run));
         return view;
@@ -380,6 +415,9 @@ public class CollectorAdminService {
         view.put("createdBy", run.createdBy());
         view.put("createdAt", run.createdAt());
         view.put("updatedAt", run.updatedAt());
+        view.put("vectorStatus", run.vectorStatus());
+        view.put("vectorError", run.vectorError());
+        view.put("vectorTriggeredAt", run.vectorTriggeredAt());
         view.put("report", parseJson(run.reportJson()));
         return view;
     }

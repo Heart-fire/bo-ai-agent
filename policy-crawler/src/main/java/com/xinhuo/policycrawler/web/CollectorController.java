@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -66,6 +67,22 @@ public class CollectorController {
     @GetMapping("/runs/{id}")
     public Map<String, Object> run(@PathVariable("id") Long id) {
         return admin.runDetail(id);
+    }
+
+    @GetMapping("/schedule")
+    public Map<String, Object> schedule() {
+        return admin.scheduleConfig();
+    }
+
+    @PutMapping("/schedule")
+    public Map<String, Object> updateSchedule(@RequestBody com.xinhuo.policycrawler.service.ScheduleConfigService.UpdateRequest request) {
+        return admin.updateSchedule(request);
+    }
+
+    @PostMapping("/sites/{siteCode}/batches/{id}/vector-trigger")
+    public Map<String, Object> triggerVector(@PathVariable("siteCode") String siteCode,
+                                             @PathVariable("id") Long id) {
+        return admin.triggerVector(siteCode, id);
     }
 
     @PostMapping("/runs/{id}/stop")

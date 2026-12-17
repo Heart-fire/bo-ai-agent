@@ -36,6 +36,14 @@ public interface CrawlRunMapper {
 
     int resetForResume(@Param("id") Long id);
 
+    int updateVectorStatus(@Param("id") Long id, @Param("vectorStatus") String vectorStatus,
+                           @Param("vectorError") String vectorError,
+                           @Param("vectorTriggeredAt") java.time.OffsetDateTime vectorTriggeredAt);
+
+    int markInterruptedRuns();
+
+    int markInterruptedVectorTriggers();
+
     List<CrawlModels.Run> list(@Param("siteCode") String siteCode, @Param("status") String status,
                                @Param("limit") int limit, @Param("offset") int offset);
 }

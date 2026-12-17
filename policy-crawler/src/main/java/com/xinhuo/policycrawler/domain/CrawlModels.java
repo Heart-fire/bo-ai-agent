@@ -12,7 +12,12 @@ public final class CrawlModels {
                       int guideCount, int successCount, int failedCount, int skippedCount, int attachmentCount,
                       OffsetDateTime startedAt, OffsetDateTime finishedAt, OffsetDateTime heartbeatAt,
                       String reportJson, String errorCode, String errorMessage, String createdBy,
-                      OffsetDateTime createdAt, OffsetDateTime updatedAt) { }
+                      OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                      String vectorStatus, String vectorError, OffsetDateTime vectorTriggeredAt) { }
+
+    public record ScheduleConfig(Integer id, boolean scheduledEnabled, String scheduleTime, int fullCrawlPages,
+                                 boolean vectorAutoTrigger, int maxConcurrentRuns, int requestIntervalMs,
+                                 LocalDate lastScheduledDate, Long lastScheduledRunId, OffsetDateTime updatedAt) { }
 
     public record SiteRunStats(long total, OffsetDateTime lastCrawledAt) { }
 
