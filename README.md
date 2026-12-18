@@ -148,7 +148,7 @@ node evaluation/scripts/demo-vector-update.mjs --limit 10
 
 ```bash
 # 后端测试（policy-checks；可选 POLICY_INGEST_TEST_DB=true 启用本机测试库集成用例）
-cd bo-ai-agent
+cd policy-tong
 export JAVA_HOME=/e/JDK21
 ./mvnw -q -Ppolicy-checks test
 
@@ -177,7 +177,7 @@ CI（`.github/workflows/ci.yml`）只运行确定性检查：后端 `policy-chec
 ## 项目结构
 
 ```text
-src/main/java/com/xinhuo/boaiagent/
+src/main/java/io/github/heartfire/policytong/
   app/             PolicyApp 三模式 Skill 路由与流式回答
   controller/      PolicyController / AuthController / AdminController / ObservabilityController
   config/          模型注册表、写作类型、访问拦截、CORS

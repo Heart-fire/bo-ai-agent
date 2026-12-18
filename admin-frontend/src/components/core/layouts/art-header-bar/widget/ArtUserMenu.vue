@@ -58,7 +58,7 @@
   }
 
   const toGithub = (): void => {
-    window.open('https://github.com/Heart-fire/bo-ai-agent', '_blank', 'noopener')
+    window.open('https://github.com/Heart-fire/policy-tong', '_blank', 'noopener')
   }
 
   const closeUserMenu = (): void => {
