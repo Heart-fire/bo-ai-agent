@@ -26,7 +26,7 @@ public final class DocxAttachmentParser implements AttachmentParser {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     private static final Pattern HEADING_STYLE = Pattern.compile("(?i)^(?:heading|标题)\\s*([1-6])?$");
     private static final int MAX_TABLE_ROWS_PER_BLOCK = 100;
-    private static final int MAX_TABLE_CHARS_PER_BLOCK = 4_000;
+    private static final int MAX_TABLE_CHARS_PER_BLOCK = 1_600;
 
     @Override
     public String recipe() {
@@ -148,7 +148,7 @@ public final class DocxAttachmentParser implements AttachmentParser {
                                   List<String> headers, List<List<String>> rows) {
         if (rows.isEmpty()) {
             String markdown = AttachmentBlockSupport.markdownTable(headers, List.of());
-            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, baseLocation, 100_000);
+            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, baseLocation, 8_000);
             return;
         }
         int start = 0;
@@ -170,7 +170,7 @@ public final class DocxAttachmentParser implements AttachmentParser {
             String markdown = AttachmentBlockSupport.markdownTable(headers, rows.subList(start, end));
             String location = rows.size() == 0 || (start == 0 && end == rows.size())
                     ? baseLocation : baseLocation + "!rows" + (start + 2) + "-" + (end + 1);
-            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, location, 100_000);
+            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, location, 8_000);
             start = end;
         }
     }

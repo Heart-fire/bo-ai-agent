@@ -35,6 +35,20 @@ public class CollectorAdminClient {
         return data;
     }
 
+    public JsonNode createSite(JsonNode body) {
+        return send(client.post().uri("/api/collector/sites").contentType(MediaType.APPLICATION_JSON).body(body.toString()));
+    }
+
+    public JsonNode updateSite(String siteCode, JsonNode body) {
+        return send(client.put().uri("/api/collector/sites/{siteCode}", siteCode(siteCode))
+                .contentType(MediaType.APPLICATION_JSON).body(body.toString()));
+    }
+
+    /** 批次清单（抓取服务数据库 t_capture_manifest_entry）。 */
+    public JsonNode manifest(long runId) {
+        return read(client.get().uri("/api/collector/runs/{id}/manifest", runId));
+    }
+
     public JsonNode overview(String siteCode, int policyLimit, int policyOffset) {
         int limit = Math.clamp(policyLimit, 1, 200);
         int offset = Math.max(0, policyOffset);

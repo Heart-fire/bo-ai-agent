@@ -49,7 +49,8 @@ public final class BeijingPolicyParser {
         JsonNode root = mapper.readTree(json);
         if (root == null || !root.isObject()) throw new IllegalArgumentException("列表响应不是 JSON 对象");
         int currentPage = root.path("cpage").asInt(0);
-        int totalPage = root.path("totalPage").asInt(0);
+        // 北京列表接口字段名为 totlePage（原文拼写），兼容 totalPage
+        int totalPage = root.has("totlePage") ? root.path("totlePage").asInt(0) : root.path("totalPage").asInt(0);
         List<BeijingPolicyModels.ListItem> items = new ArrayList<>();
         JsonNode docs = root.path("docList");
         if (docs.isArray()) {

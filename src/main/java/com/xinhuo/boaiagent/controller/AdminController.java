@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.xinhuo.boaiagent.policy.admin.AdminService;
 import com.xinhuo.boaiagent.policy.admin.CollectorAdminClient;
 import com.xinhuo.boaiagent.policy.auth.AuthFailure;
+import com.xinhuo.boaiagent.policy.ingestion.CorpusPipelineService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,7 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/ai/admin")
@@ -30,9 +33,13 @@ public class AdminController {
 
     private final CollectorAdminClient collector;
 
-    public AdminController(AdminService adminService, CollectorAdminClient collector) {
+    private final CorpusPipelineService pipelineService;
+
+    public AdminController(AdminService adminService, CollectorAdminClient collector,
+                           CorpusPipelineService pipelineService) {
         this.adminService = adminService;
         this.collector = collector;
+        this.pipelineService = pipelineService;
     }
 
     @GetMapping("/overview")
@@ -43,8 +50,77 @@ public class AdminController {
         return adminService.dashboard(days);
     }
 
+    @GetMapping("/capacity")
+    public Map<String, Object> capacity() { return adminService.capacity(); }
+
     @GetMapping("/sources")
     public JsonNode sources() { return collector.sites(); }
+
+    @PostMapping("/sources")
+    public JsonNode createSource(@RequestBody JsonNode request) {
+        return collector.createSite(request);
+    }
+
+    @PutMapping("/sources/{siteCode}")
+    public JsonNode updateSource(@PathVariable("siteCode") String siteCode, @RequestBody JsonNode request) {
+        return collector.updateSite(siteCode, request);
+    }
+
+    /** 站点语料管道汇总：下载/解析/向量计数 + 后台任务状态 + 抓取批次概况。 */
+    @GetMapping("/sources/{siteCode}/pipeline")
+    public Map<String, Object> sitePipeline(@PathVariable("siteCode") String siteCode) {
+        Map<String, Object> result = new LinkedHashMap<>(pipelineService.sitePipeline(siteCode));
+        result.put("crawlerAvailable", true);
+        try {
+            JsonNode batches = collector.batches(siteCode, 5, 0);
+            result.put("site", batches.path("site"));
+            result.put("batches", batches.path("items"));
+            JsonNode latest = batches.path("items").isArray() && !batches.path("items").isEmpty()
+                    ? batches.path("items").get(0) : null;
+            result.put("latestBatch", latest);
+            boolean crawling = false;
+            if (latest != null) {
+                String status = latest.path("status").asText("");
+                crawling = "RUNNING".equals(status) || "PENDING".equals(status);
+            }
+            result.put("crawling", crawling);
+        } catch (RuntimeException e) {
+            result.put("crawlerAvailable", false);
+            result.put("crawling", false);
+            result.put("crawlerMessage", "暂时无法读取抓取服务，请稍后重试");
+        }
+        return result;
+    }
+
+    /** 开始解析（下载完成后手动触发）：解析批次清单，完成后自动链式向量导入。 */
+    @PostMapping("/sources/{siteCode}/parse")
+    public Map<String, Object> startParse(@PathVariable("siteCode") String siteCode,
+                                          @RequestBody(required = false) Map<String, Object> body) {
+        return pipelineService.startParse(siteCode, batchIdOf(body));
+    }
+
+    /** 单独开始向量导入：只处理已解析但未索引的文档/附件。 */
+    @PostMapping("/sources/{siteCode}/vector-index")
+    public Map<String, Object> startVectorIndex(@PathVariable("siteCode") String siteCode,
+                                                @RequestBody(required = false) Map<String, Object> body) {
+        return pipelineService.startVector(siteCode, batchIdOf(body));
+    }
+
+    @PostMapping("/pipeline/jobs/{id}/stop")
+    public Map<String, Object> stopPipelineJob(@PathVariable("id") String id) {
+        UUID jobId;
+        try { jobId = UUID.fromString(id); }
+        catch (RuntimeException e) { throw new AuthFailure(400, "INVALID_JOB_ID", "任务标识无效"); }
+        return pipelineService.stopJob(jobId);
+    }
+
+    private static String batchIdOf(Map<String, Object> body) {
+        if (body == null) return null;
+        Object value = body.get("batchId");
+        if (value == null) return null;
+        String text = value.toString().trim();
+        return text.isEmpty() ? null : text;
+    }
 
     @GetMapping("/sources/{siteCode}/batches")
     public JsonNode sourceBatches(@PathVariable("siteCode") String siteCode,
@@ -113,6 +189,55 @@ public class AdminController {
     @PostMapping("/sources/{siteCode}/batches/{id}/vector-trigger")
     public JsonNode triggerVector(@PathVariable("siteCode") String siteCode, @PathVariable("id") long id) {
         return collector.triggerVector(siteCode, id);
+    }
+
+    @GetMapping("/attachments/summary")
+    public Map<String, Object> attachmentSummary(@RequestParam(required = false) String site) {
+        return adminService.attachmentSummary(site);
+    }
+
+    @GetMapping("/attachments")
+    public Map<String, Object> attachments(@RequestParam(required = false) String q,
+                                           @RequestParam(required = false) String status,
+                                           @RequestParam(required = false) String site,
+                                           @RequestParam(defaultValue = "15") int limit,
+                                           @RequestParam(defaultValue = "0") int offset) {
+        return adminService.attachments(q, status, site, limit, offset);
+    }
+
+    @GetMapping("/snapshots/summary")
+    public Map<String, Object> snapshotSummary() { return adminService.snapshotSummary(); }
+
+    @GetMapping("/snapshots")
+    public Map<String, Object> snapshots(@RequestParam(required = false) String q,
+                                         @RequestParam(required = false) String status,
+                                         @RequestParam(defaultValue = "20") int limit,
+                                         @RequestParam(defaultValue = "0") int offset) {
+        return adminService.snapshots(q, status, limit, offset);
+    }
+
+    @GetMapping("/snapshots/{id}")
+    public Map<String, Object> snapshotDetail(@PathVariable("id") String id) {
+        return adminService.snapshotDetail(id);
+    }
+
+    @GetMapping("/storage/summary")
+    public Map<String, Object> storageSummary() { return adminService.storageSummary(); }
+
+    /** 清理旧链路遗留对象（normalized/capture/batches/updates）；默认 dry-run，body.dryRun=false 才真正删除。 */
+    @PostMapping("/storage/cleanup-legacy")
+    public Map<String, Object> cleanupLegacyStorage(@RequestBody(required = false) Map<String, Object> body) {
+        boolean dryRun = true;
+        if (body != null && Boolean.FALSE.equals(body.get("dryRun"))) dryRun = false;
+        return adminService.cleanupLegacyStorage(dryRun);
+    }
+
+    @GetMapping("/storage/objects")
+    public Map<String, Object> storageObjects(@RequestParam(required = false) String prefix,
+                                              @RequestParam(required = false) String q,
+                                              @RequestParam(defaultValue = "20") int limit,
+                                              @RequestParam(defaultValue = "0") int offset) {
+        return adminService.storageObjects(prefix, q, limit, offset);
     }
 
     @GetMapping("/documents")

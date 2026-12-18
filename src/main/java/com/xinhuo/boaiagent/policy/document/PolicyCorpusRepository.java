@@ -38,7 +38,8 @@ public final class PolicyCorpusRepository {
             "/db/policy-corpus/V001__create_corpus.sql",
             "/db/policy-corpus/V002__attachment_ingest.sql",
             "/db/policy-corpus/V003__version_metadata.sql",
-            "/db/policy-corpus/V004__metadata_snapshot.sql"
+            "/db/policy-corpus/V004__metadata_snapshot.sql",
+            "/db/policy-corpus/V005__chunk_context.sql"
     };
 
     /** 版本级元数据，来源于采集清单（v2）或附件继承；缺失字段为空的默认值，效力类别默认 UNKNOWN。 */
@@ -263,9 +264,10 @@ public final class PolicyCorpusRepository {
                         var block = parsed.blocks().get(i);
                         UUID chunkId = CorpusFiles.id(versionId + "\n" + i);
                         execute(connection, """
-                                INSERT INTO policy_corpus.t_policy_chunk(id,version_id,ordinal,block_id,kind,location,text,embedding_text)
-                                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
-                                """, chunkId, versionId, i, block.id(), block.kind(), block.location(), block.text(), embeddingText(parsed.title(), block.text()));
+                                INSERT INTO policy_corpus.t_policy_chunk(id,version_id,ordinal,block_id,kind,location,text,embedding_text,context_header)
+                                VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING
+                                """, chunkId, versionId, i, block.id(), block.kind(), block.location(), block.text(),
+                                embeddingText(parsed.title(), block.context(), block.text()), block.context() == null ? "" : block.context());
                         if (indexed && vectors != null) {
                             execute(connection, """
                                     INSERT INTO policy_corpus.t_policy_embedding(chunk_id,version_id,profile_id,dimensions,embedding)
@@ -297,6 +299,117 @@ public final class PolicyCorpusRepository {
                 connection.commit();
                 return captureId;
             } catch (SQLException | RuntimeException | IOException e) { connection.rollback(); throw e; }
+        }
+    }
+
+    /**
+     * 为解析阶段已入库（PARSED）的文档补齐向量并发布索引指针。
+     * 适用于普通 HTML 文档与附件文档；vectors 为 null 时校验已有向量是否齐备。
+     * 不重新解析正文；片段顺序与 t_policy_chunk.ordinal 一致。
+     */
+    public void publishParsed(UUID documentId, UUID versionId, Profile profile, List<float[]> vectors)
+            throws SQLException, IOException {
+        if (documentId == null || versionId == null) throw new IllegalArgumentException("文档或版本标识不能为空");
+        if (vectors != null) {
+            for (float[] vector : vectors) vectorLiteral(vector, profile.dimensions());
+        }
+        try (var connection = connections.open()) {
+            connection.setAutoCommit(false);
+            try {
+                execute(connection, "SELECT pg_advisory_xact_lock(?)", documentId.getMostSignificantBits());
+                UUID captureId;
+                String sourceId;
+                OffsetDateTime observed;
+                String manifestJson;
+                try (var statement = connection.prepareStatement("""
+                        SELECT v.origin_capture_id, s.source_id, s.observed_at, s.manifest_entry::text
+                        FROM policy_corpus.t_policy_version v
+                        JOIN policy_corpus.t_source_capture s ON s.id = v.origin_capture_id
+                        WHERE v.id = ? AND v.document_id = ?
+                        """)) {
+                    statement.setObject(1, versionId);
+                    statement.setObject(2, documentId);
+                    try (var result = statement.executeQuery()) {
+                        if (!result.next()) throw new IllegalArgumentException("已解析版本不存在");
+                        captureId = result.getObject(1, UUID.class);
+                        sourceId = result.getString(2);
+                        observed = result.getObject(3, OffsetDateTime.class);
+                        manifestJson = result.getString(4);
+                    }
+                }
+                List<UUID> chunkIds = new ArrayList<>();
+                try (var statement = connection.prepareStatement(
+                        "SELECT id FROM policy_corpus.t_policy_chunk WHERE version_id = ? ORDER BY ordinal")) {
+                    statement.setObject(1, versionId);
+                    try (var result = statement.executeQuery()) {
+                        while (result.next()) chunkIds.add(result.getObject(1, UUID.class));
+                    }
+                }
+                if (chunkIds.isEmpty()) throw new IllegalArgumentException("片段为空，无法进行向量化");
+                boolean attachment = false;
+                try (var statement = connection.prepareStatement(
+                        "SELECT 1 FROM policy_corpus.t_policy_attachment WHERE document_id = ? AND version_id = ? LIMIT 1")) {
+                    statement.setObject(1, documentId);
+                    statement.setObject(2, versionId);
+                    try (var result = statement.executeQuery()) { attachment = result.next(); }
+                }
+                if (vectors == null) {
+                    try (var statement = connection.prepareStatement("""
+                            SELECT count(*) FROM policy_corpus.t_policy_chunk c
+                            JOIN policy_corpus.t_policy_embedding e ON e.chunk_id = c.id AND e.version_id = c.version_id
+                            WHERE c.version_id = ? AND e.profile_id = ?
+                            """)) {
+                        statement.setObject(1, versionId);
+                        statement.setString(2, profile.id());
+                        try (var result = statement.executeQuery()) {
+                            if (!result.next() || result.getInt(1) != chunkIds.size())
+                                throw new IllegalArgumentException("向量与片段数量不一致");
+                        }
+                    }
+                } else if (vectors.size() != chunkIds.size()) {
+                    throw new IllegalArgumentException("向量与片段数量不一致");
+                }
+                ensureProfile(connection, profile);
+                if (vectors != null) {
+                    for (int i = 0; i < chunkIds.size(); i++) {
+                        execute(connection, """
+                                INSERT INTO policy_corpus.t_policy_embedding
+                                  (chunk_id, version_id, profile_id, dimensions, embedding)
+                                VALUES(?,?,?,?,?::vector) ON CONFLICT DO NOTHING
+                                """, chunkIds.get(i), versionId, profile.id(), profile.dimensions(),
+                                vectorLiteral(vectors.get(i), profile.dimensions()));
+                    }
+                }
+                VersionMetadata metadata = VersionMetadata.fromManifest(
+                        CorpusFiles.JSON.readTree(manifestJson == null ? "{}" : manifestJson), !attachment);
+                UUID metadataId = ensureMetadataSnapshot(connection, sourceId, documentId, metadata, captureId, observed);
+                execute(connection, """
+                        INSERT INTO policy_corpus.t_document_index
+                          (document_id, profile_id, version_id, metadata_id, capture_id, observed_at)
+                        VALUES(?,?,?,?,?,?) ON CONFLICT(document_id, profile_id) DO UPDATE SET
+                          version_id=EXCLUDED.version_id, metadata_id=EXCLUDED.metadata_id,
+                          capture_id=EXCLUDED.capture_id, observed_at=EXCLUDED.observed_at
+                        WHERE policy_corpus.t_document_index.observed_at <= EXCLUDED.observed_at
+                        """, documentId, profile.id(), versionId, metadataId, captureId, observed);
+                if (attachment) {
+                    execute(connection, """
+                            UPDATE policy_corpus.t_policy_attachment
+                            SET status='INDEXED', error_message=NULL, updated_at=clock_timestamp()
+                            WHERE document_id=? AND version_id=? AND status <> 'INDEXED'
+                            """, documentId, versionId);
+                } else {
+                    // 同一版本可能在多个批次被重复观察：所有指向该版本且仍为 PARSED 的观察记录一并收敛为 INDEXED
+                    execute(connection, """
+                            UPDATE policy_corpus.t_source_capture
+                            SET status='INDEXED', error_message=NULL
+                            WHERE version_id=? AND status='PARSED'
+                            """, versionId);
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException | IOException e) {
+                connection.rollback();
+                throw e;
+            }
         }
     }
 
@@ -910,6 +1023,21 @@ public final class PolicyCorpusRepository {
     }
 
     public static String embeddingText(String title, String text) { return title + "\n" + text; }
+
+    /** 携带标题面包屑上下文的向量化文本：标题 → 章节路径 → 正文（上下文不进入原文 text）。 */
+    public static String embeddingText(String title, String context, String text) {
+        StringBuilder out = new StringBuilder();
+        if (title != null && !title.isBlank()) out.append(title.trim());
+        if (context != null && !context.isBlank()) {
+            if (out.length() > 0) out.append('\n');
+            out.append(context.trim());
+        }
+        if (text != null && !text.isBlank()) {
+            if (out.length() > 0) out.append('\n');
+            out.append(text);
+        }
+        return out.toString();
+    }
 
     public static String vectorLiteral(float[] vector, int dimensions) {
         if (vector == null || vector.length != dimensions) throw new IllegalArgumentException("模型向量维度与profile不一致");

@@ -31,8 +31,8 @@ public final class ExcelAttachmentParser implements AttachmentParser {
             "application/vnd.ms-excel");
     private static final int MAX_ROWS = 20_000;
     private static final int MAX_COLUMNS = 200;
-    private static final int MAX_DATA_ROWS_PER_BLOCK = 100;
-    private static final int MAX_TABLE_CHARS_PER_BLOCK = 4_000;
+    private static final int MAX_DATA_ROWS_PER_BLOCK = 40;
+    private static final int MAX_TABLE_CHARS_PER_BLOCK = 1_600;
 
     @Override
     public String recipe() {
@@ -167,7 +167,7 @@ public final class ExcelAttachmentParser implements AttachmentParser {
                     + AttachmentBlockSupport.markdownTable(headers, List.of());
             String range = "sheet:" + sheet.getSheetName() + "!A" + (sourceRowNumbers.get(0) + 1)
                     + ":" + columnName(columns - 1) + (sourceRowNumbers.get(0) + 1);
-            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, range, 100_000);
+            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, range, 8_000);
             return;
         }
         int headerRowNumber = sourceRowNumbers.get(0);
@@ -194,7 +194,7 @@ public final class ExcelAttachmentParser implements AttachmentParser {
             int lastDataRow = sourceRowNumbers.get(end);
             String range = "sheet:" + sheet.getSheetName() + "!A" + (headerRowNumber + 1)
                     + ":" + columnName(columns - 1) + (lastDataRow + 1);
-            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, range, 100_000);
+            AttachmentBlockSupport.appendText(blocks, "TABLE", markdown, range, 8_000);
             start = end;
         }
     }

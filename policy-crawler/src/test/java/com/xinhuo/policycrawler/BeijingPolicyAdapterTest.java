@@ -121,17 +121,10 @@ class BeijingPolicyAdapterTest {
 
         var store = new LocalCrawlObjectStore(root.resolve("store"));
         assertTrue(store.exists(entry.raw_page().raw_path()));
-        assertTrue(store.exists(entry.raw_page().raw_path()));
-        assertTrue(store.exists(entry.normalized_html().path()));
-        assertTrue(store.exists(entry.markdown().path()));
+        assertNull(entry.normalized_html());
+        assertNull(entry.markdown());
         assertArrayEquals(docBytes, store.get(doc.raw_path()));
-        String markdown = new String(store.get(entry.markdown().path()), StandardCharsets.UTF_8);
-        assertTrue(markdown.contains("2000 元"));
-        assertTrue(markdown.contains("{{attachment:" + CrawlArtifacts.sha256(docBytes) + "}}"));
-        assertTrue(markdown.contains("{{attachment:" + CrawlArtifacts.sha256(imageBytes) + "}}"));
-        assertTrue(markdown.contains("[失败附件](" + MISSING_URL + ")"));
-        assertTrue(markdown.contains("[外部链接](https://www.beijing.gov.cn/zhengce/other.html)"));
-        assertFalse(markdown.contains(DOC_URL));
+        assertArrayEquals(imageBytes, store.get(image.raw_path()));
     }
 
     private BeijingPolicyAdapter adapter(FakeTransport transport) throws IOException {

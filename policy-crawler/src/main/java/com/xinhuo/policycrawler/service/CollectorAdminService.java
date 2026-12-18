@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xinhuo.policycrawler.domain.CrawlModels;
 import com.xinhuo.policycrawler.site.bjpolicy.BeijingPolicyAdapter;
+import com.xinhuo.policycrawler.manifest.CaptureManifestRepository;
 import com.xinhuo.policycrawler.storage.CrawlObjectStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,11 +31,8 @@ public class CollectorAdminService {
     private static final Logger log = LoggerFactory.getLogger(CollectorAdminService.class);
     private static final DateTimeFormatter BATCH_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
-    public record SiteInfo(String siteCode, String name, String homeUrl, String listUrl, boolean supported) { }
-
-    private static final List<SiteInfo> SITES = List.of(
-            new SiteInfo(BeijingPolicyAdapter.SITE_CODE, "北京市政策文件", "https://www.beijing.gov.cn/",
-                    "https://www.beijing.gov.cn/zhengce/ztfl/list", true));
+    public record SiteInfo(String siteCode, String sourceId, String siteType, String name,
+                           String homeUrl, String listUrl, boolean supported) { }
 
     public record StartRequest(String siteCode, Integer limit, String batchId, String triggerType) { }
 
@@ -44,10 +43,13 @@ public class CollectorAdminService {
     private final ObjectMapper mapper;
     private final ScheduleConfigService schedule;
     private final VectorTriggerService vectorTrigger;
+    private final CaptureManifestRepository manifests;
+    private final JdbcTemplate jdbc;
 
     public CollectorAdminService(CrawlRunService runs, CrawlPipeline pipeline, CrawlObjectStore store,
                                  ExecutorService executor, ObjectMapper mapper,
-                                 ScheduleConfigService schedule, VectorTriggerService vectorTrigger) {
+                                 ScheduleConfigService schedule, VectorTriggerService vectorTrigger,
+                                 CaptureManifestRepository manifests, JdbcTemplate jdbc) {
         this.runs = runs;
         this.pipeline = pipeline;
         this.store = store;
@@ -55,30 +57,155 @@ public class CollectorAdminService {
         this.mapper = mapper;
         this.schedule = schedule;
         this.vectorTrigger = vectorTrigger;
+        this.manifests = manifests;
+        this.jdbc = jdbc;
+    }
+
+    /** 批次清单（数据库表 t_capture_manifest_entry）：供主应用解析任务读取。 */
+    public Map<String, Object> manifest(Long runId) {
+        var run = runs.findRun(runId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "抓取批次不存在"));
+        SiteInfo site = requireSite(run.siteCode());
+        var entries = manifests.entries(site.sourceId(), run.batchId());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("runId", run.id());
+        result.put("batchId", run.batchId());
+        result.put("siteCode", run.siteCode());
+        result.put("sourceId", site.sourceId());
+        result.put("total", entries.size());
+        result.put("entries", entries);
+        return result;
     }
 
     /** 首页政策分类站点表：站点基本信息 + 政策总数。 */
     public List<Map<String, Object>> listSites() {
         List<Map<String, Object>> result = new ArrayList<>();
-        for (SiteInfo site : SITES) {
-            var view = siteView(site);
-            view.put("listUrl", site.listUrl());
-            result.add(view);
+        for (SiteInfo site : allSites()) {
+            result.add(siteView(site));
         }
         return result;
+    }
+
+    private List<SiteInfo> allSites() {
+        try {
+            return jdbc.query("""
+                    SELECT site_code, source_id, site_type, name, home_url, list_url
+                    FROM policy_crawl.crawl_site ORDER BY created_at, site_code
+                    """, (rs, n) -> new SiteInfo(rs.getString("site_code"), rs.getString("source_id"),
+                    rs.getString("site_type"), rs.getString("name"), rs.getString("home_url"),
+                    rs.getString("list_url"), BeijingPolicyAdapter.SITE_CODE.equals(rs.getString("site_code"))));
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** 新增站点：持久化到 crawl_site；当前仅北京站点支持自动抓取，其余站点先作为站点台账管理。 */
+    public Map<String, Object> createSite(Map<String, Object> body) {
+        if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点信息不能为空");
+        String siteCode = str(body.get("siteCode"));
+        String name = str(body.get("name"));
+        if (!siteCode.matches("[A-Za-z0-9_-]{1,64}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点编码需为 1-64 位字母、数字、下划线或中划线");
+        if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点名称不能为空");
+        if (name.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点名称不能超过 100 字符");
+        String sourceId = str(body.get("sourceId"));
+        if (sourceId.isBlank()) sourceId = BeijingPolicyAdapter.SITE_CODE.equals(siteCode)
+                ? BeijingPolicyAdapter.SOURCE_ID : siteCode;
+        if (!sourceId.matches("[A-Za-z0-9_-]{1,100}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数据源标识格式无效");
+        String siteType = str(body.get("siteType"));
+        if (siteType.isBlank()) siteType = "市级";
+        String homeUrl = validateHttpUrl(str(body.get("homeUrl")), "官网地址", true);
+        String listUrl = validateHttpUrl(str(body.get("listUrl")), "列表接口地址", true);
+        try {
+            Integer exists = jdbc.queryForObject("SELECT count(*) FROM policy_crawl.crawl_site WHERE site_code=?",
+                    Integer.class, siteCode);
+            if (exists != null && exists > 0)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "站点编码已存在：" + siteCode);
+            jdbc.update("""
+                    INSERT INTO policy_crawl.crawl_site(site_code, source_id, site_type, name, home_url, list_url)
+                    VALUES(?,?,?,?,?,?)
+                    """, siteCode, sourceId, siteType, name, homeUrl, listUrl);
+        } catch (ResponseStatusException e) { throw e;
+        } catch (RuntimeException e) { throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "新增站点失败"); }
+        return siteView(requireSite(siteCode));
+    }
+
+    /** 编辑站点：可修改名称、类型、官网地址、数据源标识；站点编码与列表接口地址不可改。 */
+    public Map<String, Object> updateSite(String siteCode, Map<String, Object> body) {
+        SiteInfo existing = requireSite(siteCode);
+        if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点信息不能为空");
+        String name = body.containsKey("name") ? str(body.get("name")) : existing.name();
+        if (name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点名称不能为空");
+        if (name.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "站点名称不能超过 100 字符");
+        String sourceId = body.containsKey("sourceId") ? str(body.get("sourceId")) : existing.sourceId();
+        if (sourceId.isBlank()) sourceId = existing.sourceId();
+        if (!sourceId.matches("[A-Za-z0-9_-]{1,100}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数据源标识格式无效");
+        String siteType = body.containsKey("siteType") ? str(body.get("siteType")) : existing.siteType();
+        if (siteType.isBlank()) siteType = existing.siteType().isBlank() ? "市级" : existing.siteType();
+        String homeUrl = body.containsKey("homeUrl")
+                ? validateHttpUrl(str(body.get("homeUrl")), "官网地址", true) : existing.homeUrl();
+        String listUrl = body.containsKey("listUrl")
+                ? validateHttpUrl(str(body.get("listUrl")), "列表接口地址", true) : existing.listUrl();
+        try {
+            jdbc.update("""
+                    UPDATE policy_crawl.crawl_site
+                    SET name=?, site_type=?, home_url=?, list_url=?, source_id=?, updated_at=clock_timestamp()
+                    WHERE site_code=?
+                    """, name, siteType, homeUrl, listUrl, sourceId, siteCode);
+        } catch (RuntimeException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "保存站点信息失败");
+        }
+        return siteView(requireSite(siteCode));
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : value.toString().trim();
+    }
+
+    private static String validateHttpUrl(String value, String label, boolean allowBlank) {
+        if (value == null || value.isBlank()) {
+            if (allowBlank) return "";
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "不能为空");
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(value.trim());
+            if (("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getUserInfo() == null) return uri.toString();
+        } catch (IllegalArgumentException ignored) { }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "需为 http/https 地址");
     }
 
     private Map<String, Object> siteView(SiteInfo site) {
         var stats = runs.siteRunStats(site.siteCode());
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("id", SITES.indexOf(site) + 1);
         view.put("siteCode", site.siteCode());
+        view.put("sourceId", site.sourceId());
+        view.put("siteType", site.siteType());
         view.put("name", site.name());
         view.put("homeUrl", site.homeUrl());
         view.put("supported", site.supported());
         view.put("policyCount", runs.countPolicies(site.siteCode()));
         view.put("batchCount", stats.total());
+        view.put("attachmentCount", runs.countDownloadedFiles(site.siteCode()));
         view.put("lastCrawledAt", stats.lastCrawledAt());
+        try {
+            java.sql.Timestamp earliest = jdbc.queryForObject(
+                    "SELECT min(created_at) FROM policy_crawl.crawl_run WHERE site_code=?", java.sql.Timestamp.class,
+                    site.siteCode());
+            view.put("createdAt", earliest == null ? null : earliest.toInstant().toString());
+        } catch (RuntimeException e) { view.put("createdAt", null); }
+        var latest = runs.listRuns(site.siteCode(), null, 1, 0);
+        if (!latest.isEmpty()) {
+            view.put("latestBatchId", latest.get(0).batchId());
+            view.put("latestRunStatus", latest.get(0).status());
+            view.put("latestRunAt", latest.get(0).createdAt());
+        } else {
+            view.put("latestBatchId", null);
+            view.put("latestRunStatus", null);
+            view.put("latestRunAt", null);
+        }
         return view;
     }
 
@@ -129,7 +256,6 @@ public class CollectorAdminService {
         int safeOffset = Math.max(0, policyOffset);
 
         Map<String, Object> basic = siteView(site);
-        basic.put("listUrl", site.listUrl());
 
         List<Map<String, Object>> reports = new ArrayList<>();
         for (var run : runs.listRuns(siteCode, null, 100, 0)) {
@@ -301,7 +427,7 @@ public class CollectorAdminService {
     }
 
     private SiteInfo requireSite(String siteCode) {
-        return SITES.stream().filter(s -> s.siteCode().equals(siteCode)).findFirst()
+        return allSites().stream().filter(s -> s.siteCode().equals(siteCode)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "站点不存在：" + siteCode));
     }
 
