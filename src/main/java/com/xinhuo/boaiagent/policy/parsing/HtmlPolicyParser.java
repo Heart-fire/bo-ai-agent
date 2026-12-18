@@ -15,7 +15,12 @@ public final class HtmlPolicyParser {
     public static final String RECIPE = "html-blocks-v1";
     private static final Set<String> BLOCK_TAGS = Set.of("h1", "h2", "h3", "h4", "h5", "h6", "p", "li");
 
-    public record Block(String id, String kind, String text, String location) { }
+    public record Block(String id, String kind, String text, String location, String context) {
+        /** 兼容旧调用：默认无面包屑上下文。 */
+        public Block(String id, String kind, String text, String location) {
+            this(id, kind, text, location, "");
+        }
+    }
     public record Parsed(String title, String contentHash, String recipe, List<Block> blocks) { }
     public static final class NeedsOcr extends IllegalArgumentException {
         public NeedsOcr() { super("正文仅含图片，原图已保留，等待OCR后再发布"); }

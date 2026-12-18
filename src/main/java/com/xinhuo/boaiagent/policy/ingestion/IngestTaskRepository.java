@@ -29,7 +29,8 @@ public final class IngestTaskRepository {
 
     private static final String[] MIGRATIONS = {
             "/db/policy-ingestion/V001__create_ingest_task.sql",
-            "/db/policy-ingestion/V002__attachment_parse_task.sql"
+            "/db/policy-ingestion/V002__attachment_parse_task.sql",
+            "/db/policy-ingestion/V003__pipeline_job.sql"
     };
     public static final String TASK_VALIDATE_MANIFEST = "VALIDATE_MANIFEST";
     public static final String TASK_PARSE_ATTACHMENT = "PARSE_ATTACHMENT";

@@ -39,8 +39,10 @@ public class AdminService {
     private final String bucket;
     private final String corpusPrefix;
 
+    private final CollectorAdminClient collector;
+
     public AdminService(JdbcTemplate jdbc, @Qualifier("corpusObjectStore") ObjectStore corpusStore,
-                        RunMetricsRecorder runMetrics,
+                        RunMetricsRecorder runMetrics, CollectorAdminClient collector,
                         @Value("${policy.storage.minio-endpoint:http://127.0.0.1:9000}") String endpoint,
                         @Value("${policy.storage.minio-console-url:http://127.0.0.1:9001}") String consoleUrl,
                         @Value("${policy.storage.minio-bucket:policy-corpus}") String bucket,
@@ -48,6 +50,7 @@ public class AdminService {
         this.jdbc = jdbc;
         this.corpusStore = corpusStore;
         this.runMetrics = runMetrics;
+        this.collector = collector;
         this.endpoint = endpoint;
         this.consoleUrl = consoleUrl;
         this.bucket = bucket;
@@ -521,6 +524,592 @@ public class AdminService {
         } catch (RuntimeException e) {
             return 0;
         }
+    }
+
+    private long count(String sql, Object... args) {
+        try {
+            Long value = jdbc.queryForObject(sql, Long.class, args);
+            return value == null ? 0 : value;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** 知识库容量统计：文档/片段/向量/附件计数、PostgreSQL 表占用与 MinIO 对象占用（按前缀汇总）。 */
+    public Map<String, Object> capacity() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put("documents", count("SELECT count(*) FROM policy_corpus.t_policy_document"));
+        counts.put("indexedDocuments", count("SELECT count(*) FROM policy_corpus.t_document_index"));
+        counts.put("versions", count("SELECT count(*) FROM policy_corpus.t_policy_version"));
+        counts.put("chunks", count("SELECT count(*) FROM policy_corpus.t_policy_chunk"));
+        counts.put("embeddings", count("SELECT count(*) FROM policy_corpus.t_policy_embedding"));
+        counts.put("captures", count("SELECT count(*) FROM policy_corpus.t_source_capture"));
+        counts.put("attachments", count("SELECT count(*) FROM policy_corpus.t_policy_attachment"));
+        Map<String, Long> attachmentStatus = new LinkedHashMap<>();
+        try {
+            jdbc.query("SELECT status, count(*) AS c FROM policy_corpus.t_policy_attachment GROUP BY status", rs -> {
+                attachmentStatus.put(rs.getString("status"), rs.getLong("c"));
+            });
+        } catch (RuntimeException ignored) { }
+        counts.put("attachmentStatus", attachmentStatus);
+        result.put("counts", counts);
+
+        Map<String, Object> pg = new LinkedHashMap<>();
+        try {
+            pg.put("available", true);
+            pg.put("databaseBytes", jdbc.queryForObject("SELECT pg_database_size(current_database())", Long.class));
+            List<Map<String, Object>> tables = jdbc.query("""
+                    SELECT c.relname AS name,
+                           pg_total_relation_size(c.oid) AS total_bytes,
+                           pg_relation_size(c.oid) AS heap_bytes,
+                           pg_indexes_size(c.oid) AS index_bytes
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'policy_corpus' AND c.relkind = 'r'
+                    ORDER BY total_bytes DESC
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("name", rs.getString("name"));
+                row.put("totalBytes", rs.getLong("total_bytes"));
+                row.put("heapBytes", rs.getLong("heap_bytes"));
+                row.put("indexBytes", rs.getLong("index_bytes"));
+                return row;
+            });
+            pg.put("tables", tables);
+        } catch (RuntimeException e) {
+            pg.put("available", false);
+            pg.put("tables", List.of());
+        }
+        result.put("postgres", pg);
+
+        Map<String, Object> minio = new LinkedHashMap<>();
+        long totalBytes = 0;
+        int objectCount = 0;
+        Map<String, long[]> groups = new LinkedHashMap<>();
+        boolean available = true;
+        try {
+            for (ObjectStore.StoredObject item : corpusStore.list("")) {
+                objectCount++;
+                totalBytes += item.size();
+                String key = item.key() == null ? "" : item.key();
+                int slash = key.indexOf('/');
+                String prefix = slash > 0 ? key.substring(0, slash) : "other";
+                long[] agg = groups.computeIfAbsent(prefix, k -> new long[2]);
+                agg[0]++;
+                agg[1] += item.size();
+            }
+        } catch (IOException | RuntimeException e) {
+            available = false;
+        }
+        List<Map<String, Object>> prefixes = new ArrayList<>();
+        groups.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1]))
+                .forEach(entry -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("prefix", entry.getKey());
+                    row.put("count", entry.getValue()[0]);
+                    row.put("bytes", entry.getValue()[1]);
+                    prefixes.add(row);
+                });
+        minio.put("available", available);
+        minio.put("objectCount", objectCount);
+        minio.put("totalBytes", totalBytes);
+        minio.put("prefixes", prefixes);
+        result.put("minio", minio);
+        result.put("collectedAt", java.time.OffsetDateTime.now().toString());
+        return result;
+    }
+
+    // ── 入库快照（分页，避免全量查询与逐条 MinIO HEAD 导致页面卡死） ──────────────
+
+    public Map<String, Object> snapshotSummary() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put("captures", count("SELECT count(*) FROM policy_corpus.t_source_capture"));
+        counts.put("batches", count("SELECT count(DISTINCT source_id || '|' || batch_id) FROM policy_corpus.t_source_capture"));
+        counts.put("sources", count("SELECT count(DISTINCT source_id) FROM policy_corpus.t_source_capture"));
+        counts.put("attachments", count("SELECT count(*) FROM policy_corpus.t_policy_attachment"));
+        Map<String, Long> status = new LinkedHashMap<>();
+        try {
+            jdbc.query("SELECT status, count(*) AS c FROM policy_corpus.t_source_capture GROUP BY status ORDER BY c DESC", rs -> {
+                status.put(rs.getString("status"), rs.getLong("c"));
+            });
+        } catch (RuntimeException ignored) { }
+        counts.put("byStatus", status);
+        Map<String, Long> attachmentStatus = new LinkedHashMap<>();
+        try {
+            jdbc.query("SELECT status, count(*) AS c FROM policy_corpus.t_policy_attachment GROUP BY status ORDER BY c DESC", rs -> {
+                attachmentStatus.put(rs.getString("status"), rs.getLong("c"));
+            });
+        } catch (RuntimeException ignored) { }
+        counts.put("attachmentStatus", attachmentStatus);
+        result.put("counts", counts);
+        try {
+            result.put("latestObservedAt", jdbc.queryForObject(
+                    "SELECT max(observed_at)::text FROM policy_corpus.t_source_capture", String.class));
+        } catch (RuntimeException e) { result.put("latestObservedAt", null); }
+        return result;
+    }
+
+    public Map<String, Object> snapshots(String q, String status, int limit, int offset) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        int safeOffset = Math.max(0, offset);
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (q != null && !q.isBlank()) {
+            where.append(" AND (COALESCE(s.manifest_entry->>'title', v.title, '') ILIKE ? OR s.batch_id ILIKE ? OR s.url ILIKE ? OR s.source_id ILIKE ?)");
+            String like = "%" + q.trim() + "%";
+            args.add(like); args.add(like); args.add(like); args.add(like);
+        }
+        if (status != null && !status.isBlank()) {
+            where.append(" AND s.status = ?");
+            args.add(status.trim());
+        }
+        long total = 0;
+        try {
+            Long value = jdbc.queryForObject("SELECT count(*) FROM policy_corpus.t_source_capture s LEFT JOIN policy_corpus.t_policy_version v ON v.id=s.version_id" + where,
+                    Long.class, args.toArray());
+            total = value == null ? 0 : value;
+        } catch (RuntimeException ignored) { }
+        List<Map<String, Object>> items = new ArrayList<>();
+        try {
+            Object[] pageArgs = new Object[args.size() + 2];
+            for (int i = 0; i < args.size(); i++) pageArgs[i] = args.get(i);
+            pageArgs[args.size()] = safeLimit;
+            pageArgs[args.size() + 1] = safeOffset;
+            items = jdbc.query("""
+                    SELECT s.id, s.source_id, s.batch_id, s.url, s.status, s.observed_at, s.dataset_root, s.error_message,
+                           COALESCE(NULLIF(s.manifest_entry->>'title', ''), v.title, '') AS title,
+                           s.version_id,
+                           (SELECT count(*) FROM policy_corpus.t_policy_attachment a
+                            JOIN policy_corpus.t_policy_version pv ON pv.id = a.parent_version_id
+                            WHERE pv.origin_capture_id = s.id) AS attachment_count
+                    FROM policy_corpus.t_source_capture s
+                    LEFT JOIN policy_corpus.t_policy_version v ON v.id = s.version_id
+                    """ + where + " ORDER BY s.observed_at DESC, s.id LIMIT ? OFFSET ?", (rs, n) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getObject("id", UUID.class).toString());
+                row.put("sourceId", rs.getString("source_id"));
+                row.put("batchId", rs.getString("batch_id"));
+                row.put("title", rs.getString("title"));
+                row.put("pageUrl", rs.getString("url"));
+                row.put("status", rs.getString("status"));
+                row.put("datasetRoot", rs.getString("dataset_root"));
+                row.put("errorMessage", rs.getString("error_message"));
+                UUID versionId = rs.getObject("version_id", UUID.class);
+                row.put("versionId", versionId == null ? null : versionId.toString());
+                row.put("attachmentCount", rs.getInt("attachment_count"));
+                Timestamp observed = rs.getTimestamp("observed_at");
+                row.put("observedAt", observed == null ? null : observed.toInstant().toString());
+                return row;
+            }, pageArgs);
+        } catch (RuntimeException ignored) { }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("total", total);
+        result.put("limit", safeLimit);
+        result.put("offset", safeOffset);
+        return result;
+    }
+
+    /** 单条采集快照详情：原件与附件可选查看/下载（只对单条做对象存在性检查）。 */
+    public Map<String, Object> snapshotDetail(String idRaw) {
+        UUID id;
+        try { id = UUID.fromString(idRaw); }
+        catch (RuntimeException e) { throw new AuthFailure(400, "INVALID_CAPTURE_ID", "快照标识无效"); }
+        List<Map<String, Object>> rows = jdbc.query("""
+                SELECT s.id, s.source_id, s.batch_id, s.url, s.observed_at, s.dataset_root, s.manifest_entry::text AS manifest_entry,
+                       s.status, s.error_message, COALESCE(NULLIF(s.manifest_entry->>'title', ''), v.title, '') AS title
+                FROM policy_corpus.t_source_capture s
+                LEFT JOIN policy_corpus.t_policy_version v ON v.id = s.version_id
+                WHERE s.id = ?
+                """, (rs, n) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", rs.getObject("id", UUID.class).toString());
+            row.put("sourceId", rs.getString("source_id"));
+            row.put("batchId", rs.getString("batch_id"));
+            row.put("title", rs.getString("title"));
+            row.put("pageUrl", rs.getString("url"));
+            row.put("status", rs.getString("status"));
+            row.put("datasetRoot", rs.getString("dataset_root"));
+            row.put("errorMessage", rs.getString("error_message"));
+            Timestamp observed = rs.getTimestamp("observed_at");
+            row.put("observedAt", observed == null ? null : observed.toInstant().toString());
+            row.put("manifestEntry", rs.getString("manifest_entry"));
+            return row;
+        }, id);
+        if (rows.isEmpty()) throw new AuthFailure(404, "NOT_FOUND", "采集快照不存在");
+        Map<String, Object> row = rows.get(0);
+        String manifestJson = (String) row.remove("manifestEntry");
+        JsonNode entry = null;
+        try { entry = manifestJson == null ? null : CorpusFiles.JSON.readTree(manifestJson); }
+        catch (Exception ignored) { }
+        String datasetRoot = (String) row.get("datasetRoot");
+        Map<String, Map<String, Object>> realAttachments = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT a.id, a.attachment_url, a.status, a.parser_recipe, a.mime_type, a.version_id, a.document_id,
+                           a.error_message, a.raw_sha256, a.updated_at, a.metadata::text AS metadata
+                    FROM policy_corpus.t_policy_attachment a
+                    JOIN policy_corpus.t_policy_version pv ON pv.id = a.parent_version_id
+                    WHERE pv.origin_capture_id = ?
+                    """, rs -> {
+                Map<String, Object> info = new LinkedHashMap<>();
+                info.put("attachmentId", rs.getObject("id", UUID.class).toString());
+                info.put("status", rs.getString("status"));
+                info.put("parserRecipe", nonNull(rs.getString("parser_recipe")));
+                info.put("mimeType", nonNull(rs.getString("mime_type")));
+                info.put("errorMessage", nonNull(rs.getString("error_message")));
+                Timestamp updated = rs.getTimestamp("updated_at");
+                info.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                info.put("metadata", rs.getString("metadata"));
+                realAttachments.put(rs.getString("attachment_url"), info);
+            }, id);
+        } catch (RuntimeException ignored) { }
+        if (entry != null) {
+            Map<String, Object> origin = new LinkedHashMap<>();
+            JsonNode rawPage = entry.path("raw_page");
+            String rawPath = entry.path("raw_path").asText("");
+            if (rawPath.isBlank() && rawPage.isObject()) rawPath = rawPage.path("raw_path").asText("");
+            long rawBytes = entry.path("raw_bytes").asLong(0);
+            if (rawBytes == 0 && rawPage.isObject()) rawBytes = rawPage.path("raw_bytes").asLong(0);
+            String rawSha = entry.path("raw_sha256").asText("");
+            if (rawSha.isBlank() && rawPage.isObject()) rawSha = rawPage.path("raw_sha256").asText("");
+            boolean originAvailable = available(datasetRoot, rawPath);
+            origin.put("key", rawPath);
+            origin.put("contentType", entry.path("content_type").asText(""));
+            origin.put("size", rawBytes);
+            origin.put("sha256", rawSha);
+            origin.put("available", originAvailable);
+            origin.put("downloadUrl", originAvailable ? "/ai/admin/objects?key=" + encode(rawPath) : null);
+            row.put("origin", origin);
+            List<Map<String, Object>> attachments = new ArrayList<>();
+            for (JsonNode link : entry.path("links")) {
+                String linkPath = link.path("raw_path").asText("");
+                String linkUrl = link.path("url").asText("");
+                boolean linkAvailable = available(datasetRoot, linkPath);
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("url", linkUrl);
+                item.put("contentType", link.path("content_type").asText(""));
+                item.put("downloadStatus", link.path("download_status").asText(""));
+                item.put("parseStatus", link.path("parse_status").asText(""));
+                item.put("anchorText", link.path("anchor_text").asText(""));
+                item.put("key", linkPath);
+                item.put("size", link.path("raw_bytes").asLong(0));
+                item.put("available", linkAvailable);
+                item.put("downloadUrl", linkAvailable ? "/ai/admin/objects?key=" + encode(linkPath) : null);
+                Map<String, Object> real = realAttachments.get(linkUrl);
+                if (real != null) {
+                    item.put("parseStatus", real.get("status"));
+                    item.put("parseSource", "attachment");
+                    item.put("attachmentId", real.get("attachmentId"));
+                    item.put("parserRecipe", real.get("parserRecipe"));
+                    item.put("mimeType", real.get("mimeType"));
+                    item.put("errorMessage", real.get("errorMessage"));
+                    item.put("updatedAt", real.get("updatedAt"));
+                    String markdownKey = metadataString((String) real.get("metadata"), "markdownKey");
+                    if (markdownKey != null && !markdownKey.isBlank() && available(datasetRoot, markdownKey)) {
+                        item.put("markdownKey", markdownKey);
+                        item.put("markdownUrl", "/ai/admin/objects?key=" + encode(markdownKey));
+                    }
+                }
+                attachments.add(item);
+            }
+            row.put("attachments", attachments);
+        } else {
+            row.put("origin", null);
+            row.put("attachments", List.of());
+        }
+        return row;
+    }
+
+    // ── 对象存储（缓存对象索引 + 分页查询） ───────────────────────────────────
+
+    private record ObjectSnapshot(long atNanos, boolean available, List<ObjectStore.StoredObject> objects) { }
+    private static final long OBJECT_CACHE_NANOS = 10_000_000_000L;
+    private volatile ObjectSnapshot objectSnapshot;
+
+    private synchronized ObjectSnapshot snapshotObjects() {
+        long now = System.nanoTime();
+        ObjectSnapshot current = objectSnapshot;
+        if (current != null && now - current.atNanos() < OBJECT_CACHE_NANOS) return current;
+        try {
+            List<ObjectStore.StoredObject> list = new ArrayList<>(corpusStore.list(""));
+            ObjectSnapshot fresh = new ObjectSnapshot(now, true, List.copyOf(list));
+            objectSnapshot = fresh;
+            return fresh;
+        } catch (IOException | RuntimeException e) {
+            ObjectSnapshot fresh = new ObjectSnapshot(now, false, List.of());
+            objectSnapshot = fresh;
+            return fresh;
+        }
+    }
+
+    // ── 附件解析管理（独立附件解析服务的监控视图，支持按站点筛选） ─────────────
+
+    /** 站点编码到语料 source_id 的映射：优先取抓取服务站点清单（含 sourceId），兼容已知站点。 */
+    private String resolveSourceId(String siteCode) {
+        if (siteCode == null || siteCode.isBlank() || "all".equals(siteCode)) return null;
+        String code = siteCode.trim();
+        if ("bjpolicy".equals(code)) return "beijing-gov-policy";
+        try {
+            JsonNode sites = collector.sites();
+            if (sites != null && sites.isArray()) {
+                for (JsonNode site : sites) {
+                    if (code.equals(site.path("siteCode").asText())) {
+                        String sourceId = site.path("sourceId").asText("");
+                        if (!sourceId.isBlank()) return sourceId;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        return code.contains("-") ? code : "__unknown_site__";
+    }
+
+    public Map<String, Object> attachmentSummary(String siteCode) {
+        String sourceId = resolveSourceId(siteCode);
+        String join = """
+                FROM policy_corpus.t_policy_attachment a
+                JOIN policy_corpus.t_policy_version pv ON pv.id = a.parent_version_id
+                JOIN policy_corpus.t_source_capture ps ON ps.id = pv.origin_capture_id
+                """;
+        String where = sourceId == null ? "" : " WHERE ps.source_id = ?";
+        Object[] args = sourceId == null ? new Object[]{} : new Object[]{sourceId};
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("siteCode", siteCode == null || siteCode.isBlank() ? null : siteCode);
+        result.put("sourceId", sourceId);
+        Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put("total", count("SELECT count(*) " + join + where, args));
+        long totalBytes = 0;
+        try {
+            Long bytes = jdbc.queryForObject("SELECT COALESCE(sum(a.size_bytes),0) " + join + where, Long.class, args);
+            totalBytes = bytes == null ? 0L : bytes;
+        } catch (RuntimeException ignored) { }
+        counts.put("totalBytes", totalBytes);
+        Map<String, Long> byStatus = new LinkedHashMap<>();
+        try {
+            jdbc.query("SELECT a.status, count(*) AS c " + join + where + " GROUP BY a.status ORDER BY c DESC", rs -> {
+                byStatus.put(rs.getString("status"), rs.getLong("c"));
+            }, args);
+        } catch (RuntimeException ignored) { }
+        counts.put("byStatus", byStatus);
+        Map<String, Long> taskStatus = new LinkedHashMap<>();
+        try {
+            jdbc.query("""
+                    SELECT status, count(*) AS c FROM policy_ingestion.t_policy_ingest_task
+                    WHERE task_type = 'PARSE_ATTACHMENT' GROUP BY status ORDER BY c DESC
+                    """, rs -> { taskStatus.put(rs.getString("status"), rs.getLong("c")); });
+        } catch (RuntimeException ignored) { }
+        counts.put("taskStatus", taskStatus);
+        result.put("counts", counts);
+        return result;
+    }
+
+    public Map<String, Object> attachments(String q, String status, String siteCode, int limit, int offset) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        int safeOffset = Math.max(0, offset);
+        String sourceId = resolveSourceId(siteCode);
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (sourceId != null) {
+            where.append(" AND ps.source_id = ?");
+            args.add(sourceId);
+        }
+        if (q != null && !q.isBlank()) {
+            where.append(" AND (COALESCE(a.anchor_text, '') ILIKE ? OR COALESCE(a.attachment_url, '') ILIKE ? OR COALESCE(pv.title, '') ILIKE ? OR COALESCE(a.parser_recipe, '') ILIKE ?)");
+            String like = "%" + q.trim() + "%";
+            args.add(like); args.add(like); args.add(like); args.add(like);
+        }
+        if (status != null && !status.isBlank()) {
+            where.append(" AND a.status = ?");
+            args.add(status.trim());
+        }
+        String from = """
+                FROM policy_corpus.t_policy_attachment a
+                LEFT JOIN policy_corpus.t_policy_version pv ON pv.id = a.parent_version_id
+                JOIN policy_corpus.t_source_capture ps ON ps.id = pv.origin_capture_id
+                """;
+        long total = 0;
+        try {
+            Long value = jdbc.queryForObject("SELECT count(*) " + from + where, Long.class, args.toArray());
+            total = value == null ? 0 : value;
+        } catch (RuntimeException ignored) { }
+        List<Map<String, Object>> items = new ArrayList<>();
+        try {
+            Object[] pageArgs = new Object[args.size() + 2];
+            for (int i = 0; i < args.size(); i++) pageArgs[i] = args.get(i);
+            pageArgs[args.size()] = safeLimit;
+            pageArgs[args.size() + 1] = safeOffset;
+            items = jdbc.query("""
+                    SELECT a.id, a.attachment_url, a.anchor_text, a.content_type, a.mime_type, a.size_bytes,
+                           a.status, a.parser_recipe, a.error_message, a.raw_path, a.raw_sha256,
+                           a.observed_at, a.updated_at, a.document_id, a.version_id,
+                           COALESCE(pv.title, '') AS parent_title, ps.source_id, ps.batch_id
+                    """ + from + where + " ORDER BY a.updated_at DESC NULLS LAST, a.id LIMIT ? OFFSET ?", (rs, n) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", rs.getObject("id", UUID.class).toString());
+                row.put("parentTitle", rs.getString("parent_title"));
+                row.put("anchorText", rs.getString("anchor_text"));
+                row.put("url", rs.getString("attachment_url"));
+                row.put("contentType", rs.getString("content_type"));
+                row.put("mimeType", rs.getString("mime_type"));
+                row.put("sizeBytes", rs.getLong("size_bytes"));
+                row.put("status", rs.getString("status"));
+                row.put("parserRecipe", rs.getString("parser_recipe"));
+                row.put("errorMessage", rs.getString("error_message"));
+                String rawPath = rs.getString("raw_path");
+                row.put("rawPath", rawPath);
+                row.put("downloadUrl", rawPath == null || rawPath.isBlank() ? null : "/ai/admin/objects?key=" + encode(rawPath));
+                row.put("rawSha256", rs.getString("raw_sha256") == null ? null : rs.getString("raw_sha256").trim());
+                UUID docId = rs.getObject("document_id", UUID.class);
+                row.put("documentId", docId == null ? null : docId.toString());
+                UUID verId = rs.getObject("version_id", UUID.class);
+                row.put("versionId", verId == null ? null : verId.toString());
+                row.put("sourceId", rs.getString("source_id"));
+                row.put("batchId", rs.getString("batch_id"));
+                Timestamp updated = rs.getTimestamp("updated_at");
+                row.put("updatedAt", updated == null ? null : updated.toInstant().toString());
+                Timestamp observed = rs.getTimestamp("observed_at");
+                row.put("observedAt", observed == null ? null : observed.toInstant().toString());
+                return row;
+            }, pageArgs);
+        } catch (RuntimeException ignored) { }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("total", total);
+        result.put("limit", safeLimit);
+        result.put("offset", safeOffset);
+        result.put("siteCode", siteCode == null || siteCode.isBlank() ? null : siteCode);
+        result.put("sourceId", sourceId);
+        return result;
+    }
+
+    /** 允许清理的遗留前缀白名单（原始 raw/** 与可再生产物 parsed/** 不在其中）。 */
+    private static final List<String> LEGACY_PREFIXES = List.of("normalized", "capture", "batches", "updates");
+
+    /**
+     * 清理旧链路遗留对象（normalized/capture/batches/updates）。默认 dry-run，仅 body.dryRun=false 时真正删除。
+     * 不影响 raw 原件、parsed 派生 Markdown 与数据库中的 version/chunk/向量。
+     */
+    public Map<String, Object> cleanupLegacyStorage(boolean dryRun) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("dryRun", dryRun);
+        result.put("allowedPrefixes", LEGACY_PREFIXES);
+        List<Map<String, Object>> byPrefix = new ArrayList<>();
+        long matchedObjects = 0;
+        long matchedBytes = 0;
+        long deletedObjects = 0;
+        long deletedBytes = 0;
+        List<String> failedKeys = new ArrayList<>();
+        for (String prefix : LEGACY_PREFIXES) {
+            int count = 0;
+            long bytes = 0;
+            int deleted = 0;
+            try {
+                List<ObjectStore.StoredObject> objects = corpusStore.list(prefix + "/");
+                for (ObjectStore.StoredObject item : objects) {
+                    if (item.key() == null || !item.key().startsWith(prefix + "/")) continue;
+                    count++;
+                    bytes += item.size();
+                    if (!dryRun) {
+                        try {
+                            corpusStore.delete(item.key());
+                            deleted++;
+                            deletedObjects++;
+                            deletedBytes += item.size();
+                        } catch (IOException | RuntimeException e) {
+                            if (failedKeys.size() < 20) failedKeys.add(item.key());
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                /* 前缀不存在或 MinIO 异常时跳过该前缀 */
+            }
+            matchedObjects += count;
+            matchedBytes += bytes;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("prefix", prefix);
+            row.put("matchedObjects", count);
+            row.put("matchedBytes", bytes);
+            row.put("deletedObjects", deleted);
+            byPrefix.add(row);
+        }
+        result.put("byPrefix", byPrefix);
+        result.put("matchedObjects", matchedObjects);
+        result.put("matchedBytes", matchedBytes);
+        result.put("deletedObjects", deletedObjects);
+        result.put("deletedBytes", deletedBytes);
+        result.put("failedKeys", failedKeys);
+        if (!dryRun) objectSnapshot = null;
+        return result;
+    }
+
+    public Map<String, Object> storageSummary() {
+        ObjectSnapshot snapshot = snapshotObjects();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("endpoint", endpoint);
+        result.put("consoleUrl", consoleUrl);
+        result.put("bucket", bucket);
+        result.put("corpusPrefix", corpusPrefix);
+        result.put("objectPrefix", "minio://" + bucket + "/" + corpusPrefix);
+        result.put("available", snapshot.available());
+        result.put("error", snapshot.available() ? null : "MinIO 不可用或桶不存在");
+        result.put("objectCount", snapshot.objects().size());
+        long total = 0;
+        Map<String, long[]> groups = new LinkedHashMap<>();
+        for (ObjectStore.StoredObject item : snapshot.objects()) {
+            total += item.size();
+            String key = item.key() == null ? "" : item.key();
+            int slash = key.indexOf('/');
+            String prefix = slash > 0 ? key.substring(0, slash) : "other";
+            long[] agg = groups.computeIfAbsent(prefix, k -> new long[2]);
+            agg[0]++;
+            agg[1] += item.size();
+        }
+        result.put("totalBytes", total);
+        List<Map<String, Object>> prefixes = new ArrayList<>();
+        groups.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue()[1], a.getValue()[1])).forEach(entry -> {
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("prefix", entry.getKey());
+            p.put("count", entry.getValue()[0]);
+            p.put("bytes", entry.getValue()[1]);
+            prefixes.add(p);
+        });
+        result.put("prefixes", prefixes);
+        return result;
+    }
+
+    public Map<String, Object> storageObjects(String prefix, String q, int limit, int offset) {
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        int safeOffset = Math.max(0, offset);
+        ObjectSnapshot snapshot = snapshotObjects();
+        String prefixFilter = prefix == null || prefix.isBlank() || "all".equals(prefix) ? "" : prefix.trim();
+        String keyword = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (ObjectStore.StoredObject item : snapshot.objects()) {
+            String key = item.key() == null ? "" : item.key();
+            if (!prefixFilter.isEmpty()) {
+                boolean match = prefixFilter.endsWith("/") ? key.startsWith(prefixFilter) : key.startsWith(prefixFilter + "/");
+                if (!match) continue;
+            }
+            if (!keyword.isEmpty() && !key.toLowerCase(Locale.ROOT).contains(keyword)) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("key", key);
+            row.put("size", item.size());
+            row.put("downloadUrl", "/ai/admin/objects?key=" + encode(key));
+            filtered.add(row);
+        }
+        filtered.sort((a, b) -> String.valueOf(a.get("key")).compareTo(String.valueOf(b.get("key"))));
+        int from = Math.min(safeOffset, filtered.size());
+        int to = Math.min(from + safeLimit, filtered.size());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", filtered.subList(from, to));
+        result.put("total", filtered.size());
+        result.put("limit", safeLimit);
+        result.put("offset", safeOffset);
+        result.put("available", snapshot.available());
+        return result;
     }
 
     private Map<String, Object> storageInfo() {
