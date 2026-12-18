@@ -91,10 +91,12 @@ class OfficeAttachmentParserTest {
         }, false, 152);
         ParsedAttachment parsed = excelParser.parse(xlsx, "large.xlsx");
         List<HtmlPolicyParser.Block> tables = parsed.blocks().stream().filter(b -> b.kind().equals("TABLE")).toList();
-        assertEquals(2, tables.size());
+        assertEquals(4, tables.size());
         assertTrue(tables.stream().allMatch(b -> b.text().contains("| 项目 | 最高补贴(万元) |")));
-        assertTrue(tables.get(0).location().endsWith("B101"));
-        assertTrue(tables.get(1).location().endsWith("B151"));
+        assertTrue(tables.get(0).location().endsWith("B41"));
+        assertTrue(tables.get(1).location().endsWith("B81"));
+        assertTrue(tables.get(2).location().endsWith("B121"));
+        assertTrue(tables.get(3).location().endsWith("B151"));
     }
 
     @Test

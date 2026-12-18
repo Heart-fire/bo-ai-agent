@@ -56,7 +56,7 @@ class IngestTaskRepositoryIntegrationTest {
         try (var connection = connections.open(); var statement = connection.createStatement();
              var result = statement.executeQuery("SELECT count(*) FROM policy_ingestion.schema_migration")) {
             assertTrue(result.next());
-            assertEquals(2, result.getInt(1));
+            assertEquals(3, result.getInt(1));
         }
     }
 
