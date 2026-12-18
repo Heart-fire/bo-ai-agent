@@ -98,22 +98,7 @@ java -cp "target/classes;$(cat target/cp.txt)" io.github.heartfire.policytong.cr
 # 或 IDEA 运行 io.github.heartfire.policytong.crawler.PolicyCrawlerApplication
 ```
 
-打开浏览器：`http://127.0.0.1:8124/collector/index.html`（根路径 `/` 自动跳转）。
-
-政策通后台「采集与资源 → 数据源管理」和概览通过主应用的管理员接口读取抓取站点与批次。本机默认连接 `http://127.0.0.1:8124`。分开部署时，在主应用设置 `POLICY_COLLECTOR_BASE_URL` 为可达的抓取服务地址，抓取服务部署在内部网络。
-
-页面（Vue 3 + Vite，源码在 `frontend/`，构建产物输出到 `src/main/resources/static/collector/`）：
-
-```bash
-cd frontend && npm install && npm run build
-```
-
-页面功能（三级结构）：
-
-- **政策分类（首页）**：站点表（id / siteCode / 站点名称 / 列表入口 / 政策总数），点击「查看」进入站点页；
-- **站点页**：站点基本信息 JSON + 抓取报告列表（批次/对比批次/状态/总数/新增/变更/未变/失败）+ 政策数据台账（最近变更类型、最近批次，点击「查看 JSON」弹出该政策完整 JSON）+ 新建抓取；
-- **报告详情页**：站点/版本/对比版本/开始时间/状态；「报告详情」分组计数（root / index：总数·失败·忽略·处理 / guide：总数·成功·失败·新增·变更·未变 / attachment：总数·不同附件·下载成功·下载失败）；报告原始 JSON；数据明细表（带变更类型，点击查看完整 JSON）。
-- 所有数据详情（站点基本信息、政策内容、报告原始 JSON）统一为格式化 JSON + 复制按钮。
+抓取服务仅提供 API，管理界面统一使用政策通管理后台（`frontend/admin`，`/admin/#/collect/...`）。管理后台通过主应用的管理员接口读取抓取站点、任务与批次。本机默认连接 `http://127.0.0.1:8124`。分开部署时，在主应用设置 `POLICY_COLLECTOR_BASE_URL` 为可达的抓取服务地址，抓取服务部署在内部网络。
 
 API（无登录鉴权，本地管理用，默认仅内网使用）：
 

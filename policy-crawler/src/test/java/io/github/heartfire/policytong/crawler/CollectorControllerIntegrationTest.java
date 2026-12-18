@@ -187,12 +187,6 @@ class CollectorControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].siteCode").value("bjpolicy"))
                 .andExpect(jsonPath("$[0].policyCount").value(1));
-        var pageResult = mockMvc.perform(get("/collector/index.html"))
-                .andExpect(status().isOk()).andReturn();
-        assertTrue(new String(pageResult.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8)
-                .contains("政策采集中枢"));
-        mockMvc.perform(get("/"))
-                .andExpect(status().is3xxRedirection());
     }
 
     @Test
