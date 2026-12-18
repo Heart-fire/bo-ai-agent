@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlRunMapper">
+<mapper namespace="io.github.heartfire.policytong.crawler.dao.mapper.CrawlRunMapper">
     <sql id="columns">
         id, site_code, batch_id, trigger_type, stage, status, target_limit, date_from, date_to, stop_requested,
         root_count, index_count, guide_count, success_count, failed_count, skipped_count, attachment_count,
@@ -9,7 +9,7 @@
         vector_result::text AS vector_result
     </sql>
 
-    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Run" resultType="long">
+    <select id="insert" parameterType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Run" resultType="long">
         INSERT INTO policy_crawl.crawl_run
           (site_code, batch_id, trigger_type, stage, status, target_limit, date_from, date_to, created_by)
         VALUES (#{siteCode}, #{batchId}, #{triggerType}, #{stage}, #{status}, #{targetLimit},
@@ -17,16 +17,16 @@
         RETURNING id
     </select>
 
-    <select id="findById" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Run">
+    <select id="findById" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Run">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_run WHERE id = #{id}
     </select>
 
-    <select id="findBySiteAndBatch" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Run">
+    <select id="findBySiteAndBatch" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Run">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_run
         WHERE site_code = #{siteCode} AND batch_id = #{batchId}
     </select>
 
-    <select id="statsBySite" resultType="com.xinhuo.policycrawler.domain.CrawlModels$SiteRunStats">
+    <select id="statsBySite" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$SiteRunStats">
         SELECT count(*) AS total, max(started_at) AS last_crawled_at
         FROM policy_crawl.crawl_run
         WHERE site_code = #{siteCode}
@@ -37,7 +37,7 @@
         WHERE site_code = #{siteCode} AND status IN ('PENDING', 'RUNNING')
     </select>
 
-    <select id="findPreviousValidRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Run">
+    <select id="findPreviousValidRun" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Run">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_run
         WHERE site_code = #{siteCode} AND id &lt; #{beforeId} AND status IN ('SUCCESS', 'PARTIAL')
         ORDER BY id DESC LIMIT 1
@@ -109,7 +109,7 @@
         UPDATE policy_crawl.crawl_run SET stop_requested = TRUE, updated_at = clock_timestamp() WHERE id = #{id}
     </update>
 
-    <select id="list" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Run">
+    <select id="list" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Run">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_run
         <where>
             <if test="siteCode != null and siteCode != ''">AND site_code = #{siteCode}</if>

@@ -43,4 +43,4 @@ crawler:
 logging:
   level:
     root: INFO
-    com.xinhuo.policycrawler: INFO
+    io.github.heartfire.policytong.crawler: INFO

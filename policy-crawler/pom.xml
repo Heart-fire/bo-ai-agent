@@ -8,7 +8,7 @@
         <version>3.4.12</version>
         <relativePath/>
     </parent>
-    <groupId>com.xinhuo.policycrawler</groupId>
+    <groupId>io.github.heartfire</groupId>
     <artifactId>policy-crawler</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>policy-crawler</name>

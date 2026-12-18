@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlGuideMapper">
+<mapper namespace="io.github.heartfire.policytong.crawler.dao.mapper.CrawlGuideMapper">
     <sql id="columns">
         id, run_id, site_code, source_id, item_id, item_md5, external_id, url, final_url, title, document_no,
         issuing_organs::text AS issuing_organs_json, subject, written_time, publish_time, implementation_date,
@@ -10,7 +10,7 @@
         change_type, change_detail::text AS change_detail_json, created_at, updated_at
     </sql>
 
-    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Guide" resultType="long">
+    <select id="insert" parameterType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Guide" resultType="long">
         INSERT INTO policy_crawl.crawl_guide
           (run_id, site_code, source_id, item_id, item_md5, external_id, url, final_url, title,
            document_no, issuing_organs, subject, written_time, publish_time, implementation_date,
@@ -27,15 +27,15 @@
         RETURNING id
     </select>
 
-    <select id="findById" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+    <select id="findById" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Guide">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide WHERE id = #{id}
     </select>
 
-    <select id="findByRunAndItemMd5" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+    <select id="findByRunAndItemMd5" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Guide">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide WHERE run_id = #{runId} AND item_md5 = #{itemMd5}
     </select>
 
-    <select id="listByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+    <select id="listByRun" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Guide">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide
         WHERE run_id = #{runId} ORDER BY publish_time DESC NULLS LAST, id
     </select>
@@ -51,7 +51,7 @@
         SELECT count(*) FROM policy_crawl.crawl_guide WHERE run_id = #{runId}
     </select>
 
-    <select id="countByChangeType" resultType="com.xinhuo.policycrawler.domain.CrawlModels$ChangeCount">
+    <select id="countByChangeType" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$ChangeCount">
         SELECT change_type, count(*) AS count
         FROM policy_crawl.crawl_guide
         WHERE run_id = #{runId} AND change_type IS NOT NULL
@@ -70,7 +70,7 @@
         </where>
     </sql>
 
-    <select id="listPage" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Guide">
+    <select id="listPage" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Guide">
         SELECT <include refid="columns"/> FROM policy_crawl.crawl_guide
         <include refid="pageWhere"/>
         ORDER BY publish_time DESC NULLS LAST, created_at DESC, id LIMIT #{limit} OFFSET #{offset}

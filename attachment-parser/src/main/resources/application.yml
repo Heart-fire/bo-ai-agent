@@ -26,4 +26,4 @@ policy:
 logging:
   level:
     root: INFO
-    com.xinhuo.boaiagent: INFO
+    io.github.heartfire.policytong: INFO

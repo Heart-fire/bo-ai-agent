@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlIndexMapper">
-    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Index" resultType="long">
+<mapper namespace="io.github.heartfire.policytong.crawler.dao.mapper.CrawlIndexMapper">
+    <select id="insert" parameterType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Index" resultType="long">
         INSERT INTO policy_crawl.crawl_index
           (run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category, status,
            created_at, updated_at)
@@ -11,25 +11,25 @@
         RETURNING id
     </select>
 
-    <select id="findById" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+    <select id="findById" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Index">
         SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
                status, error_code, created_at, updated_at
         FROM policy_crawl.crawl_index WHERE id = #{id}
     </select>
 
-    <select id="findByRunAndItemMd5" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+    <select id="findByRunAndItemMd5" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Index">
         SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
                status, error_code, created_at, updated_at
         FROM policy_crawl.crawl_index WHERE run_id = #{runId} AND item_md5 = #{itemMd5}
     </select>
 
-    <select id="listByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+    <select id="listByRun" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Index">
         SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
                status, error_code, created_at, updated_at
         FROM policy_crawl.crawl_index WHERE run_id = #{runId} ORDER BY id
     </select>
 
-    <select id="listPendingByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Index">
+    <select id="listPendingByRun" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Index">
         SELECT id, run_id, root_id, external_id, item_id, item_md5, title, url, publish_time, category,
                status, error_code, created_at, updated_at
         FROM policy_crawl.crawl_index
@@ -42,7 +42,7 @@
         WHERE id = #{id}
     </update>
 
-    <select id="countByStatus" resultType="com.xinhuo.policycrawler.domain.CrawlModels$StatusCount">
+    <select id="countByStatus" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$StatusCount">
         SELECT status, count(*) AS count
         FROM policy_crawl.crawl_index
         WHERE run_id = #{runId}

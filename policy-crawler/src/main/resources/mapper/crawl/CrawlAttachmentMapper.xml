@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.xinhuo.policycrawler.dao.mapper.CrawlAttachmentMapper">
-    <select id="insert" parameterType="com.xinhuo.policycrawler.domain.CrawlModels$Attachment" resultType="long">
+<mapper namespace="io.github.heartfire.policytong.crawler.dao.mapper.CrawlAttachmentMapper">
+    <select id="insert" parameterType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Attachment" resultType="long">
         INSERT INTO policy_crawl.crawl_attachment
           (run_id, guide_id, site_code, attachment_id, placeholder, anchor_text, original_url, final_url,
            relation_hint, download_status, created_at, updated_at)
@@ -31,7 +31,7 @@
         WHERE site_code = #{siteCode} AND download_status = 'SUCCESS'
     </select>
 
-    <select id="statsByRun" resultType="com.xinhuo.policycrawler.domain.CrawlModels$AttachmentStats">
+    <select id="statsByRun" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$AttachmentStats">
         SELECT count(*) AS total,
                count(DISTINCT COALESCE(raw_sha256, original_url)) AS distinct_count,
                count(*) FILTER (WHERE download_status = 'SUCCESS') AS success,
@@ -40,7 +40,7 @@
         WHERE run_id = #{runId}
     </select>
 
-    <select id="listByGuide" resultType="com.xinhuo.policycrawler.domain.CrawlModels$Attachment">
+    <select id="listByGuide" resultType="io.github.heartfire.policytong.crawler.domain.CrawlModels$Attachment">
         SELECT id, run_id, guide_id, site_code, attachment_id, placeholder, anchor_text, original_url,
                final_url, relation_hint, raw_key, raw_sha256, size_bytes, content_type, download_status,
                retry_count, error_message, downloaded_at, created_at, updated_at
