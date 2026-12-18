@@ -8,11 +8,11 @@
         <version>3.4.12</version>
         <relativePath/> <!-- 从依赖仓库加载父配置 -->
     </parent>
-    <groupId>com.xinhuo</groupId>
-    <artifactId>bo-ai-agent</artifactId>
+    <groupId>io.github.heartfire</groupId>
+    <artifactId>policy-tong</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>bo-ai-agent</name>
-    <description>北京政策查证与办事准备助手</description>
+    <name>policy-tong</name>
+    <description>政策通（PolicyTong）：政策智能问答与公文写作助手</description>
     <url/>
     <licenses>
         <license/>
@@ -271,7 +271,7 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
-                            <testIncludes><testInclude>com/xinhuo/boaiagent/policy/**/*.java</testInclude></testIncludes>
+                            <testIncludes><testInclude>io/github/heartfire/policytong/policy/**/*.java</testInclude></testIncludes>
                         </configuration>
                     </plugin>
                     <plugin>
