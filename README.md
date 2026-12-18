@@ -120,15 +120,25 @@ set -a; . ./.env; set +a
 
 抓取服务启动时由 Flyway 自动迁移 `policy_crawl`。如修改了抓取服务默认配置，也可通过 `POLICY_CRAWL_JDBC_URL`、`POLICY_AGENT_BASE_URL` 覆盖。
 
-### 5. 启动前端（5173）
+### 5. 启动前端
+
+用户端（5173）：
 
 ```bash
-cd frontend
+cd frontend/user
 npm install
 npx vite --host 0.0.0.0 --port 5173 --strictPort
 ```
 
 打开 `http://127.0.0.1:5173/`。
+
+管理后台（5175，Art Design Pro，访问 `http://127.0.0.1:5175/admin/`，开发态也可通过用户端 `/admin` 代理访问）：
+
+```bash
+cd frontend/admin
+npm install
+npx vite --host 127.0.0.1 --port 5175 --strictPort
+```
 
 ### 6. 演示：真实抓取 → 向量更新 → 发布核验 → 问答
 
@@ -156,7 +166,7 @@ export JAVA_HOME=/e/JDK21
 ./mvnw -q -f policy-crawler/pom.xml test
 
 # 前端测试与构建
-cd frontend
+cd frontend/user
 node --test src/api/*.test.js src/utils/*.test.js
 npm run build
 
@@ -190,8 +200,10 @@ src/main/java/io/github/heartfire/policytong/
     retrieval/     证据检索与混合召回
     runtime/       Redis 运行控制与 SSE 协调
     observability/ 运行指标记录
-frontend/          Vue 3 前端（问答与公文写作首页 + 统一管理后台：问答管理 / 数据采集）
-policy-crawler/    独立政策抓取服务（站点抓取、调度、向量触发，含独立前后端）
+frontend/
+  user/            用户端（Vue 3 + Vite：政策问答、公文写作）
+  admin/           管理后台（Vue 3 + TypeScript + Art Design Pro：问答管理 / 数据采集）
+policy-crawler/    独立政策抓取服务（站点抓取、调度、向量触发 API，管理界面统一在 frontend/admin）
 deploy/            部署文件（Dockerfile、docker-compose）
 evaluation/        固定评测题集与评测脚本（含 demo-vector-update.mjs 端到端演示脚本）
 assets/            文档截图等静态资源

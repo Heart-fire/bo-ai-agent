@@ -15,7 +15,7 @@ export default defineConfig({
     port: 3000,
     cors: true,
     proxy: {
-      // 统一管理后台：/admin 代理到 Art Design Pro 管理后台（admin-frontend，默认 5175）
+      // 统一管理后台：/admin 代理到 Art Design Pro 管理后台（frontend/admin，默认 5175）
       '/admin': {
         target: 'http://127.0.0.1:5175',
         changeOrigin: true,
