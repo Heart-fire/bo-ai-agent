@@ -32,6 +32,17 @@ public class CollectorController {
         return admin.listSites();
     }
 
+    @PostMapping("/sites")
+    public Map<String, Object> createSite(@RequestBody Map<String, Object> body) {
+        return admin.createSite(body);
+    }
+
+    @PutMapping("/sites/{siteCode}")
+    public Map<String, Object> updateSite(@PathVariable("siteCode") String siteCode,
+                                          @RequestBody Map<String, Object> body) {
+        return admin.updateSite(siteCode, body);
+    }
+
     @GetMapping("/sites/{siteCode}/batches")
     public Map<String, Object> siteBatches(@PathVariable("siteCode") String siteCode,
                                           @RequestParam(defaultValue = "15") int limit,
@@ -83,6 +94,11 @@ public class CollectorController {
     public Map<String, Object> triggerVector(@PathVariable("siteCode") String siteCode,
                                              @PathVariable("id") Long id) {
         return admin.triggerVector(siteCode, id);
+    }
+
+    @GetMapping("/runs/{id}/manifest")
+    public Map<String, Object> manifest(@PathVariable("id") Long id) {
+        return admin.manifest(id);
     }
 
     @PostMapping("/runs/{id}/stop")

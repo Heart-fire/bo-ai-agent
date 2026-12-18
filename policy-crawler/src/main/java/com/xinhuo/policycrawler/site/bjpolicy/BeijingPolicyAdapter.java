@@ -60,7 +60,8 @@ public final class BeijingPolicyAdapter {
     public List<BeijingPolicyModels.ListItem> fetchLatest(int limit) throws IOException, InterruptedException {
         if (limit < 1 || limit > 10_000) throw new IllegalArgumentException("目标数量必须为 1 至 10000");
         Map<String, BeijingPolicyModels.ListItem> collected = new LinkedHashMap<>();
-        int maxPages = 500;
+        // 列表每页 15 条；上限 5000 页（75000 条）以支持 limit 最大 10000
+        int maxPages = 5000;
         int totalPage = 0;
         for (int page = 1; page <= maxPages && collected.size() < limit; page++) {
             if (totalPage > 0 && page > totalPage) break;
@@ -108,8 +109,7 @@ public final class BeijingPolicyAdapter {
         String fileStem = item.externalId().isBlank() ? item.itemMd5() : item.externalId();
 
         var rawPage = artifacts.putRawPage(rawPageBytes);
-        var normalizedHtml = artifacts.putNormalizedHtml(sourceId, batchId, fileStem,
-                ("<article>\n" + detail.bodyHtml() + "\n</article>\n").getBytes(StandardCharsets.UTF_8));
+        // 下载阶段只保存原文与附件原件；正文规范化为解析阶段工作，不再在抓取时生成。
 
         List<ProcessedAttachment> processed = new ArrayList<>();
         Map<String, String> placeholderByUrl = new LinkedHashMap<>();
@@ -139,10 +139,6 @@ public final class BeijingPolicyAdapter {
                         null, null, null, null, result.errorMessage()));
             }
         }
-        String markdownText = BeijingHtmlMarkdown.render(detail.bodyHtml(), item.url(), placeholderByUrl);
-        var markdown = artifacts.putMarkdown(sourceId, batchId, fileStem,
-                markdownText.getBytes(StandardCharsets.UTF_8));
-
         Map<String, Object> extra = new LinkedHashMap<>();
         if (!item.related().isEmpty()) {
             extra.put("related_pages", item.related());
@@ -154,8 +150,7 @@ public final class BeijingPolicyAdapter {
                 dateText(detail.implementationDate()), dateText(detail.abolitionDate()), detail.validityRaw(),
                 detail.validityStatus(), detail.region(), detail.documentSpecies(), detail.contentMd5(),
                 new CaptureManifestV2.RawPage(rawPage.key(), rawPage.sha256(), rawPage.size()),
-                new CaptureManifestV2.StoredRef(normalizedHtml.key(), normalizedHtml.sha256()),
-                new CaptureManifestV2.StoredRef(markdown.key(), markdown.sha256()), List.copyOf(links), extra);
+                null, null, List.copyOf(links), extra);
         return new CrawledItem(item, detail, entry, List.copyOf(processed));
     }
 

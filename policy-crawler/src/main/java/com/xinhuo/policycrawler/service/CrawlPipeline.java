@@ -3,6 +3,7 @@ package com.xinhuo.policycrawler.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xinhuo.policycrawler.domain.CrawlModels;
+import com.xinhuo.policycrawler.manifest.CaptureManifestRepository;
 import com.xinhuo.policycrawler.manifest.CaptureManifestV2;
 import com.xinhuo.policycrawler.manifest.CrawlManifestWriter;
 import com.xinhuo.policycrawler.site.bjpolicy.BeijingConfig;
@@ -44,10 +45,11 @@ public class CrawlPipeline {
     private final ObjectMapper mapper;
     private final ChangeDetector changeDetector;
     private final VectorTriggerService vectorTrigger;
+    private final CaptureManifestRepository manifestRepository;
 
     public CrawlPipeline(CrawlRunService service, BeijingPolicyAdapter adapter, CrawlManifestWriter manifestWriter,
                          CrawlObjectStore store, BeijingConfig config, ObjectMapper mapper,
-                         VectorTriggerService vectorTrigger) {
+                         VectorTriggerService vectorTrigger, CaptureManifestRepository manifestRepository) {
         this.service = service;
         this.adapter = adapter;
         this.manifestWriter = manifestWriter;
@@ -56,6 +58,7 @@ public class CrawlPipeline {
         this.mapper = mapper;
         this.changeDetector = new ChangeDetector(mapper);
         this.vectorTrigger = vectorTrigger;
+        this.manifestRepository = manifestRepository;
     }
 
     public CrawlResult run(CrawlRunService.StartRunRequest request) throws IOException {
@@ -187,22 +190,32 @@ public class CrawlPipeline {
             for (CrawlModels.Guide guide : guides) {
                 entries.add(toManifestEntry(guide, run.batchId()));
             }
-            String manifestKey = manifestWriter.writeManifest(BeijingPolicyAdapter.SOURCE_ID, run.batchId(), entries);
+            String manifestKey = manifestWriter.manifestKey(BeijingPolicyAdapter.SOURCE_ID, run.batchId());
             String status = failed > 0 ? (success > 0 ? "PARTIAL" : "FAILED") : "SUCCESS";
-            String summaryKey = manifestWriter.writeBatchSummary(new CaptureManifestV2.BatchSummary(
-                    CaptureManifestV2.SCHEMA_VERSION, BeijingPolicyAdapter.SOURCE_ID, run.batchId(),
-                    BeijingPolicyAdapter.SITE_CODE, run.targetLimit(), indexes.size(), success, failed, skipped,
-                    attachments, status, run.createdAt() == null ? null : run.createdAt().toString(),
-                    OffsetDateTime.now().toString(), manifestKey, null));
             CaptureManifestV2.ChangeSummary changeSummary = buildChangeSummary(guides, run, manifestKey);
-            String changesKey = manifestWriter.writeChangeSummary(changeSummary);
-            log.info("【变更清单】runId={} new={} changed={} unchanged={} key={}", run.id(),
-                    changeSummary.new_count(), changeSummary.changed_count(), changeSummary.unchanged_count(), changesKey);
+            // 清单与变更信息写入数据库（t_capture_manifest / t_capture_manifest_entry），不再写 MinIO 清单文件。
+            List<CaptureManifestRepository.EntryRow> manifestRows = new ArrayList<>();
+            for (int i = 0; i < entries.size(); i++) {
+                CaptureManifestV2.Entry entry = entries.get(i);
+                CrawlModels.Guide guide = i < guides.size() ? guides.get(i) : null;
+                String changeType = guide == null || guide.changeType() == null ? "UNCHANGED" : guide.changeType();
+                List<String> fields = "UNCHANGED".equals(changeType) || guide == null
+                        ? List.of() : changedFields(guide.changeDetailJson());
+                manifestRows.add(new CaptureManifestRepository.EntryRow(entry.external_id(), entry.url(),
+                        entry.title(), entry.document_no(), parseDate(entry.publish_time()), entry.content_md5(),
+                        changeType, fields, mapper.writeValueAsString(entry)));
+            }
+            manifestRepository.replaceManifest(new CaptureManifestRepository.BatchRow(
+                    BeijingPolicyAdapter.SOURCE_ID, run.batchId(), BeijingPolicyAdapter.SITE_CODE, run.targetLimit(),
+                    indexes.size(), success, failed, skipped, attachments,
+                    changeSummary.new_count(), changeSummary.changed_count(), changeSummary.unchanged_count(),
+                    status, OffsetDateTime.now().toString()), manifestRows);
+            log.info("【清单入库】runId={} entries={} new={} changed={} unchanged={}", run.id(), manifestRows.size(),
+                    changeSummary.new_count(), changeSummary.changed_count(), changeSummary.unchanged_count());
             String report = buildReport(startedAt, run, manifestKey, null);
             service.finish(run.id(), status, report, null, null);
-            log.info("【抓取结束】runId={} status={} success={} failed={} manifest={}", run.id(), status, success, failed, manifestKey);
-            // 调度管理里开启“抓取完成后自动触发向量”时异步触发，不阻塞收尾
-            vectorTrigger.maybeAutoTrigger(run.id());
+            log.info("【抓取结束】runId={} status={} success={} failed={} 下载完成，等待手动开始解析", run.id(), status, success, failed);
+            // 与解析/向量解耦：抓取完成后不再自动触发任何解析或向量导入，需在管理后台手动开始。
             return result(service.findRun(run.id()).orElseThrow(), report, null);
         } catch (IOException e) {
             log.error("【抓取异常】runId={} 阶段IO异常={}", run.id(), message(e));
