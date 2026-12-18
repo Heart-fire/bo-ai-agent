@@ -76,18 +76,30 @@
             :title="session.title"
             @click="selectSession(session)"
           >
-            <ElIcon aria-hidden="true"><ChatLineSquare /></ElIcon><span>{{ session.title }}</span>
+            <span>{{ session.title }}</span>
           </button>
-          <ElButton
-            v-if="authUser"
-            text
-            circle
-            :icon="Delete"
-            class="history-delete"
-            aria-label="删除对话"
-            title="删除对话"
-            @click.stop="deleteAccountSession(session)"
-          />
+          <button
+            type="button"
+            class="history-more"
+            :class="{ open: historyMenuOpen && historyMenuSessionId === session.id }"
+            aria-label="对话操作"
+            title="更多操作"
+            @click.stop="toggleHistoryMenu(session, $event)"
+          >
+            ⋯
+          </button>
+          <div
+            v-if="historyMenuOpen && historyMenuSessionId === session.id"
+            class="history-menu"
+            role="menu"
+            aria-label="对话操作"
+            :style="historyMenuStyle"
+            @click.stop
+          >
+            <button type="button" role="menuitem" @click="favoriteSession(session)">收藏</button>
+            <button type="button" role="menuitem" @click="openRenameSession(session)">重命名</button>
+            <button type="button" role="menuitem" class="danger" @click="deleteSessionFromMenu(session)">删除</button>
+          </div>
         </div>
         <p v-if="!visibleSessions.length && (historyQuery.trim() || authUser)" class="history-empty">
           {{ historyQuery.trim() ? '没有匹配的对话' : '还没有历史对话' }}
@@ -1311,6 +1323,59 @@
           </section>
         </div>
       </Transition>
+      <Transition name="chat-dialog">
+        <div
+          v-if="renameDialogOpen"
+          class="favorites-overlay"
+          @click.self="closeRenameDialog"
+        >
+          <section
+            class="favorite-save-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rename-session-title"
+          >
+            <button
+              type="button"
+              class="favorites-close favorite-save-close"
+              aria-label="关闭"
+              @click="closeRenameDialog"
+            >
+              ×
+            </button>
+            <h2 id="rename-session-title">重命名对话</h2>
+            <label class="login-field"
+              ><span>对话标题</span
+              ><input
+                ref="renameTitleInput"
+                v-model.trim="renameTitle"
+                maxlength="100"
+                placeholder="请输入对话标题"
+                @keydown.enter.prevent="confirmRenameSession"
+            /></label>
+            <p v-if="renameError" class="login-error" role="alert">
+              {{ renameError }}
+            </p>
+            <div class="favorite-save-actions">
+              <button
+                type="button"
+                class="dialog-secondary"
+                @click="closeRenameDialog"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="dialog-primary"
+                :disabled="renameSaving"
+                @click="confirmRenameSession"
+              >
+                {{ renameSaving ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </section>
+        </div>
+      </Transition>
     </Teleport>
     <Transition name="chat-pop">
       <div v-if="favoriteToast" class="favorite-toast" role="status">
@@ -1330,7 +1395,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useHead } from '@vueuse/head'
 import { ElButton, ElIcon, ElInput } from 'element-plus'
-import { Aim, ArrowDown, ArrowUp, ChatDotRound, ChatLineSquare, Check, Close, Delete, EditPen, Hide, Lightning, Lock, QuestionFilled, RefreshRight, Search, Setting, Star, SwitchButton, Top, User, UserFilled, View } from '@element-plus/icons-vue'
+import { Aim, ArrowDown, ArrowUp, ChatDotRound, Check, Close, EditPen, Hide, Lightning, Lock, QuestionFilled, RefreshRight, Search, Setting, Star, SwitchButton, Top, User, UserFilled, View } from '@element-plus/icons-vue'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/icon/style/css'
 import 'element-plus/es/components/input/style/css'
@@ -1344,6 +1409,7 @@ import {
   getConversations,
   getConversation,
   deleteConversation,
+  renameConversation,
   getFavorites,
   getFavorite,
   createFavorite,
@@ -1574,6 +1640,16 @@ const selectedMessageIds = ref([])
 const saveFavoriteDialogOpen = ref(false)
 const favoriteTitle = ref('')
 const favoriteTitleInput = ref(null)
+const favoriteSourceConversationId = ref('')
+const historyMenuOpen = ref(false)
+const historyMenuSessionId = ref('')
+const historyMenuStyle = ref({})
+const renameDialogOpen = ref(false)
+const renameTitle = ref('')
+const renameTitleInput = ref(null)
+const renameError = ref('')
+const renameSaving = ref(false)
+const renamingSessionId = ref('')
 const favoriteSaveError = ref('')
 const favoriteSaving = ref(false)
 const favoriteToast = ref('')
@@ -1689,6 +1765,43 @@ async function selectSession(session) {
   scrollToBottom()
 }
 
+function closeHistoryMenu() {
+  historyMenuOpen.value = false
+  historyMenuSessionId.value = ''
+}
+
+function toggleHistoryMenu(session, event) {
+  if (historyMenuOpen.value && historyMenuSessionId.value === session.id) {
+    closeHistoryMenu()
+    return
+  }
+  const rect = event.currentTarget.getBoundingClientRect()
+  const menuWidth = 108
+  historyMenuStyle.value = {
+    position: 'fixed',
+    top: `${Math.min(rect.bottom + 4, window.innerHeight - 124)}px`,
+    left: `${Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))}px`,
+    width: `${menuWidth}px`
+  }
+  historyMenuSessionId.value = session.id
+  historyMenuOpen.value = true
+}
+
+function deleteSessionLocally(session) {
+  sessions.value = sessions.value.filter((item) => item.id !== session.id)
+  if (chatId.value === session.id) handleNewChat()
+}
+
+async function deleteSessionFromMenu(session) {
+  closeHistoryMenu()
+  if (!authUser.value) {
+    if (!window.confirm(`删除对话“${session.title}”吗？`)) return
+    deleteSessionLocally(session)
+    return
+  }
+  await deleteAccountSession(session)
+}
+
 async function deleteAccountSession(session) {
   if (!authUser.value) return
   if (!window.confirm(`删除对话“${session.title}”吗？`)) return
@@ -1700,6 +1813,82 @@ async function deleteAccountSession(session) {
     if (chatId.value === session.id) handleNewChat()
   } catch (error) {
     console.warn('删除对话失败', error?.response?.data?.message || error)
+  }
+}
+
+async function favoriteSession(session) {
+  closeHistoryMenu()
+  if (!authUser.value) {
+    requireLogin('收藏对话')
+    return
+  }
+  try {
+    const detail = await getConversation(session.id)
+    const ids = (detail.messages || [])
+      .filter((message) => message?.id && message?.content)
+      .map((message) => message.id)
+    if (!ids.length) {
+      showFavoriteToast('该对话暂无可收藏的消息')
+      return
+    }
+    selectedMessageIds.value = ids
+    favoriteSourceConversationId.value = session.id
+    favoriteTitle.value = session.title || '收藏对话'
+    favoriteSaveError.value = ''
+    saveFavoriteDialogOpen.value = true
+    nextTick(() => favoriteTitleInput.value?.focus())
+  } catch (error) {
+    showFavoriteToast(error?.response?.data?.message || '加载对话失败，请稍后重试。')
+  }
+}
+
+function openRenameSession(session) {
+  closeHistoryMenu()
+  renamingSessionId.value = session.id
+  renameTitle.value = session.title || ''
+  renameError.value = ''
+  renameDialogOpen.value = true
+  nextTick(() => {
+    renameTitleInput.value?.focus()
+    renameTitleInput.value?.select?.()
+  })
+}
+
+function closeRenameDialog() {
+  if (renameSaving.value) return
+  renameDialogOpen.value = false
+  renamingSessionId.value = ''
+  renameError.value = ''
+}
+
+async function confirmRenameSession() {
+  if (renameSaving.value) return
+  const title = String(renameTitle.value || '').trim()
+  if (!title) {
+    renameError.value = '请输入对话标题'
+    return
+  }
+  const sessionId = renamingSessionId.value
+  renameSaving.value = true
+  renameError.value = ''
+  try {
+    if (authUser.value) {
+      await renameConversation(sessionId, title)
+      accountSessions.value = accountSessions.value.map((item) =>
+        item.id === sessionId ? { ...item, title } : item
+      )
+    } else {
+      sessions.value = sessions.value.map((item) =>
+        item.id === sessionId ? { ...item, title } : item
+      )
+    }
+    renameDialogOpen.value = false
+    renamingSessionId.value = ''
+    showFavoriteToast('对话已重命名')
+  } catch (error) {
+    renameError.value = error?.response?.data?.message || '重命名失败，请稍后重试。'
+  } finally {
+    renameSaving.value = false
   }
 }
 
@@ -1804,6 +1993,7 @@ function exitSelectionMode() {
   selectionMode.value = false
   selectedMessageIds.value = []
   saveFavoriteDialogOpen.value = false
+  favoriteSourceConversationId.value = ''
   favoriteSaveError.value = ''
 }
 
@@ -1823,6 +2013,7 @@ function openSaveFavoriteDialog() {
     return
   }
   if (!selectedMessageIds.value.length) return
+  favoriteSourceConversationId.value = chatId.value
   favoriteTitle.value = autoFavoriteTitle()
   favoriteSaveError.value = ''
   saveFavoriteDialogOpen.value = true
@@ -1839,7 +2030,7 @@ async function confirmSaveFavorite() {
   favoriteSaveError.value = ''
   try {
     const detail = await createFavorite(
-      chatId.value,
+      favoriteSourceConversationId.value || chatId.value,
       selectedMessageIds.value,
       favoriteTitle.value.trim()
     )
@@ -2352,7 +2543,7 @@ function openFavoritesFromMenu() {
 
 function openAdmin() {
   accountMenuOpen.value = false
-  window.open('/admin', '_blank', 'noopener')
+  window.open('/admin/', '_blank', 'noopener')
 }
 
 function selectMode(mode) {
@@ -2928,6 +3119,7 @@ function handleDocumentClick(event) {
   if (accountMenuOpen.value && !accountAreaRef.value?.contains(event.target)) {
     accountMenuOpen.value = false
   }
+  if (historyMenuOpen.value) closeHistoryMenu()
   if (genderMenuOpen.value && !genderSelectRef.value?.contains(event.target)) {
     genderMenuOpen.value = false
   }
@@ -2937,6 +3129,14 @@ function handleGlobalKeydown(event) {
   if (event.key !== 'Escape') return
   if (logoutConfirmOpen.value) {
     logoutConfirmOpen.value = false
+    return
+  }
+  if (historyMenuOpen.value) {
+    closeHistoryMenu()
+    return
+  }
+  if (renameDialogOpen.value) {
+    closeRenameDialog()
     return
   }
   if (genderMenuOpen.value) {
@@ -3596,12 +3796,10 @@ onBeforeUnmount(() => {
 .history-item {
   display: flex;
   align-items: center;
-  gap: 9px;
   width: 100%;
   text-align: left;
-  padding: 11px 10px;
-  border-radius: 7px;
-  margin-bottom: 4px;
+  padding: 11px 12px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink);
   font-size: 14px;
@@ -3612,53 +3810,82 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.history-item .el-icon {
-  flex: none;
-  color: #70839e;
-  font-size: 15px;
-}
 .history-item:hover {
   background: #eef2f8;
 }
 .history-row {
   position: relative;
+  margin-bottom: 4px;
 }
 .history-row .history-item {
   width: 100%;
-  padding-right: 32px;
+  padding-right: 38px;
 }
 .history-row.active .history-item {
   background: #eaf1ff;
   color: #2563eb;
 }
-.history-delete {
+.history-more {
   position: absolute;
-  right: 6px;
+  right: 7px;
   top: 50%;
   transform: translateY(-50%);
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 15px;
+  border-radius: 7px;
+  background: #e8edf5;
+  color: #5b6577;
+  font-size: 16px;
+  font-weight: 700;
   line-height: 1;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.15s, background 0.15s;
 }
-.history-row:hover .history-delete,
-.history-delete:focus-visible {
+.history-row:hover .history-more,
+.history-row.active .history-more,
+.history-more:focus-visible,
+.history-more.open {
   opacity: 1;
 }
 @media (hover: none) {
-  .history-delete { opacity: 1; }
+  .history-more { opacity: 1; }
 }
-.history-delete:hover {
-  background: #fee2e2;
+.history-more:hover,
+.history-more.open {
+  background: #dde5f0;
+  color: #27364f;
+}
+.history-menu {
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 26px #0f172a24, 0 1px 3px #0f172a14;
+}
+.history-menu button {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: #1f2937;
+  font-size: 14px;
+  text-align: left;
+  line-height: 1.4;
+}
+.history-menu button:hover {
+  background: #f3f5f9;
+}
+.history-menu button.danger {
   color: #dc2626;
+}
+.history-menu button.danger:hover {
+  background: #fef2f2;
 }
 .favorite-count {
   margin-left: auto;
@@ -3746,12 +3973,12 @@ onBeforeUnmount(() => {
   border-radius: 8px;
 }
 .messages-inner {
-  width: min(100%, 1280px);
+  width: min(100%, 880px);
   margin: 0 auto;
-  padding: 40px 5% 16px;
+  padding: 36px 20px 16px;
 }
 .message-row {
-  margin-bottom: 32px;
+  margin-bottom: 30px;
   min-width: 0;
 }
 .row-user {
@@ -3759,24 +3986,26 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
 }
 .user-bubble {
-  max-width: 85%;
-  padding: 14px 20px;
-  border-radius: 16px 16px 4px 16px;
-  background: #eef4ff;
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.7;
+  max-width: 78%;
+  padding: 16px 24px;
+  border-radius: 22px 22px 6px 22px;
+  background: #edf4ff;
+  color: #1a1c1f;
+  font-size: 17px;
+  line-height: 1.65;
+  letter-spacing: 0.2px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .markdown-body {
-  color: var(--ink);
-  font-size: 16px;
-  line-height: 1.8;
+  color: #1a1c1f;
+  font-size: 17px;
+  line-height: 1.9;
+  letter-spacing: 0.1px;
   overflow-wrap: anywhere;
 }
 .markdown-body :deep(p) {
-  margin: 0 0 15px;
+  margin: 0 0 16px;
 }
 .markdown-body :deep(p:last-child) {
   margin-bottom: 0;
@@ -3787,8 +4016,8 @@ onBeforeUnmount(() => {
 .markdown-body :deep(h4),
 .markdown-body :deep(h5),
 .markdown-body :deep(h6) {
-  margin: 25px 0 13px;
-  color: #17181a;
+  margin: 26px 0 14px;
+  color: #111214;
   line-height: 1.45;
   font-weight: 700;
 }
@@ -3806,7 +4035,7 @@ onBeforeUnmount(() => {
 }
 .markdown-body :deep(strong) {
   font-weight: 700;
-  color: #17181a;
+  color: #111214;
 }
 .markdown-body :deep(ul),
 .markdown-body :deep(ol) {
@@ -3814,7 +4043,7 @@ onBeforeUnmount(() => {
   padding-left: 24px;
 }
 .markdown-body :deep(li) {
-  margin: 6px 0;
+  margin: 8px 0;
   padding-left: 3px;
 }
 .markdown-body :deep(li p) {
@@ -3996,8 +4225,8 @@ onBeforeUnmount(() => {
 }
 .composer-area {
   flex-shrink: 0;
-  width: min(100%, 1280px);
-  padding: 12px 5% 20px;
+  width: min(100%, 880px);
+  padding: 12px 20px 20px;
   margin: 0 auto;
   background: #fff;
 }
@@ -4209,7 +4438,7 @@ onBeforeUnmount(() => {
   .chat-shell { --sidebar-width: 248px; }
   .messages-inner,
   .composer-area {
-    width: min(94%, 1540px);
+    width: min(94%, 880px);
   }
 }
 @media (max-width: 1000px) {
@@ -4270,10 +4499,12 @@ onBeforeUnmount(() => {
     padding: 25px 20px 12px;
   }
   .markdown-body {
-    font-size: 15px;
+    font-size: 16px;
   }
   .user-bubble {
     max-width: 94%;
+    padding: 13px 18px;
+    font-size: 16px;
   }
   .composer-area {
     padding: 10px 15px max(14px, env(safe-area-inset-bottom));

@@ -221,6 +221,50 @@ export const getDocumentPreview = (versionId) =>
 // 管理后台（仅管理员）
 export const getAdminOverview = () =>
   request.get('/ai/admin/overview').then((r) => r.data)
+// 入库快照（分页 + 单条详情，替代全量 overview）
+export const getAdminSnapshotSummary = () =>
+  request.get('/ai/admin/snapshots/summary').then((r) => r.data)
+export const getAdminSnapshots = (params = {}) =>
+  request.get('/ai/admin/snapshots', { params }).then((r) => r.data)
+export const getAdminSnapshotDetail = (id) =>
+  request.get(`/ai/admin/snapshots/${encodeURIComponent(id)}`).then((r) => r.data)
+// 对象存储（汇总 + 分页对象查询，替代全量对象列表）
+export const getAdminStorageSummary = () =>
+  request.get('/ai/admin/storage/summary').then((r) => r.data)
+export const getAdminStorageObjects = (params = {}) =>
+  request.get('/ai/admin/storage/objects', { params }).then((r) => r.data)
+// 附件解析管理（独立附件解析服务监控）
+export const getAdminAttachmentSummary = (params = {}) =>
+  request.get('/ai/admin/attachments/summary', { params }).then((r) => r.data)
+export const getAdminAttachments = (params = {}) =>
+  request.get('/ai/admin/attachments', { params }).then((r) => r.data)
+// 站点语料处理管道（下载/解析/向量）
+export const getAdminSitePipeline = (siteCode) =>
+  request.get(`/ai/admin/sources/${encodeURIComponent(siteCode)}/pipeline`).then((r) => r.data)
+export const startAdminParse = (siteCode, batchId) =>
+  request
+    .post(
+      `/ai/admin/sources/${encodeURIComponent(siteCode)}/parse`,
+      batchId ? { batchId } : {},
+      { headers: { 'X-Policy-Request': '1' } }
+    )
+    .then((r) => r.data)
+export const startAdminVectorIndex = (siteCode, batchId) =>
+  request
+    .post(
+      `/ai/admin/sources/${encodeURIComponent(siteCode)}/vector-index`,
+      batchId ? { batchId } : {},
+      { headers: { 'X-Policy-Request': '1' } }
+    )
+    .then((r) => r.data)
+export const stopAdminPipelineJob = (jobId) =>
+  request
+    .post(
+      `/ai/admin/pipeline/jobs/${encodeURIComponent(jobId)}/stop`,
+      {},
+      { headers: { 'X-Policy-Request': '1' } }
+    )
+    .then((r) => r.data)
 export const getAdminDashboard = (days = 7) =>
   request.get('/ai/admin/dashboard', { params: { days } }).then((r) => r.data)
 export const getAdminDocuments = () =>
