@@ -201,7 +201,7 @@ class PolicyCorpusIntegrationTest {
         dataSource.setUsername("policy_dev");
         dataSource.setPassword(System.getenv().getOrDefault("POLICY_INGEST_DB_PASSWORD", "policy_local_dev"));
         new org.springframework.boot.test.context.runner.ApplicationContextRunner()
-                .withUserConfiguration(PolicyCorpusConfiguration.class, io.github.heartfire.policytong.rag.PolicyVectorStoreConfig.class)
+                .withUserConfiguration(PolicyCorpusConfiguration.class)
                 .withBean(javax.sql.DataSource.class, () -> dataSource)
                 .withBean("dashscopeEmbeddingModel", org.springframework.ai.embedding.EmbeddingModel.class, () -> model)
                 .withPropertyValues("policy.retrieval.store=pgvector", "policy.corpus.embedding.profile-id=synthetic-config",

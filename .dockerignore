@@ -17,7 +17,6 @@ tmp
 docs
 ops
 verification
-repo-to-resume-tailor
 evaluation/reports
 frontend/user/.playwright-cli
 frontend/user/output
