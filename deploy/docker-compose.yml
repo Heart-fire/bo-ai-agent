@@ -1,21 +1,181 @@
+# 政策通全栈部署：PostgreSQL(pgvector) + Redis + MinIO + 主应用 + 抓取服务 + 附件解析 worker + 前端
+# 用法（仓库根目录）：cp .env.example .env 并填写密钥后
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# 入口：用户端 http://localhost:5173/ ，管理后台 http://localhost:5173/admin/ ，MinIO 控制台 http://localhost:9001/
+# 说明：默认不开启定时抓取与批量向量化，空库启动不会产生 Embedding 费用。
+name: policy-tong
+
 services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: policy_agent_local
+      POSTGRES_USER: policy_dev
+      POSTGRES_PASSWORD: policy_local_dev
+      TZ: Asia/Shanghai
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # 首次初始化空数据目录时执行：额外创建抓取服务独立库 policy_crawl
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policy_dev -d policy_agent_local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
   redis:
-    image: redis:7
-    restart: always
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: policy_minio
+      MINIO_ROOT_PASSWORD: policy_minio_dev
+    ports:
+      # 仅本机可访问控制台；对象存储 API 只在容器网络内使用
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  policy-crawler:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: crawler
+    image: policy-tong-crawler:local
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      TZ: Asia/Shanghai
+      # 抓取服务使用独立库 policy_crawl（由 postgres 初始化脚本创建）
+      POLICY_CRAWL_JDBC_URL: jdbc:postgresql://postgres:5432/policy_crawl
+      POLICY_CRAWL_DB_USER: policy_dev
+      POLICY_CRAWL_DB_PASSWORD: policy_local_dev
+      POLICY_AGENT_BASE_URL: http://app:8123/api
+      POLICY_CRAWL_STORAGE: minio://policy-corpus/corpus
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: policy_minio
+      MINIO_SECRET_KEY: policy_minio_dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8124/api/collector/sites"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
   app:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    restart: always
-    ports:
-      - "8123:8123"
+      target: app
+    image: policy-tong-app:local
+    restart: unless-stopped
     env_file:
       - ../.env
+    environment:
+      TZ: Asia/Shanghai
+      # 显式覆盖 .env 中可能存在的远程 DB / Redis 地址，确保容器只连 Compose 内部依赖
+      DB_URL: jdbc:postgresql://postgres:5432/policy_agent_local
+      DB_USERNAME: policy_dev
+      DB_PASSWORD: policy_local_dev
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      POLICY_COLLECTOR_BASE_URL: http://policy-crawler:8124
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_CONSOLE_URL: http://localhost:9001
+      MINIO_ACCESS_KEY: policy_minio
+      MINIO_SECRET_KEY: policy_minio_dev
+      MINIO_BUCKET: policy-corpus
+      # 主应用不跑附件解析 worker，由独立 attachment-parser 负责
+      POLICY_ATTACHMENT_WORKER_ENABLED: "false"
     depends_on:
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      policy-crawler:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8123/api/ai/auth/me"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  attachment-parser:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: parser
+    image: policy-tong-parser:local
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      TZ: Asia/Shanghai
+      POLICY_PARSER_JDBC_URL: jdbc:postgresql://postgres:5432/policy_agent_local
+      POLICY_PARSER_DB_USER: policy_dev
+      POLICY_PARSER_DB_PASSWORD: policy_local_dev
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: policy_minio
+      MINIO_SECRET_KEY: policy_minio_dev
+      MINIO_BUCKET: policy-corpus
+      MINIO_PREFIX: corpus
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    image: policy-tong-web:local
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      app:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
+  postgres-data:
   redis-data:
+  minio-data:

@@ -94,27 +94,21 @@ flowchart LR
 
 ## 🚀 快速开始
 
-### 前置要求
+### 方式一：Docker Compose（推荐）
 
-- JDK 21
-- Node.js 20+
-- Docker / Docker Compose
+一条命令启动全栈：PostgreSQL(pgvector) + Redis + MinIO + 主应用 + 抓取服务 + 附件解析 worker + 前端（用户端与管理后台）。
+
+**前置要求**
+
+- Docker Desktop / Docker Engine 24+，含 Docker Compose v2
 - 模型 API Key：`DASHSCOPE_API_KEY`（Embedding 与通义模型）、`DEEPSEEK_API_KEY`（默认回答模型）
 - 抓取演示需能访问 `www.beijing.gov.cn`
 
-### 1. 克隆并启动依赖
+**1. 克隆并配置环境变量**
 
 ```bash
 git clone https://github.com/Heart-fire/policy-tong.git
 cd policy-tong
-
-# PostgreSQL(55432) / Redis(56379) / MinIO(9000, 控制台 9001)
-docker compose -f deploy/compose.policy-local.yml up -d
-```
-
-### 2. 配置环境变量
-
-```bash
 cp .env.example .env   # .env 已被 .gitignore 忽略，请勿提交真实密钥
 ```
 
@@ -125,12 +119,62 @@ DASHSCOPE_API_KEY=...
 DEEPSEEK_API_KEY=...
 # 主应用与抓取服务必须一致，可自行生成随机字符串
 POLICY_INTERNAL_TOKEN=...
-# 本地首次启动的管理员账号；不配置则跳过引导创建
+# 首次启动引导创建的管理员账号；不配置则跳过引导创建
 POLICY_AUTH_DEFAULT_ADMIN_USERNAME=...
 POLICY_AUTH_DEFAULT_ADMIN_PASSWORD=...
 ```
 
-### 3. 启动主应用（8123）
+**2. 启动全栈**
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+**3. 访问**
+
+| 入口 | 地址 |
+| --- | --- |
+| 用户端 | http://localhost:5173/ |
+| 管理后台 | http://localhost:5173/admin/ |
+| MinIO 控制台 | http://localhost:9001/（`policy_minio` / `policy_minio_dev`） |
+
+**说明**
+
+- 容器组成：`web`（nginx，统一入口并反代 `/api`）、`app`、`policy-crawler`、`attachment-parser`、`postgres`、`redis`、`minio`；数据卷为 `postgres-data` / `redis-data` / `minio-data`，重启保留数据，`down -v` 才会清空。
+- Compose 会显式把容器内 DB、Redis、MinIO 地址指向内置容器，`.env` 中本机/远程的地址配置不会影响容器；`env_file` 只负责传入模型 Key、`POLICY_INTERNAL_TOKEN`、管理员引导账号等。
+- 首次启动自动完成数据库初始化与迁移（含抓取独立库 `policy_crawl`）以及 MinIO bucket 惰性创建。
+- 默认**不开启**定时抓取与批量向量化，空库启动不会产生 Embedding 费用；问答时仍会按需调用模型/Embedding。空库回答会给出资料缺口提示，完整演示需执行下方「真实抓取 → 解析 → 向量入库 → 问答」。
+- 常用命令：
+
+```bash
+docker compose -f deploy/docker-compose.yml logs -f app   # 查看日志
+docker compose -f deploy/docker-compose.yml up -d --build # 更新代码后重建
+docker compose -f deploy/docker-compose.yml down          # 停止（保留数据卷）
+```
+
+### 方式二：本地开发
+
+前置要求：JDK 21、Node.js 20+、Docker（仅用于启动本地依赖）。
+
+**1. 启动本地依赖（PostgreSQL 55432 / Redis 56379 / MinIO 9000、控制台 9001）**
+
+```bash
+docker compose -f deploy/compose.policy-local.yml up -d
+```
+
+**2. 配置环境变量**
+
+```bash
+cp .env.example .env   # 填写模型 Key、POLICY_INTERNAL_TOKEN、管理员引导账号等
+```
+
+本地开发使用 `local,policy-local` profile，数据源与 Redis 已固定指向 `compose.policy-local.yml` 暴露的本机端口，无需在 `.env` 填写 `DB_URL` / `REDIS_HOST`。抓取库需手动创建一次：
+
+```bash
+docker exec bo-policy-local-postgres-1 psql -U policy_dev -d postgres -c "CREATE DATABASE policy_crawl"
+```
+
+**3. 启动主应用（8123）**
 
 ```bash
 set -a; . ./.env; set +a
@@ -140,7 +184,7 @@ set -a; . ./.env; set +a
 
 首次启动会自动初始化 `policy_corpus` 相关表与迁移。后端地址：`http://127.0.0.1:8123/api`。
 
-### 4. 启动抓取服务（8124）
+**4. 启动抓取服务（8124）**
 
 另开终端，在仓库根目录执行（同样加载 `.env`，确保 `POLICY_INTERNAL_TOKEN` 一致）：
 
@@ -151,7 +195,7 @@ set -a; . ./.env; set +a
 
 抓取服务启动时由 Flyway 自动迁移 `policy_crawl` 库。
 
-### 5. 启动附件解析服务
+**5. 启动附件解析服务**
 
 另开终端：
 
@@ -162,7 +206,7 @@ set -a; . ./.env; set +a
 
 > Windows Git Bash 下请按实际路径设置 `JAVA_HOME`；Windows 原生命令行可使用 `mvnw.cmd`。
 
-### 6. 启动前端
+**6. 启动前端**
 
 **用户端（5173）**
 
@@ -184,7 +228,7 @@ npm run dev -- --host 127.0.0.1 --port 5175 --strictPort
 
 打开 `http://127.0.0.1:5175/admin/`；开发态也可通过用户端 `http://127.0.0.1:5173/admin/` 代理访问。
 
-### 7. 演示：真实抓取 → 解析 → 向量入库 → 问答
+### 演示：真实抓取 → 解析 → 向量入库 → 问答
 
 - **页面方式**：登录管理员 → 管理后台 → 数据采集 → 站点 `bjpolicy` → 开始抓取 → 等待批次完成 → 在站点详情依次点击「开始解析」「开始向量导入」→ 完成后回首页提问并查看引用原文。
 - **脚本方式**（退出码 0 表示抓取完成且发布核验通过）：
@@ -269,7 +313,7 @@ CI（`.github/workflows/ci.yml`）只运行确定性检查：后端 `policy-chec
 │   ├── user/             用户端（Vue 3 + Vite）
 │   └── admin/            管理后台（Vue 3 + TS + Art Design Pro）
 ├── evaluation/           固定评测题集、评测脚本与演示脚本
-├── deploy/               Dockerfile 与本地 compose
+├── deploy/               Dockerfile、nginx 配置、全栈 docker-compose 与本地依赖 compose
 └── assets/               README 截图与 logo
 ```
 
