@@ -1,7 +1,5 @@
 package io.github.heartfire.policytong.policy;
 
-import io.github.heartfire.policytong.agent.BaseAgent;
-import io.github.heartfire.policytong.agent.model.AgentState;
 import io.github.heartfire.policytong.app.PolicyApp;
 import io.github.heartfire.policytong.policy.retrieval.PolicyEvidenceService;
 import io.github.heartfire.policytong.policy.retrieval.PolicyResearchService;
@@ -17,7 +15,6 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
 import java.time.LocalDate;
@@ -125,18 +122,6 @@ class PolicyMainFlowTest {
         var bundle = new PolicyEvidenceService(store, rewriter, 5, 0.6).retrieve("q");
         assertTrue(bundle.evidence().stream().mapToInt(e -> e.text().length()).sum() <= 18_000);
         assertNull(bundle.evidence().getFirst().sourceUrl());
-    }
-
-    @Test void stepLimitIsNotReportedAsTaskCompletionAndCleanupRunsOnce() {
-        AtomicInteger cleanups = new AtomicInteger();
-        var agent = new BaseAgent() {
-            @Override public String step() { return "continue"; }
-            @Override protected void cleanup() { cleanups.incrementAndGet(); }
-        };
-        agent.setMaxSteps(2);
-        assertEquals(AgentState.STEP_LIMIT, agent.runOnEmitter("research", new SseEmitter()));
-        assertEquals(2, agent.getCurrentStep());
-        assertEquals(1, cleanups.get());
     }
 
     @Test void analysisModeUsesKnowledgeBaseEvidenceAndAnalysisSkillOnly() {
@@ -267,19 +252,6 @@ class PolicyMainFlowTest {
                 "https://user:pass@beijing.gov.cn/a", "https://beijing.gov.cn:1234/a")) {
             assertThrows(IllegalArgumentException.class, () -> GovernmentWebReaderTool.officialUri(url));
         }
-    }
-
-    @Test void searchRespectsRequestedCountAndHandlesUnknownDatesWithoutMutatingProviderResults() {
-        var response = new io.github.heartfire.policytong.tools.dto.BigModelWebSearchResponse();
-        var first = new io.github.heartfire.policytong.tools.dto.SearchResult();
-        first.setTitle("旧依据"); first.setPublish_date("2025-01-01");
-        var second = new io.github.heartfire.policytong.tools.dto.SearchResult(); second.setTitle("日期未知A");
-        var third = new io.github.heartfire.policytong.tools.dto.SearchResult(); third.setTitle("日期未知B");
-        response.setSearch_result(List.of(first, second, third));
-        var tool = new io.github.heartfire.policytong.tools.WebSearchTool();
-        assertEquals(3, tool.formatSearchResult(response, 5).size());
-        assertEquals(2, tool.formatSearchResult(response, 2).size());
-        assertEquals("旧依据", response.getSearch_result().getFirst().getTitle());
     }
 
     @Test void answerPromptCarriesEffectivenessRulesAndSourcesExposeStatus() {

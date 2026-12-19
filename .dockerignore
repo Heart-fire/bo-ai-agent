@@ -1,0 +1,39 @@
+# 版本控制与本地 IDE
+.git
+.gitignore
+.gitattributes
+.idea
+.vscode
+**/.idea
+
+# 本地密钥（镜像内只通过运行时环境变量注入）
+.env
+**/.env
+**/.env.local
+**/.env.*.local
+
+# 本地数据与内部资料（不进入构建上下文）
+tmp
+docs
+ops
+verification
+evaluation/reports
+frontend/user/.playwright-cli
+frontend/user/output
+frontend/admin/.auto-import.json
+*.kryo
+**/*.kryo
+
+# 依赖与构建产物（镜像内重新安装/编译）
+node_modules
+**/node_modules
+target
+**/target
+**/dist
+frontend/admin/src/types/import
+src/test
+
+# 其他
+*.log
+.DS_Store
+Thumbs.db

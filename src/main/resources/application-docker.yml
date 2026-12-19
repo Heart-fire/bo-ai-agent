@@ -1,0 +1,40 @@
+# Docker Compose 部署配置：与 local 一起启用（--spring.profiles.active=local,docker）。
+# 默认值对应 deploy/docker-compose.yml 中的服务名；密钥与外部地址仍由环境变量注入。
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres:5432/policy_agent_local}
+    username: ${DB_USERNAME:policy_dev}
+    password: ${DB_PASSWORD:policy_local_dev}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 2s
+      timeout: 2s
+  session:
+    timeout: 7d
+    redis:
+      namespace: policy:session
+      flush-mode: on_save
+
+policy:
+  collector:
+    base-url: ${POLICY_COLLECTOR_BASE_URL:http://policy-crawler:8124}
+  storage:
+    minio-endpoint: ${MINIO_ENDPOINT:http://minio:9000}
+    minio-console-url: ${MINIO_CONSOLE_URL:http://localhost:9001}
+  runtime:
+    max-concurrent-runs: ${POLICY_MAX_CONCURRENT_RUNS:2}
+  retrieval:
+    top-k: ${POLICY_RETRIEVAL_TOP_K:5}
+    threshold: ${POLICY_RETRIEVAL_THRESHOLD:0.6}
+
+server:
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: POLICY_SESSION
+        http-only: true
+        same-site: lax

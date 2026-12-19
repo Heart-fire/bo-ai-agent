@@ -37,8 +37,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - name: Run backend checks
-        run: ./mvnw -B -q -Ppolicy-checks test
+        run: |
+          for i in 1 2 3 4; do
+            ./mvnw -v && break
+            echo "Maven wrapper 初始化失败，第 $i 次重试..."
+            sleep $((i * 5))
+          done
+          ./mvnw -B -q -Ppolicy-checks test
 
   crawler:
     name: Crawler unit tests
@@ -50,8 +61,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Cache Maven wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - name: Run crawler unit tests
-        run: ./mvnw -B -q -f policy-crawler/pom.xml test
+        run: |
+          for i in 1 2 3 4; do
+            ./mvnw -v && break
+            echo "Maven wrapper 初始化失败，第 $i 次重试..."
+            sleep $((i * 5))
+          done
+          ./mvnw -B -q -f policy-crawler/pom.xml test
 
   scripts:
     name: Script unit tests
